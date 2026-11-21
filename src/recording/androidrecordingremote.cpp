@@ -34,9 +34,14 @@ AndroidRecordingRemote::AndroidRecordingRemote(UserSettingsPointer pConfig, QObj
           m_pConfig(std::move(pConfig)),
           m_pStatus(new ControlProxy(RECORDING_PREF_KEY, QStringLiteral("status"), this)),
           m_pToggle(new ControlProxy(RECORDING_PREF_KEY, QStringLiteral("toggle_recording"), this)) {
+    // DlgPrefRecord (built by the QML app for its settings) puts the default
+    // in QStandardPaths::MusicLocation, which on Android is the app's own
+    // folder in Android/data: hard to reach and deleted with the app
     const ConfigKey directoryKey(RECORDING_PREF_KEY, QStringLiteral("Directory"));
-    if (m_pConfig->getValueString(directoryKey).isEmpty()) {
+    const QString directory = m_pConfig->getValueString(directoryKey);
+    if (directory.isEmpty() || directory.contains(QStringLiteral("/Android/data/"))) {
         m_pConfig->set(directoryKey, ConfigValue(kDefaultDirectory));
+        qInfo() << "Recording: folder" << kDefaultDirectory;
     }
     const ConfigKey encodingKey(RECORDING_PREF_KEY, QStringLiteral("Encoding"));
     if (m_pConfig->getValueString(encodingKey).isEmpty()) {
@@ -66,15 +71,15 @@ void AndroidRecordingRemote::slotPollCommand() {
     const jint command = QJniObject::callStaticMethod<jint>(kRecordControlClass, "takeCommand");
     switch (command) {
     case 1:
-        qInfo() << "Recording: adb asks to start at" << clockNow();
+        qInfo().noquote() << "Recording: adb asks to start at" << clockNow();
         start();
         break;
     case 2:
-        qInfo() << "Recording: adb asks to stop at" << clockNow();
+        qInfo().noquote() << "Recording: adb asks to stop at" << clockNow();
         stop();
         break;
     case 3:
-        qInfo() << "Recording: adb asks to toggle at" << clockNow();
+        qInfo().noquote() << "Recording: adb asks to toggle at" << clockNow();
         if (m_pStatus->get() == RECORD_OFF) {
             start();
         } else {
@@ -117,18 +122,18 @@ void AndroidRecordingRemote::stop() {
 void AndroidRecordingRemote::slotStatusChanged(double value) {
     if (value == RECORD_READY) {
         m_file = m_pConfig->getValueString(ConfigKey(RECORDING_PREF_KEY, QStringLiteral("Path")));
-        qInfo() << "Recording: opening" << m_file << "at" << clockNow();
+        qInfo().noquote() << "Recording: opening" << m_file << "at" << clockNow();
         publishStatus(QStringLiteral("starting ") + m_file);
     } else if (value == RECORD_ON || value == RECORD_SPLIT_CONTINUE) {
         m_file = m_pConfig->getValueString(ConfigKey(RECORDING_PREF_KEY, QStringLiteral("Path")));
         m_startedAt = clockNow();
-        qInfo() << "Recording started at" << m_startedAt << "(phone clock), file" << m_file;
+        qInfo().noquote() << "Recording started at" << m_startedAt << "(phone clock), file" << m_file;
         publishStatus(QStringLiteral("recording ") + m_file + QStringLiteral(" since ") +
                 m_startedAt);
     } else if (value == RECORD_OFF) {
         const QString stoppedAt = clockNow();
         const qint64 size = QFileInfo(m_file).size();
-        qInfo() << "Recording stopped at" << stoppedAt << "(phone clock), file" << m_file
+        qInfo().noquote() << "Recording stopped at" << stoppedAt << "(phone clock), file" << m_file
                 << "started at" << m_startedAt << "size" << size << "bytes";
         publishStatus(m_file.isEmpty()
                         ? QStringLiteral("idle")
