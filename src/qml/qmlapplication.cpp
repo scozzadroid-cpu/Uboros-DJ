@@ -34,6 +34,9 @@
 #include "effects/effectsmanager.h"
 #include "effects/visibleeffectslist.h"
 #include "mixer/playermanager.h"
+#ifdef __ANDROID__
+#include "mixer/removabledriveguard.h"
+#endif
 #include "moc_qmlapplication.cpp"
 #include "preferences/configobject.h"
 #include "plugins/pluginhost.h"
@@ -720,6 +723,10 @@ QmlApplication::QmlApplication(
             false,
             1.0);
     m_pKeySyncFollower = std::make_unique<KeySyncFollower>(this);
+#ifdef __ANDROID__
+    m_pRemovableDriveGuard = std::make_unique<RemovableDriveGuard>(
+            m_pCoreServices->getPlayerManager(), m_pCoreServices->getLibrary());
+#endif
     m_pDeckPrefs = std::make_unique<QmlDeckPrefsProxy>(m_pCoreServices->getSettings(), this);
     // Performance mode: always starts off (the control is created by
     // CoreServices at 0 and never saved)

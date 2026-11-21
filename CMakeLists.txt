@@ -3735,6 +3735,13 @@ target_link_libraries(mixxx-lib PUBLIC PortAudio::PortAudio)
 if(ANDROID)
   target_link_libraries(mixxx-lib PUBLIC OpenSLES android)
   target_compile_definitions(mixxx-lib PUBLIC PA_USE_OBOE)
+  # USB drive going away: vold's SIGINT/SIGTERM, release of the drive's files
+  target_sources(
+    mixxx-lib
+    PRIVATE
+      src/util/androidsignals.cpp
+      src/mixer/removabledriveguard.cpp
+  )
 endif()
 
 # PortAudio Ring Buffer

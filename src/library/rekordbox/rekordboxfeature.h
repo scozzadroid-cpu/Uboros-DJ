@@ -129,6 +129,12 @@ class RekordboxFeature : public BaseExternalLibraryFeature {
     /// The ANLZ*.DAT path of the rekordbox track with this file location, or
     /// "" when it is not on a drive read by this feature (yet). GUI thread.
     QString analyzePathForLocation(const QString& location) const;
+    /// Stops the background work on the drives (pre-analysis, analysis
+    /// export), e.g. because a drive is going away (RemovableDriveGuard).
+    /// It starts again when the drives are found again.
+    void stopDeviceWork(const QString& why) {
+        abortDeviceWork(why);
+    }
 
   signals:
     void busyTextChanged(const QString& text);

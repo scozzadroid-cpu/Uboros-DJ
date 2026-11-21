@@ -38,6 +38,9 @@
 #include "util/cmdlineargs.h"
 #include "util/console.h"
 #include "util/logging.h"
+#ifdef __ANDROID__
+#include "util/androidsignals.h"
+#endif
 #include "util/sandbox.h"
 #include "util/versionstore.h"
 
@@ -185,32 +188,14 @@ void applyStyleOverride(CmdlineArgs* pArgs) {
     }
 }
 
-#ifdef __ANDROID__
-// 2026-11-17: the app died once with "SIGNALED status 2" (SIGINT, no tombstone)
-// when the controller hub was unplugged. Nothing in Mixxx sends it, so log the
-// sender (pid/uid/code, visible in logcat tag "mixxx-sigint") and ignore it.
-void sigintHandler(int, siginfo_t* info, void*) {
-    __android_log_print(ANDROID_LOG_ERROR,
-            "mixxx-sigint",
-            "SIGINT ignored: from pid %d uid %d code %d",
-            info ? static_cast<int>(info->si_pid) : -1,
-            info ? static_cast<int>(info->si_uid) : -1,
-            info ? info->si_code : -1);
-}
-#endif
-
 } // anonymous namespace
 
 int main(int argc, char * argv[]) {
     Console console;
 #ifdef __ANDROID__
-    {
-        struct sigaction sa = {};
-        sa.sa_sigaction = sigintHandler;
-        sa.sa_flags = SA_SIGINFO | SA_RESTART;
-        sigemptyset(&sa.sa_mask);
-        sigaction(SIGINT, &sa, nullptr);
-    }
+    // SIGINT/SIGTERM sent by vold when a USB drive with open files goes
+    // away: see util/androidsignals.h and mixer/removabledriveguard.h
+    mixxx::androidsignals::install();
     // 2026-11-20: Qt for Android puts the window in a TextureView by default (a
     // SurfaceView only when the window is alone on its screen). With a
     // TextureView every frame wakes the Java UI thread (View.invalidate ->

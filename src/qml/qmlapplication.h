@@ -12,6 +12,9 @@ class ControlProxy;
 class ControlPushButton;
 class GuiTick;
 class VisualsManager;
+#ifdef __ANDROID__
+class RemovableDriveGuard;
+#endif
 
 namespace mixxx {
 namespace qml {
@@ -56,6 +59,10 @@ class QmlApplication : public QObject {
     std::unique_ptr<ControlObject> m_pPadBeatjumpUnit;
     // [ChannelN],key_sync_enabled: Key Sync as a switch (KEY SYNC of rekordbox)
     std::unique_ptr<KeySyncFollower> m_pKeySyncFollower;
+#ifdef __ANDROID__
+    // Releases the files of a USB drive that is going away (vold SIGINT)
+    std::unique_ptr<RemovableDriveGuard> m_pRemovableDriveGuard;
+#endif
     // Mixxx.DeckPrefs: the deck preferences saved in the config, applied to the decks at start-up
     std::unique_ptr<QmlDeckPrefsProxy> m_pDeckPrefs;
 
