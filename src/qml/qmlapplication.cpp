@@ -36,6 +36,7 @@
 #include "mixer/playermanager.h"
 #ifdef __ANDROID__
 #include "mixer/removabledriveguard.h"
+#include "recording/androidrecordingremote.h"
 #endif
 #include "moc_qmlapplication.cpp"
 #include "preferences/configobject.h"
@@ -726,6 +727,8 @@ QmlApplication::QmlApplication(
 #ifdef __ANDROID__
     m_pRemovableDriveGuard = std::make_unique<RemovableDriveGuard>(
             m_pCoreServices->getPlayerManager(), m_pCoreServices->getLibrary());
+    m_pRecordingRemote = std::make_unique<AndroidRecordingRemote>(
+            m_pCoreServices->getSettings());
 #endif
     m_pDeckPrefs = std::make_unique<QmlDeckPrefsProxy>(m_pCoreServices->getSettings(), this);
     // Performance mode: always starts off (the control is created by

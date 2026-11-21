@@ -3741,6 +3741,7 @@ if(ANDROID)
     PRIVATE
       src/util/androidsignals.cpp
       src/mixer/removabledriveguard.cpp
+      src/recording/androidrecordingremote.cpp
   )
 endif()
 

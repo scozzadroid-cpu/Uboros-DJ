@@ -14,6 +14,7 @@ class GuiTick;
 class VisualsManager;
 #ifdef __ANDROID__
 class RemovableDriveGuard;
+class AndroidRecordingRemote;
 #endif
 
 namespace mixxx {
@@ -62,6 +63,8 @@ class QmlApplication : public QObject {
 #ifdef __ANDROID__
     // Releases the files of a USB drive that is going away (vold SIGINT)
     std::unique_ptr<RemovableDriveGuard> m_pRemovableDriveGuard;
+    // Recording of the main mix: defaults, adb control, clock in the log
+    std::unique_ptr<AndroidRecordingRemote> m_pRecordingRemote;
 #endif
     // Mixxx.DeckPrefs: the deck preferences saved in the config, applied to the decks at start-up
     std::unique_ptr<QmlDeckPrefsProxy> m_pDeckPrefs;

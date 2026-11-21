@@ -1,0 +1,149 @@
+#include "recording/androidrecordingremote.h"
+
+#ifdef __ANDROID__
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <QStorageInfo>
+#include <QtDebug>
+
+#include "control/controlproxy.h"
+#include "moc_androidrecordingremote.cpp"
+#include "recording/defs_recording.h"
+
+namespace {
+
+constexpr const char* kRecordControlClass = "org/mixxx/RecordControl";
+const QString kDefaultDirectory = QStringLiteral("/storage/emulated/0/Music/UborosDJ/Recordings");
+// Do not start below this: a WAV of the main mix takes ~11 MB per minute
+constexpr qint64 kMinFreeBytes = 500LL * 1024 * 1024;
+constexpr int kPollMillis = 100;
+
+QString clockNow() {
+    return QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
+}
+
+} // namespace
+
+AndroidRecordingRemote::AndroidRecordingRemote(UserSettingsPointer pConfig, QObject* pParent)
+        : QObject(pParent),
+          m_pConfig(std::move(pConfig)),
+          m_pStatus(new ControlProxy(RECORDING_PREF_KEY, QStringLiteral("status"), this)),
+          m_pToggle(new ControlProxy(RECORDING_PREF_KEY, QStringLiteral("toggle_recording"), this)) {
+    const ConfigKey directoryKey(RECORDING_PREF_KEY, QStringLiteral("Directory"));
+    if (m_pConfig->getValueString(directoryKey).isEmpty()) {
+        m_pConfig->set(directoryKey, ConfigValue(kDefaultDirectory));
+    }
+    const ConfigKey encodingKey(RECORDING_PREF_KEY, QStringLiteral("Encoding"));
+    if (m_pConfig->getValueString(encodingKey).isEmpty()) {
+        m_pConfig->set(encodingKey, ConfigValue(QStringLiteral(ENCODING_WAVE)));
+    }
+
+    m_pStatus->connectValueChanged(this, &AndroidRecordingRemote::slotStatusChanged);
+
+    QJniEnvironment env;
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    QJniObject::callStaticMethod<void>(kRecordControlClass,
+            "register",
+            "(Landroid/content/Context;)V",
+            context.object<jobject>());
+    if (env.checkAndClearExceptions()) {
+        qWarning() << "Recording: the adb receiver could not be registered";
+    }
+    publishStatus(QStringLiteral("idle"));
+
+    connect(&m_pollTimer, &QTimer::timeout, this, &AndroidRecordingRemote::slotPollCommand);
+    m_pollTimer.start(kPollMillis);
+}
+
+AndroidRecordingRemote::~AndroidRecordingRemote() = default;
+
+void AndroidRecordingRemote::slotPollCommand() {
+    const jint command = QJniObject::callStaticMethod<jint>(kRecordControlClass, "takeCommand");
+    switch (command) {
+    case 1:
+        qInfo() << "Recording: adb asks to start at" << clockNow();
+        start();
+        break;
+    case 2:
+        qInfo() << "Recording: adb asks to stop at" << clockNow();
+        stop();
+        break;
+    case 3:
+        qInfo() << "Recording: adb asks to toggle at" << clockNow();
+        if (m_pStatus->get() == RECORD_OFF) {
+            start();
+        } else {
+            stop();
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void AndroidRecordingRemote::start() {
+    if (m_pStatus->get() != RECORD_OFF) {
+        qInfo() << "Recording: already recording" << m_file;
+        return;
+    }
+    const QString directory = m_pConfig->getValueString(
+            ConfigKey(RECORDING_PREF_KEY, QStringLiteral("Directory")));
+    QDir().mkpath(directory);
+    const QStorageInfo storage(directory);
+    if (storage.isValid() && storage.bytesAvailable() < kMinFreeBytes) {
+        qWarning() << "Recording: not started, only" << storage.bytesAvailable() / (1024 * 1024)
+                   << "MB free in" << directory;
+        publishStatus(QStringLiteral("not started: storage full"));
+        return;
+    }
+    // A push button: the press toggles
+    m_pToggle->set(1.0);
+    m_pToggle->set(0.0);
+}
+
+void AndroidRecordingRemote::stop() {
+    if (m_pStatus->get() == RECORD_OFF) {
+        return;
+    }
+    m_pToggle->set(1.0);
+    m_pToggle->set(0.0);
+}
+
+void AndroidRecordingRemote::slotStatusChanged(double value) {
+    if (value == RECORD_READY) {
+        m_file = m_pConfig->getValueString(ConfigKey(RECORDING_PREF_KEY, QStringLiteral("Path")));
+        qInfo() << "Recording: opening" << m_file << "at" << clockNow();
+        publishStatus(QStringLiteral("starting ") + m_file);
+    } else if (value == RECORD_ON || value == RECORD_SPLIT_CONTINUE) {
+        m_file = m_pConfig->getValueString(ConfigKey(RECORDING_PREF_KEY, QStringLiteral("Path")));
+        m_startedAt = clockNow();
+        qInfo() << "Recording started at" << m_startedAt << "(phone clock), file" << m_file;
+        publishStatus(QStringLiteral("recording ") + m_file + QStringLiteral(" since ") +
+                m_startedAt);
+    } else if (value == RECORD_OFF) {
+        const QString stoppedAt = clockNow();
+        const qint64 size = QFileInfo(m_file).size();
+        qInfo() << "Recording stopped at" << stoppedAt << "(phone clock), file" << m_file
+                << "started at" << m_startedAt << "size" << size << "bytes";
+        publishStatus(m_file.isEmpty()
+                        ? QStringLiteral("idle")
+                        : QStringLiteral("idle, last file ") + m_file + QStringLiteral(" ") +
+                                m_startedAt + QStringLiteral(" - ") + stoppedAt);
+    }
+}
+
+void AndroidRecordingRemote::publishStatus(const QString& status) {
+    QJniObject::callStaticMethod<void>(kRecordControlClass,
+            "setStatus",
+            "(Ljava/lang/String;)V",
+            QJniObject::fromString(status).object<jstring>());
+    QJniEnvironment env;
+    env.checkAndClearExceptions();
+}
+
+#endif // __ANDROID__
