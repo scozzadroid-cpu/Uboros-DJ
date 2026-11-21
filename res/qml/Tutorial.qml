@@ -141,19 +141,19 @@ Item {
             view: "library",
             targets: ["library", "maximizeLibraryButton"],
             title: tr("Libreria: carica un brano", "Library: load a track"),
-            text: flx ? tr("Gira BROWSE per scorrere la libreria e premi LOAD sul deck che vuoi. Su telefono la libreria è nascosta per lasciare spazio alle waveform: il tasto Library la mostra.", "Turn BROWSE to scroll the library and press LOAD on the deck you want. On a phone the library is hidden to leave room for the waveforms: the Library button shows it.") : tr("Tocca un brano e caricalo su un deck, oppure usa browse e LOAD del controller. Su telefono il tasto Library mostra o nasconde la libreria.", "Tap a track and load it on a deck, or use the controller's browse and LOAD. On a phone the Library button shows or hides the library.")
+            text: flx ? tr("Gira BROWSE per scorrere la libreria e premi LOAD sul deck che vuoi. Su telefono la libreria è nascosta per lasciare spazio alle waveform: il tasto con l'elenco la mostra.", "Turn BROWSE to scroll the library and press LOAD on the deck you want. On a phone the library is hidden to leave room for the waveforms: the list button shows it.") : tr("Tocca un brano e caricalo su un deck, oppure usa browse e LOAD del controller. Su telefono il tasto con l'elenco mostra o nasconde la libreria.", "Tap a track and load it on a deck, or use the controller's browse and LOAD. On a phone the list button shows or hides the library.")
         },
         {
             view: "waves",
             targets: ["deck1waveform", "waveformViewButton"],
             title: tr("Waveform e zoom", "Waveforms and zoom"),
-            text: tr("Qui scorre il brano, con la griglia dei battiti. Zoom con la rotella del mouse o con il comando zoom del controller. Il tasto Waves nasconde la libreria e ingrandisce le waveform.", "The track scrolls here, with the beat grid. Zoom with the mouse wheel or the controller's zoom control. The Waves button hides the library and enlarges the waveforms.")
+            text: tr("Qui scorre il brano, con la griglia dei battiti. Zoom con la rotella del mouse o con il comando zoom del controller. Il tasto con la waveform nasconde la libreria e ingrandisce le waveform.", "The track scrolls here, with the beat grid. Zoom with the mouse wheel or the controller's zoom control. The waveform button hides the library and enlarges the waveforms.")
         },
         {
             view: "mixer",
             targets: ["decks12", "showMixerButton"],
             title: tr("Deck: play, cue, sync", "Deck: play, cue, sync"),
-            text: tr("Play avvia, Cue segna il punto di partenza, Sync allinea il tempo all'altro deck. Sul telefono il tasto Mixer mostra i comandi completi sullo schermo.", "Play starts, Cue marks the start point, Sync matches the tempo to the other deck. On a phone the Mixer button shows the full on-screen controls.")
+            text: tr("Play avvia, Cue segna il punto di partenza, Sync allinea il tempo all'altro deck. Sul telefono il tasto con i fader mostra i comandi completi sullo schermo.", "Play starts, Cue marks the start point, Sync matches the tempo to the other deck. On a phone the faders button shows the full on-screen controls.")
         },
         {
             view: "mixer",

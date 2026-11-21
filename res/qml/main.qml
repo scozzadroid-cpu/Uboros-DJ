@@ -289,7 +289,16 @@ ApplicationWindow {
                     visualHeight: 28
                     activeColor: Theme.white
                     checkable: true
-                    text: "Library"
+                    // A symbol instead of the name: room in the toolbar
+                    implicitWidth: 46
+                    text: ""
+                    Accessible.name: "Library"
+
+                    Skin.ToolbarIcon {
+                        anchors.centerIn: parent
+                        color: maximizeLibraryButton.foregroundColor
+                        kind: "library"
+                    }
 
                     // In compact mode Library and Mixer share the same space
                     onCheckedChanged: {
@@ -325,8 +334,16 @@ ApplicationWindow {
                     visualHeight: 28
                     activeColor: Theme.white
                     checkable: true
-                    text: "Mixer"
+                    implicitWidth: 46
+                    text: ""
+                    Accessible.name: "Mixer"
                     visible: root.compact
+
+                    Skin.ToolbarIcon {
+                        anchors.centerIn: parent
+                        color: showMixerButton.foregroundColor
+                        kind: "mixer"
+                    }
 
                     onCheckedChanged: {
                         if (checked) {
@@ -341,8 +358,16 @@ ApplicationWindow {
                     visualHeight: 28
                     activeColor: Theme.white
                     checked: root.waveformView
-                    text: "Waves"
+                    implicitWidth: 46
+                    text: ""
+                    Accessible.name: "Waves"
                     visible: root.compact
+
+                    Skin.ToolbarIcon {
+                        anchors.centerIn: parent
+                        color: waveformViewButton.foregroundColor
+                        kind: "waves"
+                    }
 
                     onClicked: showLibraryControl.value = showLibraryControl.value === 0 ? 1 : 0
                 }
@@ -533,6 +558,63 @@ ApplicationWindow {
                         id: devToolsWindow
                         height: 480
                         width: 640
+                    }
+                }
+                // Recording of the main mix ([Recording], WAV in
+                // Music/UborosDJ/Recordings); also from adb, see
+                // src/recording/androidrecordingremote.h
+                Skin.Button {
+                    id: recButton
+
+                    readonly property bool recording: recStatusControl.value >= 1
+                    property bool blinkOn: true
+                    property double startedAt: 0
+                    property int seconds: 0
+
+                    Layout.fillHeight: true
+                    visualHeight: 28
+                    activeColor: "#ff5a5a"
+                    highlight: recording && blinkOn
+                    implicitWidth: recording ? 96 : 60
+                    text: {
+                        if (!recording)
+                            return "Rec";
+                        const m = Math.floor(seconds / 60);
+                        const sec = seconds % 60;
+                        return "\u25CF " + (m < 10 ? "0" : "") + m + ":" + (sec < 10 ? "0" : "") + sec;
+                    }
+
+                    onClicked: {
+                        recToggleControl.value = 1;
+                        recToggleControl.value = 0;
+                    }
+                    onRecordingChanged: {
+                        startedAt = Date.now();
+                        seconds = 0;
+                        blinkOn = true;
+                    }
+
+                    Mixxx.ControlProxy {
+                        id: recStatusControl
+
+                        group: "[Recording]"
+                        key: "status"
+                    }
+                    Mixxx.ControlProxy {
+                        id: recToggleControl
+
+                        group: "[Recording]"
+                        key: "toggle_recording"
+                    }
+                    Timer {
+                        interval: 500
+                        repeat: true
+                        running: recButton.recording
+
+                        onTriggered: {
+                            recButton.blinkOn = !recButton.blinkOn;
+                            recButton.seconds = Math.floor((Date.now() - recButton.startedAt) / 1000);
+                        }
                     }
                 }
                 Skin.Button {

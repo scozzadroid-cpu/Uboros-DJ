@@ -13,6 +13,8 @@ AbstractButton {
     property color normalColor: Theme.buttonNormalColor
     property color pressedColor: activeColor
     readonly property bool active: root.highlight || root.checked
+    // Color of the text, or of an icon drawn over the button (main.qml toolbar)
+    readonly property color foregroundColor: root.pressed ? root.pressedColor : (root.active ? root.activeColor : root.normalColor)
     // Toolbar buttons (white active color) fill with the accent color, the
     // others (hotcues, sync...) with their own color
     readonly property color activeFill: Qt.colorEqual(root.activeColor, Theme.white) ? Theme.accentColor : Qt.darker(root.activeColor, 1.7)
@@ -57,7 +59,7 @@ AbstractButton {
         Label {
             id: label
             anchors.fill: parent
-            color: root.pressed ? root.pressedColor : (root.active ? root.activeColor : root.normalColor)
+            color: root.foregroundColor
             font.bold: true
             font.capitalization: Font.AllUppercase
             font.family: Theme.fontFamily
