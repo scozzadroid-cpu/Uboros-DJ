@@ -34,7 +34,14 @@
 #include <jni.h>
 #include <pa_oboe.h>
 
+#include <QJniEnvironment>
 #include <QJniObject>
+
+// Defined by pa_oboe, which has no API to unregister devices: registered
+// devices are appended to this list and kept across Pa_Terminate(), so it is
+// reset before registering the current devices again. The names are leaked
+// on purpose, as stale PaDeviceInfos may still point to them.
+extern size_t paOboe_registeredDeviceCount;
 #endif
 
 typedef PaError (*SetJackClientName)(const char *name);
@@ -53,6 +60,91 @@ struct DeviceMode {
 
 #ifdef __LINUX__
 constexpr unsigned int kSleepSecondsAfterClosingDevice = 5;
+#endif
+
+#ifdef __ANDROID__
+const char* const kAudioDeviceHelperClass = "org/mixxx/AudioDeviceHelper";
+
+// Wait for the audio device list to be stable this long before reopening:
+// a USB hub that drops can add and remove its devices several times
+constexpr auto kAudioDeviceSettleTime = std::chrono::milliseconds(600);
+
+int audioDeviceGeneration() {
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    const jint generation = QJniObject::callStaticMethod<jint>(kAudioDeviceHelperClass,
+            "getDeviceGeneration",
+            "(Landroid/content/Context;)I",
+            context.object<jobject>());
+    QJniEnvironment env;
+    if (env.checkAndClearExceptions()) {
+        return -1;
+    }
+    return generation;
+}
+
+// One "id|in|name" or "id|out|name" line per Android audio device
+QString audioDeviceList() {
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    const QString list = QJniObject::callStaticObjectMethod(kAudioDeviceHelperClass,
+            "getDeviceList",
+            "(Landroid/content/Context;)Ljava/lang/String;",
+            context.object<jobject>())
+                                 .toString();
+    QJniEnvironment env;
+    env.checkAndClearExceptions();
+    return list;
+}
+
+// The lines of the devices with one of these names: they change when such a
+// device is unplugged, plugged or re-enumerated (new id)
+QStringList filterAudioDeviceList(const QString& list, const QSet<QString>& names) {
+    QStringList lines;
+    for (const QString& line : list.split(QChar('\n'), Qt::SkipEmptyParts)) {
+        if (names.contains(line.section(QChar('|'), 2))) {
+            lines.append(line);
+        }
+    }
+    return lines;
+}
+
+// pa_oboe numbers the devices in registration order, so the index of a
+// device changes with the device list: match the configured devices by name
+// again, like SoundManagerConfig::readFromDisk() does
+SoundDeviceId findDeviceByName(const SoundDeviceId& id,
+        bool output,
+        const QList<SoundDevicePointer>& devices) {
+    SoundDeviceId found = id;
+    for (const auto& pDevice : devices) {
+        const SoundDeviceId& candidate = pDevice->getDeviceId();
+        const bool hasChannels = output
+                ? pDevice->getNumOutputChannels().isValid()
+                : pDevice->getNumInputChannels().isValid();
+        if (candidate.name != id.name || !hasChannels) {
+            continue;
+        }
+        if (candidate == id) {
+            return candidate;
+        }
+        if (found == id) {
+            found = candidate;
+        }
+    }
+    return found;
+}
+
+void remapDevicesByName(SoundManagerConfig* pConfig,
+        const QList<SoundDevicePointer>& devices) {
+    const auto outputs = pConfig->getOutputs();
+    const auto inputs = pConfig->getInputs();
+    pConfig->clearOutputs();
+    pConfig->clearInputs();
+    for (auto it = outputs.constBegin(); it != outputs.constEnd(); ++it) {
+        pConfig->addOutput(findDeviceByName(it.key(), true, devices), it.value());
+    }
+    for (auto it = inputs.constBegin(); it != inputs.constEnd(); ++it) {
+        pConfig->addInput(findDeviceByName(it.key(), false, devices), it.value());
+    }
+}
 #endif
 } // anonymous namespace
 
@@ -98,6 +190,15 @@ SoundManager::SoundManager(UserSettingsPointer pConfig,
         pHealthTimer->setInterval(2000);
         connect(pHealthTimer, &QTimer::timeout, this, &SoundManager::checkAudioHealth);
         pHealthTimer->start();
+
+        // Registers the Java device callback; the list is the reference
+        // for the next changes
+        m_audioDeviceGeneration = audioDeviceGeneration();
+        m_audioDeviceList = audioDeviceList();
+        auto* pDeviceTimer = new QTimer(this);
+        pDeviceTimer->setInterval(250);
+        connect(pDeviceTimer, &QTimer::timeout, this, &SoundManager::checkAudioDeviceChanges);
+        pDeviceTimer->start();
     }
 #endif
     // Logs aggregated callback timing every 5 s, only when audio dropped out
@@ -305,6 +406,7 @@ void SoundManager::queryDevicesPortaudio() {
 #ifdef Q_OS_IOS
         mixxx::initializeAVAudioSession();
 #elif defined(Q_OS_ANDROID)
+        paOboe_registeredDeviceCount = 0;
         QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() {
             QJniObject context = QNativeInterface::QAndroidApplication::context();
             QJniObject AUDIO_SERVICE =
@@ -813,22 +915,31 @@ void SoundManager::checkAudioHealth() {
         m_wasOutputOpen = true;
     }
 
-    const auto now = std::chrono::steady_clock::now();
-    if (!lost && !m_inFallback) {
+    // Leaving the fallback output is driven by checkAudioDeviceChanges()
+    if (!lost) {
         return;
     }
     // At most one attempt every 3 s
+    const auto now = std::chrono::steady_clock::now();
     if (m_lastRecovery.time_since_epoch().count() != 0 &&
             now - m_lastRecovery < std::chrono::seconds(3)) {
         return;
     }
-    m_lastRecovery = now;
+    qWarning() << "Audio output lost - rescanning the devices";
+    m_reopenRetries = 0;
+    reopenDevices();
+}
+
+void SoundManager::reopenDevices() {
+    m_lastRecovery = std::chrono::steady_clock::now();
 
     // Fresh device list: the unplugged device disappears, a replugged one shows up
-    qWarning() << "Audio" << (lost ? "output lost" : "fallback active")
-               << "- rescanning the devices";
     clearDeviceList(false);
     queryDevices();
+#ifdef __ANDROID__
+    remapDevicesByName(&m_userConfig, m_devices);
+    m_audioDeviceList = audioDeviceList();
+#endif
 
     // Is the user's own device available?
     const QSet<SoundDeviceId> wanted = m_userConfig.getDevices();
@@ -845,16 +956,23 @@ void SoundManager::checkAudioHealth() {
     }
 
     if (userDeviceBack) {
-        if (m_inFallback || lost) {
-            qWarning() << "Audio: back on the configured device";
-            const SoundDeviceStatus status = setConfig(m_userConfig, false);
-            m_inFallback = status != SoundDeviceStatus::Ok;
-            m_wasOutputOpen = status == SoundDeviceStatus::Ok;
+        qWarning() << "Audio: opening the configured device";
+        const SoundDeviceStatus status = setConfig(m_userConfig, false);
+        if (status == SoundDeviceStatus::Ok) {
+            m_inFallback = false;
+            m_wasOutputOpen = true;
+            m_reopenRetries = 0;
+            return;
         }
-        return;
-    }
-    if (m_inFallback && !lost) {
-        return; // still on the fallback, nothing changed
+        // A replugged USB device may need a moment before it can be opened
+        if (m_reopenRetries < 3) {
+            ++m_reopenRetries;
+            QTimer::singleShot(std::chrono::milliseconds(1500), this, [this]() {
+                if (m_inFallback) {
+                    reopenDevices();
+                }
+            });
+        }
     }
     // The configured device is gone: play on the default (built-in) output
     // until it is back, without touching the saved configuration
@@ -864,6 +982,44 @@ void SoundManager::checkAudioHealth() {
     const SoundDeviceStatus status = setConfig(fallback, false);
     m_inFallback = true;
     m_wasOutputOpen = status == SoundDeviceStatus::Ok;
+}
+
+void SoundManager::checkAudioDeviceChanges() {
+#ifdef __ANDROID__
+    const int generation = audioDeviceGeneration();
+    const auto now = std::chrono::steady_clock::now();
+    if (generation != m_audioDeviceGeneration) {
+        m_audioDeviceGeneration = generation;
+        m_audioDeviceChangedAt = now;
+        m_audioDeviceChangePending = true;
+        return;
+    }
+    if (!m_audioDeviceChangePending || now - m_audioDeviceChangedAt < kAudioDeviceSettleTime) {
+        return;
+    }
+    m_audioDeviceChangePending = false;
+
+    // Only the devices in use or configured matter: other devices coming
+    // and going must not interrupt the audio
+    QSet<QString> names;
+    for (const SoundDeviceId& id : m_userConfig.getDevices()) {
+        names.insert(id.name);
+    }
+    for (const SoundDeviceId& id : m_config.getDevices()) {
+        names.insert(id.name);
+    }
+    const QString list = audioDeviceList();
+    const bool changed = filterAudioDeviceList(list, names) !=
+            filterAudioDeviceList(m_audioDeviceList, names);
+    m_audioDeviceList = list;
+    if (!changed) {
+        return;
+    }
+    qInfo() << "Audio: configured device unplugged, replugged or re-enumerated"
+            << "- reopening the sound devices";
+    m_reopenRetries = 0;
+    reopenDevices();
+#endif
 }
 
 void SoundManager::checkConfig() {

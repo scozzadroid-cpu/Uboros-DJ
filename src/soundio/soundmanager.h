@@ -145,6 +145,13 @@ class SoundManager : public QObject {
     // isn't open is safe.
     void closeDevices(bool sleepAfterClosing, bool async = false);
 
+    // Android: rescans the devices and reopens the configured ones, or the
+    // default output while they are missing
+    void reopenDevices();
+    // Android: reopens the devices once the audio device list has settled
+    // after a configured device was unplugged, replugged or re-enumerated
+    void checkAudioDeviceChanges();
+
     void setJACKName() const;
     bool jackApiUsed() const {
         return m_config.getAPI() == MIXXX_PORTAUDIO_JACK_STRING;
@@ -168,6 +175,11 @@ class SoundManager : public QObject {
     bool m_inFallback = false;
     bool m_wasOutputOpen = false;
     std::chrono::steady_clock::time_point m_lastRecovery;
+    int m_reopenRetries = 0;
+    int m_audioDeviceGeneration = -1;
+    bool m_audioDeviceChangePending = false;
+    std::chrono::steady_clock::time_point m_audioDeviceChangedAt;
+    QString m_audioDeviceList;
     SoundDevicePointer m_pErrorDevice;
     QHash<AudioOutput, AudioSource*> m_registeredSources;
     QMultiHash<AudioInput, AudioDestination*> m_registeredDestinations;
