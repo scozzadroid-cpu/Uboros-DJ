@@ -26,6 +26,9 @@ constexpr int kMaxPacketsPerPoll = 256;
 // Upper bound for incoming SysEx messages. Longer messages are dropped.
 constexpr int kMaxSysexLength = 64 * 1024;
 
+// Consecutive failed sends after which the device is considered gone
+constexpr int kMaxSendFailures = 3;
+
 // MidiDeviceInfo.TYPE_* values
 constexpr int kDeviceTypeUsb = 1;
 constexpr int kDeviceTypeBluetooth = 3;
@@ -85,6 +88,8 @@ AndroidMidiController::AndroidMidiController(const AndroidMidiDeviceInfo& device
           m_pInputPort(nullptr),
           m_pOutputPort(nullptr),
           m_receiveErrorReported(false),
+          m_deviceGone(false),
+          m_sendFailures(0),
           m_receiveBuffer{},
           m_status(0),
           m_data{0, 0},
@@ -126,6 +131,8 @@ int AndroidMidiController::open(const QString& resourcePath) {
 
     resetParser();
     m_receiveErrorReported = false;
+    m_deviceGone = false;
+    m_sendFailures = 0;
 
     qCInfo(m_logBase) << "AndroidMidiController: Opening" << getName()
                       << "id" << m_deviceInfo.deviceId
@@ -263,6 +270,7 @@ bool AndroidMidiController::poll() {
                                       << getName() << "error" << static_cast<qint64>(result);
                 m_receiveErrorReported = true;
             }
+            setDeviceGone("receive failed", result);
             break;
         }
         if (result == 0) {
@@ -377,10 +385,20 @@ void AndroidMidiController::parseIncomingBytes(const uint8_t* pData,
     }
 }
 
+void AndroidMidiController::setDeviceGone(const char* pReason, qint64 result) {
+    if (m_deviceGone) {
+        return;
+    }
+    m_deviceGone = true;
+    qCWarning(m_logBase) << "Android MIDI device" << getName()
+                         << "stopped answering (" << pReason << ", result" << result
+                         << "): nothing is sent to it until it is reopened";
+}
+
 void AndroidMidiController::sendShortMsg(unsigned char status,
         unsigned char byte1,
         unsigned char byte2) {
-    if (!m_pInputPort) {
+    if (!m_pInputPort || m_deviceGone) {
         return;
     }
 
@@ -392,6 +410,7 @@ void AndroidMidiController::sendShortMsg(unsigned char status,
 
     const ssize_t result = AMidiInputPort_send(m_pInputPort, buffer, length);
     if (result == static_cast<ssize_t>(length)) {
+        m_sendFailures = 0;
         qCDebug(m_logOutput) << QStringLiteral("outgoing: ")
                              << MidiUtils::formatMidiOpCode(getName(),
                                         status,
@@ -409,11 +428,16 @@ void AndroidMidiController::sendShortMsg(unsigned char status,
                                           MidiUtils::channelFromStatus(status),
                                           MidiUtils::opCodeFromStatus(status));
         qCWarning(m_logOutput) << "AMidiInputPort_send result:" << static_cast<qint64>(result);
+        // A closed port returns 0 or an error. Allow a short hiccup, then
+        // stop sending.
+        if (result < 0 || ++m_sendFailures >= kMaxSendFailures) {
+            setDeviceGone("send failed", result);
+        }
     }
 }
 
 bool AndroidMidiController::sendBytes(const QByteArray& data) {
-    if (!m_pInputPort || data.isEmpty()) {
+    if (!m_pInputPort || m_deviceGone || data.isEmpty()) {
         return false;
     }
 
@@ -422,6 +446,7 @@ bool AndroidMidiController::sendBytes(const QByteArray& data) {
             reinterpret_cast<const uint8_t*>(data.constData()),
             static_cast<std::size_t>(data.size()));
     if (result == static_cast<ssize_t>(data.size())) {
+        m_sendFailures = 0;
         qCDebug(m_logOutput) << QStringLiteral("outgoing: ")
                              << MidiUtils::formatSysexMessage(getName(), data);
         return true;
@@ -431,5 +456,8 @@ bool AndroidMidiController::sendBytes(const QByteArray& data) {
                            << MidiUtils::formatSysexMessage(getName(), data);
     qCWarning(m_logOutput) << "AMidiInputPort_send result:" << static_cast<qint64>(result)
                            << "of" << data.size() << "bytes";
+    if (result < 0 || ++m_sendFailures >= kMaxSendFailures) {
+        setDeviceGone("SysEx send failed", result);
+    }
     return false;
 }

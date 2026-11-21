@@ -110,6 +110,14 @@ class AndroidMidiController : public MidiController {
     /// device -> Mixxx
     AMidiOutputPort* m_pOutputPort;
     bool m_receiveErrorReported;
+    /// Set when the device stops answering (receive error or failed sends,
+    /// e.g. the USB hub dropped). From then on nothing is sent until the
+    /// device is reopened: the mapping's LED updates, SysEx keep-alives and
+    /// the shutdown LEDs would otherwise fail one by one and flood the log.
+    bool m_deviceGone;
+    int m_sendFailures;
+    /// Marks the device as gone and logs it once.
+    void setDeviceGone(const char* pReason, qint64 result);
 
     // Android's MidiReceiver packets carry at most 1024 bytes of payload
     // (MidiPortImpl.MAX_PACKET_DATA_SIZE).
