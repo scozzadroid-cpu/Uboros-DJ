@@ -12,7 +12,7 @@ class ControlProxy;
 
 /// Recording of the main mix on Android, where the recording preferences
 /// (DlgPrefRecord) do not exist:
-/// - sets the defaults it would set: WAV in Music/UborosDJ/Recordings of the
+/// - sets the defaults it would set: MP3 320 kbps in Music/UborosDJ/Recordings of the
 ///   shared storage (reachable with adb and from a computer);
 /// - can be started and stopped with adb, for the demo videos:
 ///     adb shell am broadcast -a org.mixxx.action.RECORD --es cmd start

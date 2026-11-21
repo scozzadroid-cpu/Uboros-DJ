@@ -19,7 +19,7 @@ namespace {
 
 constexpr const char* kRecordControlClass = "org/mixxx/RecordControl";
 const QString kDefaultDirectory = QStringLiteral("/storage/emulated/0/Music/UborosDJ/Recordings");
-// Do not start below this: a WAV of the main mix takes ~11 MB per minute
+// Do not start below this (an MP3 320 takes ~2.4 MB per minute, a WAV ~11)
 constexpr qint64 kMinFreeBytes = 500LL * 1024 * 1024;
 constexpr int kPollMillis = 100;
 
@@ -43,9 +43,21 @@ AndroidRecordingRemote::AndroidRecordingRemote(UserSettingsPointer pConfig, QObj
         m_pConfig->set(directoryKey, ConfigValue(kDefaultDirectory));
         qInfo() << "Recording: folder" << kDefaultDirectory;
     }
-    const ConfigKey encodingKey(RECORDING_PREF_KEY, QStringLiteral("Encoding"));
-    if (m_pConfig->getValueString(encodingKey).isEmpty()) {
-        m_pConfig->set(encodingKey, ConfigValue(QStringLiteral(ENCODING_WAVE)));
+    // MP3 320 kbps CBR (~2.4 MB per minute, good enough for the demo videos;
+    // WAV is ~11 MB per minute). Applied once: there is no recording
+    // preference page on Android yet, a later one can change it.
+    const ConfigKey defaultsKey(RECORDING_PREF_KEY, QStringLiteral("AndroidDefaults"));
+    if (m_pConfig->getValue(defaultsKey, 0) < 1) {
+        m_pConfig->set(ConfigKey(RECORDING_PREF_KEY, QStringLiteral("Encoding")),
+                ConfigValue(QStringLiteral(ENCODING_MP3)));
+        // Index in EncoderMp3Settings' bitrate list: 11 = 320 kbps
+        m_pConfig->set(ConfigKey(RECORDING_PREF_KEY, QStringLiteral("MP3_Quality")),
+                ConfigValue(11));
+        // EncoderMp3Settings::ENCODING_MODE_GROUP: 0 = CBR
+        m_pConfig->set(ConfigKey(RECORDING_PREF_KEY, QStringLiteral("MP3_VBR_MODE")),
+                ConfigValue(0));
+        m_pConfig->setValue(defaultsKey, 1);
+        qInfo() << "Recording: format MP3 320 kbps CBR";
     }
 
     m_pStatus->connectValueChanged(this, &AndroidRecordingRemote::slotStatusChanged);
