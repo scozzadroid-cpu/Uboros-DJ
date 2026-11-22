@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.mixxx"
     android:installLocation="auto"
-    android:versionCode="22"
-    android:versionName="1.11">
+    android:versionCode="23"
+    android:versionName="1.12">
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"  />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"  />
     <uses-permission android:name="android.permission.INTERNET"  />
