@@ -300,7 +300,21 @@ Rectangle {
         readonly property bool controllerFocus: libraryControl.focusWidget == Skin.FocusedWidgetControl.WidgetKind.LibraryView
 
         ScrollBar.vertical: ScrollBar {
+            id: verticalBar
+
             policy: ScrollBar.AlwaysOn
+        }
+
+        // The list is being scrolled (finger on it, flick still running, scroll
+        // bar held): the batch analysis sleeps and does not touch the table
+        // until the list has been still for ~1.5 s (Analysis.libraryScrolling,
+        // option "pauseWhileScrolling"). Told only when it starts and stops
+        // moving: nothing runs per frame.
+        readonly property bool userScrolling: view.moving || verticalBar.pressed
+        onUserScrollingChanged: Mixxx.Analysis.libraryScrolling(userScrolling)
+        Component.onDestruction: {
+            if (userScrolling)
+                Mixxx.Analysis.libraryScrolling(false);
         }
 
         anchors.top: horizontalHeader.bottom

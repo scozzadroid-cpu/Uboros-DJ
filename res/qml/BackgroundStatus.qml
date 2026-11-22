@@ -22,6 +22,9 @@ Item {
     readonly property int stemsBusy: Math.round(stemsBusyControl.value)
     readonly property string usbText: Mixxx.Analysis.deviceBusy
     readonly property bool analyzing: Mixxx.Analysis.active && Mixxx.Analysis.totalTracks > 0
+    // The batch waits while a deck plays: say so, and let the spinner rest (a
+    // spinner turning for an hour redraws the whole window every frame for nothing)
+    readonly property bool analysisPaused: analyzing && Mixxx.Analysis.paused
     readonly property string statusText: {
         const parts = [];
         if (showUsb && usbText !== "")
@@ -32,7 +35,9 @@ Item {
             parts.push(qsTr("Separating stems…"));
         else if (stemsBusy === 3)
             parts.push(qsTr("Improving stems…"));
-        if (analyzing)
+        if (analysisPaused)
+            parts.push(qsTr("Analysis paused %1/%2").arg(Mixxx.Analysis.currentTrack).arg(Mixxx.Analysis.totalTracks));
+        else if (analyzing)
             parts.push(qsTr("Analyzing %1/%2").arg(Mixxx.Analysis.currentTrack).arg(Mixxx.Analysis.totalTracks));
         return parts.join("  ·  ");
     }
@@ -57,7 +62,8 @@ Item {
 
             anchors.verticalCenter: parent.verticalCenter
             height: 12
-            running: root.visible
+            // Still while only the paused analysis is shown
+            running: root.visible && !(root.analysisPaused && root.usbText === "" && root.stemsBusy === 0)
             width: 12
         }
         Text {

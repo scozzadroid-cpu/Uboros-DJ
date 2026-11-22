@@ -261,7 +261,7 @@ ColumnLayout {
                 }
             }
             InfoLine {
-                text: qsTr("%1 tracks in the library · %2 without BPM · %3 without waveform").arg(root.info.libraryTracks || 0).arg(root.info.tracksWithoutBpm || 0).arg(root.info.tracksWithoutWaveform || 0)
+                text: qsTr("%1 tracks in the library · %2 without BPM · %3 without waveform · %4 without loudness").arg(root.info.libraryTracks || 0).arg(root.info.tracksWithoutBpm || 0).arg(root.info.tracksWithoutWaveform || 0).arg(root.info.tracksWithoutReplayGain || 0)
             }
             InfoLine {
                 color: Theme.midGray
@@ -297,6 +297,24 @@ ColumnLayout {
             title: qsTr("Analyze the whole library")
 
             onClicked: Mixxx.Analysis.analyze("all")
+        }
+        SubTitle {
+            text: root.updIt ? "In background" : qsTr("In the background")
+        }
+        Option {
+            option: "pauseWhileScrolling"
+            subtitle: qsTr("The analysis sleeps while you scroll the library, so the list stays smooth")
+            title: qsTr("Pause while scrolling")
+        }
+        Option {
+            option: "batchLittleCores"
+            subtitle: qsTr("The analysis of the library uses only the slow, low-power cores of the phone (applies to the next analysis). Slower, but it stays out of the way of the app and keeps the phone cooler")
+            title: qsTr("Analyze on the slow cores")
+        }
+        Option {
+            option: "replayGain"
+            subtitle: qsTr("Measure the loudness of the tracks that have none. It is used by Normalize volume")
+            title: qsTr("Measure loudness")
         }
         SubTitle {
             text: root.updIt ? "Ritmo (BPM)" : qsTr("Tempo (BPM)")

@@ -52,4 +52,18 @@ inline bool setCurrentThreadNice(int nice) {
 // scheduling policy or the nice value could be applied.
 bool demoteCurrentThreadToBackground(int nice, const char* threadName);
 
+// Confines the calling thread to the "little" (lowest-capacity) CPU cores of a
+// big.LITTLE phone, so that long background work (batch analysis of the
+// library) cannot take a mid/big core from the GUI/render thread or from the
+// audio engine, and keeps the big cores cooler (less thermal throttling while
+// scrolling or playing). The cores are found once from
+// /sys/devices/system/cpu/cpu<N>/cpu_capacity (or, if that file is missing,
+// from cpufreq/cpuinfo_max_freq): the cores that share the lowest value.
+// Does nothing (returns 0) if the values cannot be read for every core, if all
+// cores are equal (not a big.LITTLE CPU), on non-Linux platforms, or if the
+// kernel refuses the affinity. Needs no privilege. Threads created afterwards
+// by the calling thread inherit the affinity. Returns the number of cores the
+// thread was confined to (0 = left as it was). The result is logged once.
+int pinCurrentThreadToLittleCores(const char* threadName);
+
 } // namespace mixxx

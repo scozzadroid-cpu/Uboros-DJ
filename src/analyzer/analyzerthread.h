@@ -25,6 +25,18 @@ enum AnalyzerModeFlags {
     All = WithBeats | WithWaveform,
 };
 
+namespace mixxx {
+
+/// Config key (default on): the threads of the batch analysis (library, USB
+/// drive pre-analysis, dashboard) run only on the little CPU cores of a
+/// big.LITTLE phone, see pinCurrentThreadToLittleCores(). Read when a batch
+/// starts. Shown as an option in the analysis dashboard (QmlAnalysisProxy).
+inline ConfigKey batchOnLittleCoresConfigKey() {
+    return ConfigKey(QStringLiteral("[Analysis]"), QStringLiteral("BatchOnLittleCores"));
+}
+
+} // namespace mixxx
+
 enum class AnalyzerThreadState {
     Void,
     Idle,

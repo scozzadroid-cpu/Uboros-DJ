@@ -16,6 +16,8 @@
 #include "library/library.h"
 #include "library/librarytablemodel.h"
 #include "moc_qmllibraryproxy.cpp"
+#include "preferences/replaygainsettings.h"
+#include "qml/qmlconfigproxy.h"
 #include "qml/qmllibraryproxy.h"
 #include "qml/qmllibrarytracklistmodel.h"
 #include "qmltrackproxy.h"
@@ -75,12 +77,25 @@ int QmlLibraryProxy::analyzeTracksWithoutBpm() const {
     VERIFY_OR_DEBUG_ASSERT(s_pLibrary) {
         return 0;
     }
+    // Also the tracks that have a BPM (from rekordbox or the tags) but whose
+    // loudness (ReplayGain) was never measured: the analysis computes only what
+    // a track lacks, so they cost one decoding each, in the background, at the
+    // lowest priority. (Tracks loaded on a deck get it when they are loaded.)
+    const UserSettingsPointer pConfig = QmlConfigProxy::get();
+    const bool wantReplayGain =
+            !pConfig || ReplayGainSettings(pConfig).getReplayGainAnalyzerEnabled();
     QSqlQuery query(s_pLibrary->trackCollectionManager()->internalCollection()->database());
     query.prepare(QStringLiteral(
             // Not the tracks whose file is missing (a copy that was deleted, a drive that
-            // is not connected): analyzing them only fails, hundreds of times at every start
-            "SELECT id FROM library WHERE mixxx_deleted=0 AND (bpm IS NULL OR bpm<=0) "
-            "AND location IN (SELECT id FROM track_locations WHERE fs_deleted=0)"));
+            // is not connected): analyzing them only fails, hundreds of times at every start.
+            // Tracks played lately first, never played last: the batch may be cut short at
+            // any moment (a deck starts to play, the app is closed)
+            "SELECT id FROM library WHERE mixxx_deleted=0 AND (bpm IS NULL OR bpm<=0") +
+            (wantReplayGain ? QStringLiteral(" OR replaygain IS NULL OR replaygain<=0")
+                            : QString()) +
+            QStringLiteral(") AND location IN (SELECT id FROM track_locations WHERE fs_deleted=0) "
+                           "ORDER BY (last_played_at IS NULL), last_played_at DESC, "
+                           "timesplayed DESC"));
     if (!query.exec()) {
         qWarning() << "analyzeTracksWithoutBpm: query failed" << query.lastQuery();
         return 0;
@@ -89,7 +104,8 @@ int QmlLibraryProxy::analyzeTracksWithoutBpm() const {
     while (query.next()) {
         tracks.append(AnalyzerScheduledTrack(TrackId(query.value(0))));
     }
-    qInfo() << "Analyzing" << tracks.size() << "track(s) without BPM";
+    qInfo() << "Analyzing" << tracks.size() << "track(s) without BPM"
+            << (wantReplayGain ? "or loudness" : "");
     if (!tracks.isEmpty()) {
         emit s_pLibrary->analyzeTracks(tracks);
     }

@@ -1,5 +1,8 @@
 #include "library/basetrackcache.h"
 
+#include <QTimer>
+#include <atomic>
+
 #include "library/queryutil.h"
 #include "library/searchquery.h"
 #include "library/searchqueryparser.h"
@@ -14,7 +17,26 @@ namespace {
 
 constexpr bool sDebug = false;
 
+// See BaseTrackCache::setCoalesceUpdates() / setHoldUpdates(). Both are written
+// by the GUI thread (AnalysisFeature) and read by it: atomic only for hygiene.
+std::atomic<bool> s_coalesceUpdates{false};
+std::atomic<bool> s_holdUpdates{false};
+// How long the changes are collected: short enough for a track analyzed just
+// now to show its BPM almost at once, long enough to merge the 5-6 changes
+// of one analyzed track (and of several, when the analysis is fast)
+constexpr int kCoalesceIntervalMs = 400;
+
 }  // namespace
+
+// static
+void BaseTrackCache::setCoalesceUpdates(bool coalesce) {
+    s_coalesceUpdates.store(coalesce, std::memory_order_relaxed);
+}
+
+// static
+void BaseTrackCache::setHoldUpdates(bool hold) {
+    s_holdUpdates.store(hold, std::memory_order_relaxed);
+}
 
 BaseTrackCache::BaseTrackCache(TrackCollection* pTrackCollection,
         QString tableName,
@@ -29,9 +51,12 @@ BaseTrackCache::BaseTrackCache(TrackCollection* pTrackCollection,
           m_columnCache(std::move(columns)),
           m_pQueryParser(std::make_unique<SearchQueryParser>(
                   pTrackCollection, std::move(searchColumns))),
+          m_pCoalesceTimer(new QTimer(this)),
           m_bIndexBuilt(false),
           m_bIsCaching(isCaching),
           m_database(pTrackCollection->database()) {
+    m_pCoalesceTimer->setSingleShot(true);
+    connect(m_pCoalesceTimer, &QTimer::timeout, this, &BaseTrackCache::slotCoalesceTimeout);
 }
 
 BaseTrackCache::~BaseTrackCache() {
@@ -67,7 +92,44 @@ void BaseTrackCache::slotTracksAddedOrChanged(const QSet<TrackId>& trackIds) {
     if (sDebug) {
         qDebug() << this << "slotTracksAddedOrChanged" << trackIds.size();
     }
+    requestIndexUpdate(trackIds);
+}
+
+void BaseTrackCache::requestIndexUpdate(const QSet<TrackId>& trackIds) {
+    const bool coalesce = s_coalesceUpdates.load(std::memory_order_relaxed);
+    if (!coalesce && m_pendingChangedTracks.isEmpty()) {
+        // The original, immediate behavior
+        updateTracksInIndex(trackIds);
+        return;
+    }
+    // Join the group (also when coalescing has just ended but a group is still
+    // waiting: the changes must be applied in the order they came)
+    m_pendingChangedTracks.unite(trackIds);
+    if (!coalesce && !s_holdUpdates.load(std::memory_order_relaxed)) {
+        flushPendingUpdates();
+        return;
+    }
+    if (!m_pCoalesceTimer->isActive()) {
+        m_pCoalesceTimer->start(kCoalesceIntervalMs);
+    }
+}
+
+void BaseTrackCache::flushPendingUpdates() {
+    if (m_pendingChangedTracks.isEmpty()) {
+        return;
+    }
+    QSet<TrackId> trackIds;
+    trackIds.swap(m_pendingChangedTracks);
     updateTracksInIndex(trackIds);
+}
+
+void BaseTrackCache::slotCoalesceTimeout() {
+    if (s_holdUpdates.load(std::memory_order_relaxed)) {
+        // The list is being scrolled: not now
+        m_pCoalesceTimer->start(kCoalesceIntervalMs);
+        return;
+    }
+    flushPendingUpdates();
 }
 
 void BaseTrackCache::slotScanTrackAdded(TrackPointer pTrack) {
@@ -84,6 +146,7 @@ void BaseTrackCache::slotTracksRemoved(const QSet<TrackId>& trackIds) {
     for (const auto& trackId : std::as_const(trackIds)) {
         m_trackInfo.remove(trackId);
         m_dirtyTracks.remove(trackId);
+        m_pendingChangedTracks.remove(trackId);
     }
 }
 
@@ -100,7 +163,7 @@ void BaseTrackCache::slotTrackClean(TrackId trackId) {
     }
     m_dirtyTracks.remove(trackId);
     // The track might have been reloaded from the database
-    updateTrackInIndex(trackId);
+    requestIndexUpdate(QSet<TrackId>{trackId});
 }
 
 bool BaseTrackCache::isCached(TrackId trackId) const {
@@ -454,6 +517,9 @@ void BaseTrackCache::filterAndSort(const QSet<TrackId>& trackIds,
     if (trackIds.size() == 0) {
         return;
     }
+
+    // A search or a sort sees the changes that were waiting for a group update
+    flushPendingUpdates();
 
     if (!m_bIndexBuilt) {
         buildIndex();

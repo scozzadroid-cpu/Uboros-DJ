@@ -334,6 +334,9 @@ Rectangle {
 
                     clip: true
 
+                    // Scrolling the sources also quiets the batch analysis (see TrackList.qml)
+                    onMovingChanged: Mixxx.Analysis.libraryScrolling(moving)
+
                     model: root.model
 
                     selectionModel: featureSelection

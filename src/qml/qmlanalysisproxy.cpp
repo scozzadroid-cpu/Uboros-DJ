@@ -1,11 +1,14 @@
 #include "qml/qmlanalysisproxy.h"
 
+#include <cmath>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSqlQuery>
 #include <QStorageInfo>
 
+#include "analyzer/analyzerthread.h"
 #include "library/analysis/analysisfeature.h"
 #include "library/dao/analysisdao.h"
 #include "library/library.h"
@@ -16,6 +19,7 @@
 #include "library/trackcollectionmanager.h"
 #include "mixer/playerinfo.h"
 #include "moc_qmlanalysisproxy.cpp"
+#include "preferences/replaygainsettings.h"
 #include "qml/qmlconfigproxy.h"
 #include "qml/qmllibraryproxy.h"
 #include "util/assert.h"
@@ -85,6 +89,20 @@ const QList<Option>& optionTable() {
                     ConfigKey(QStringLiteral("[Mixer Profile]"), QStringLiteral("stem_auto_reset")),
                     true,
                     0},
+            // Batch analysis in the background (Android): gentle on the library list
+            {"pauseWhileScrolling",
+                    ConfigKey(QStringLiteral("[Analysis]"), QStringLiteral("PauseWhileScrolling")),
+                    true,
+                    0},
+            {"batchLittleCores", mixxx::batchOnLittleCoresConfigKey(), true, 0},
+            // Loudness (ReplayGain 2.0) of the tracks that have none: the same
+            // switch as the preferences of Mixxx; the "Normalize volume" switch
+            // is a different one and is not touched here
+            {"replayGain",
+                    ConfigKey(QStringLiteral("[ReplayGain]"),
+                            QStringLiteral("ReplayGainAnalyserEnabled")),
+                    true,
+                    0},
     };
     return kOptions;
 }
@@ -148,8 +166,23 @@ const QString kOnDrive = QStringLiteral(
 const QString kIsStem = QStringLiteral(
         "(track_locations.location LIKE '%.stem.mp4' OR "
         "track_locations.location LIKE '%.stem.m4a')");
+// The loudness (ReplayGain) was never measured: 0 = undefined
+const QString kNoReplayGain = QStringLiteral(
+        "(library.replaygain IS NULL OR library.replaygain<=0)");
+// Tracks played lately first (the ones of the current sets), never played last: a
+// batch may be interrupted any time, what is likely to be loaded next is done first
+const QString kPlayedFirst = QStringLiteral(
+        " ORDER BY (library.last_played_at IS NULL), library.last_played_at DESC, "
+        "library.timesplayed DESC");
 const QString kFrom = QStringLiteral(
         " FROM library JOIN track_locations ON library.location=track_locations.id WHERE ");
+
+/// The analysis measures the loudness of the tracks that have none (the
+/// "replayGain" option, on by default)
+bool replayGainWanted() {
+    const UserSettingsPointer pConfig = QmlConfigProxy::get();
+    return !pConfig || ReplayGainSettings(pConfig).getReplayGainAnalyzerEnabled();
+}
 
 } // namespace
 
@@ -159,6 +192,22 @@ QmlAnalysisProxy::QmlAnalysisProxy(QObject* parent)
     VERIFY_OR_DEBUG_ASSERT(pLibrary && pLibrary->analysisFeature()) {
         return;
     }
+    m_scrollRestTimer.setSingleShot(true);
+    connect(&m_scrollRestTimer, &QTimer::timeout, this, [this]() {
+        if (Library* pLib = QmlLibraryProxy::get(); pLib && pLib->analysisFeature()) {
+            pLib->analysisFeature()->setScrollPaused(false);
+        }
+    });
+    m_paused = pLibrary->analysisFeature()->isPaused();
+    connect(pLibrary->analysisFeature(),
+            &AnalysisFeature::pausedChanged,
+            this,
+            [this](bool paused) {
+                if (paused != m_paused) {
+                    m_paused = paused;
+                    emit pausedChanged();
+                }
+            });
     connect(pLibrary->analysisFeature(),
             &AnalysisFeature::analysisActive,
             this,
@@ -168,6 +217,7 @@ QmlAnalysisProxy::QmlAnalysisProxy(QObject* parent)
                     m_currentTrack = 0;
                     m_totalTracks = 0;
                     m_trackProgress = 0;
+                    emit trackProgressChanged();
                     emit cacheChanged();
                 }
                 emit progressChanged();
@@ -212,11 +262,49 @@ void QmlAnalysisProxy::updateStartupBusy() {
 
 void QmlAnalysisProxy::onBatchProgress(
         double currentTrackProgress, int currentTrackNumber, int totalTracksCount) {
+    // The scheduler reports ten times a second. The status line and the
+    // dashboard read the counters (which change once per track) and the
+    // progress of the track (a bar): tell each only when it changed visibly.
+    const bool active = totalTracksCount > 0;
+    const bool countersChanged = currentTrackNumber != m_currentTrack ||
+            totalTracksCount != m_totalTracks || active != m_active;
     m_currentTrack = currentTrackNumber;
     m_totalTracks = totalTracksCount;
-    m_trackProgress = currentTrackProgress > 0 ? currentTrackProgress : 0;
-    m_active = totalTracksCount > 0;
-    emit progressChanged();
+    m_active = active;
+    const double trackProgress = currentTrackProgress > 0 ? currentTrackProgress : 0;
+    const bool progressMoved = std::abs(trackProgress - m_trackProgress) >= 0.01 ||
+            (trackProgress != m_trackProgress && (trackProgress == 0 || trackProgress >= 1));
+    if (progressMoved) {
+        m_trackProgress = trackProgress;
+    }
+    if (countersChanged) {
+        emit progressChanged();
+    }
+    if (progressMoved || countersChanged) {
+        emit trackProgressChanged();
+    }
+}
+
+void QmlAnalysisProxy::libraryScrolling(bool moving) {
+    Library* pLibrary = QmlLibraryProxy::get();
+    if (!pLibrary || !pLibrary->analysisFeature()) {
+        return;
+    }
+    const UserSettingsPointer pConfig = QmlConfigProxy::get();
+    if (pConfig &&
+            !pConfig->getValue<bool>(
+                    ConfigKey(QStringLiteral("[Analysis]"), QStringLiteral("PauseWhileScrolling")),
+                    true)) {
+        return;
+    }
+    if (moving) {
+        pLibrary->analysisFeature()->setScrollPaused(true);
+        // Normally the list says when it stops; this ends the pause if it never does
+        m_scrollRestTimer.start(20000);
+    } else {
+        // Flicks follow each other: wait until the list has really calmed down
+        m_scrollRestTimer.start(1500);
+    }
 }
 
 QVariantMap QmlAnalysisProxy::options() const {
@@ -259,8 +347,15 @@ int QmlAnalysisProxy::analyze(const QString& scope) {
     }
     QString where = kNotDeleted;
     if (scope == QStringLiteral("missing")) {
+        // Also the tracks with a BPM (from rekordbox or the tags) whose loudness
+        // was never measured: only that part is computed for them (the analyzers
+        // skip what the track already has), but the file is decoded once
         where += QStringLiteral(" AND (library.bpm IS NULL OR library.bpm<=0 OR NOT ") +
-                kHasWaveform + QStringLiteral(")");
+                kHasWaveform;
+        if (replayGainWanted()) {
+            where += QStringLiteral(" OR ") + kNoReplayGain;
+        }
+        where += QStringLiteral(")");
     } else if (scope == QStringLiteral("drives")) {
         where += QStringLiteral(" AND ") + kOnDrive;
     } else if (scope != QStringLiteral("all")) {
@@ -268,7 +363,7 @@ int QmlAnalysisProxy::analyze(const QString& scope) {
         return 0;
     }
     QSqlQuery query(libraryDatabase());
-    if (!query.exec(QStringLiteral("SELECT library.id") + kFrom + where)) {
+    if (!query.exec(QStringLiteral("SELECT library.id") + kFrom + where + kPlayedFirst)) {
         qWarning() << "Analysis dashboard: query failed" << query.lastQuery();
         return 0;
     }
@@ -304,6 +399,9 @@ QVariantMap QmlAnalysisProxy::cacheInfo() const {
     info.insert(QStringLiteral("tracksWithoutWaveform"),
             countQuery(QStringLiteral("SELECT COUNT(*)") + kFrom + kNotDeleted +
                     QStringLiteral(" AND NOT ") + kHasWaveform));
+    info.insert(QStringLiteral("tracksWithoutReplayGain"),
+            countQuery(QStringLiteral("SELECT COUNT(*)") + kFrom + kNotDeleted +
+                    QStringLiteral(" AND ") + kNoReplayGain));
 
     TrackCollection* pCollection = pLibrary->trackCollectionManager()->internalCollection();
     AnalysisDao& analysisDao = pCollection->getAnalysisDAO();

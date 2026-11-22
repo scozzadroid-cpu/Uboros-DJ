@@ -35,6 +35,11 @@ mixxx::Logger kLogger("AnalyzerThread");
 // results in ~17 progress updates per second which is sufficient for
 // continuous feedback.
 const mixxx::Duration kBusyProgressInhibitDuration = mixxx::Duration::fromMillis(60);
+// The batch analysis (library, USB drives, dashboard) has no waveform that
+// grows on a deck: its progress only feeds a counter and a bar, and every
+// update wakes up the GUI thread (a queued signal, then the scheduler, the
+// feature, the QML bindings). Four a second are enough and cost a quarter.
+const mixxx::Duration kBatchBusyProgressInhibitDuration = mixxx::Duration::fromMillis(250);
 
 void deleteAnalyzerThread(AnalyzerThread* plainPtr) {
     if (plainPtr) {
@@ -99,6 +104,19 @@ void AnalyzerThread::doRun() {
                     ? mixxx::kThreadNiceLowest
                     : mixxx::kThreadNiceBackground,
             "AnalyzerThread");
+#ifdef __ANDROID__
+    // The batch analysis (not the one of the track just loaded on a deck: the
+    // musician waits for that one) also stays off the mid and big cores. The
+    // priority above only decides who wins when a core is busy; the scheduler
+    // still puts a thread that never sleeps on a fast core, where it keeps
+    // that cluster at a high frequency (heat, throttling) and competes with
+    // the GUI/render thread and the audio engine. On the little cores it is
+    // slower, which does not matter in the background.
+    if ((m_modeFlags & AnalyzerModeFlags::LowPriority) &&
+            m_pConfig->getValue<bool>(mixxx::batchOnLittleCoresConfigKey(), true)) {
+        mixxx::pinCurrentThreadToLittleCores("AnalyzerThread");
+    }
+#endif
     std::unique_ptr<AnalysisDao> pAnalysisDao;
     // The thread-local database connection  must not be closed
     // before returning from this function.
@@ -138,6 +156,16 @@ void AnalyzerThread::doRun() {
 
     while (awaitWorkItemsFetched()) {
         DEBUG_ASSERT(m_currentTrack.has_value());
+        // A suspended batch (a deck plays, the library is being scrolled) must
+        // not even open the next track: opening the decoder and starting the
+        // analyzers (database read, plugin set-up) is work too, and it was done
+        // once at every suspension, right where the user wanted peace. The
+        // chunk loop below sleeps the same way. stop() resets the suspension.
+        sleepWhileSuspended();
+        if (isStopping()) {
+            emitDoneProgress(kAnalyzerProgressUnknown);
+            continue;
+        }
         if (m_currentTrack->isCancelRequested()) {
             // Cancelled while it was waiting to be picked up: don't even
             // open the file.
@@ -379,8 +407,11 @@ AnalyzerThread::AnalysisResult AnalyzerThread::analyzeAudioSource(
 
 void AnalyzerThread::emitBusyProgress(AnalyzerProgress busyProgress) {
     DEBUG_ASSERT(m_currentTrack.has_value());
+    const mixxx::Duration inhibitDuration = (m_modeFlags & AnalyzerModeFlags::LowPriority)
+            ? kBatchBusyProgressInhibitDuration
+            : kBusyProgressInhibitDuration;
     if ((m_emittedState == AnalyzerThreadState::Busy) &&
-            (m_lastBusyProgressEmittedTimer.elapsed() < kBusyProgressInhibitDuration)) {
+            (m_lastBusyProgressEmittedTimer.elapsed() < inhibitDuration)) {
         // Don't emit progress signal while still busy and the
         // previous progress signal has been emitted just recently.
         // This should keep the host thread responsive and prevents

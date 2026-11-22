@@ -6,6 +6,7 @@
 #include "analyzer/analyzerscheduledtrack.h"
 #include "controllers/keyboard/keyboardeventfilter.h"
 #include "library/analysis/dlganalysis.h"
+#include "library/basetrackcache.h"
 #include "library/library.h"
 #include "library/trackcollectionmanager.h"
 #include "mixer/playerinfo.h"
@@ -61,6 +62,20 @@ AnalysisFeature::AnalysisFeature(
           m_pSidebarModel(make_parented<TreeItemModel>(this)),
           m_pAnalysisView(nullptr),
           m_title(m_baseTitle) {
+    m_deckAnalysisWatchdog.setSingleShot(true);
+    m_deckAnalysisWatchdog.setInterval(5000);
+    connect(&m_deckAnalysisWatchdog, &QTimer::timeout, this, [this]() {
+        if (!m_pausedForDeckAnalysis) {
+            return;
+        }
+        if (m_deckAnalysisLastBusy.isValid() && m_deckAnalysisLastBusy.elapsed() < 15000) {
+            m_deckAnalysisWatchdog.start();
+            return;
+        }
+        kLogger.warning() << "No progress of the loaded track's analysis for 15 s: "
+                             "the batch analysis is not held back any longer";
+        resumeAnalysis();
+    });
 #ifdef __ANDROID__
     connect(&PlayerInfo::instance(),
             &PlayerInfo::currentPlayingDeckChanged,
@@ -84,13 +99,49 @@ void AnalysisFeature::slotPlayingDeckChanged(int deck) {
         return;
     }
     m_pausedForPlayback = playing;
-    if (playing) {
-        suspendAnalysis();
-    } else {
-        resumeAnalysis();
-    }
+    applySuspendState();
 }
 #endif
+
+void AnalysisFeature::applySuspendState() {
+    const bool paused = isPaused();
+    if (paused != m_pausedSignaled) {
+        m_pausedSignaled = paused;
+        emit pausedChanged(paused);
+    }
+    if (!m_pTrackAnalysisScheduler) {
+        return; // inactive: a scheduler created later asks again
+    }
+    if (paused || m_pausedForScroll) {
+        // The reasons are the same flags that resume() waits for: playback
+        // first, then the loaded tracks, then a smooth library list
+        if (!m_schedulerSuspended) {
+            kLogger.info() << "Suspending analysis: playback" << m_pausedForPlayback
+                           << "loaded track" << m_pausedForDeckAnalysis
+                           << "scrolling" << m_pausedForScroll;
+        }
+        m_schedulerSuspended = true;
+        m_pTrackAnalysisScheduler->suspend();
+    } else {
+        if (m_schedulerSuspended) {
+            kLogger.info() << "Resuming analysis";
+        }
+        m_schedulerSuspended = false;
+        // Also wakes the workers that sleep without work after tracks were scheduled
+        m_pTrackAnalysisScheduler->resume();
+    }
+}
+
+void AnalysisFeature::setScrollPaused(bool paused) {
+    if (m_pausedForScroll == paused) {
+        return;
+    }
+    m_pausedForScroll = paused;
+    // While the list moves, the changes of the analyzed tracks wait too
+    // (BaseTrackCache): nothing of the batch may redraw the visible rows now
+    BaseTrackCache::setHoldUpdates(paused);
+    applySuspendState();
+}
 
 void AnalysisFeature::resetTitle() {
     m_title = m_baseTitle;
@@ -209,28 +260,34 @@ void AnalysisFeature::analyzeTracks(const QList<AnalyzerScheduledTrack>& tracks)
                 this,
                 &AnalysisFeature::trackProgress);
 
+        // The workers of a new scheduler start suspended
+        m_schedulerSuspended = true;
+        // While the batch runs, the table gets the changes of the analyzed
+        // tracks in groups, not one by one (BaseTrackCache)
+        BaseTrackCache::setCoalesceUpdates(true);
         emit analysisActive(true);
     }
 
-    if (m_pTrackAnalysisScheduler->scheduleTracks(tracks) > 0 && !m_pausedForPlayback) {
-        resumeAnalysis();
+    if (m_pTrackAnalysisScheduler->scheduleTracks(tracks) > 0) {
+        // Starts the workers, unless a deck plays, a loaded track is being
+        // analyzed or the library is being scrolled: then they start later
+        applySuspendState();
     }
 }
 
 void AnalysisFeature::suspendAnalysis() {
-    if (!m_pTrackAnalysisScheduler) {
-        return; // inactive
+    m_pausedForDeckAnalysis = true;
+    m_deckAnalysisLastBusy.restart();
+    if (!m_deckAnalysisWatchdog.isActive()) {
+        m_deckAnalysisWatchdog.start();
     }
-    kLogger.info() << "Suspending analysis";
-    m_pTrackAnalysisScheduler->suspend();
+    applySuspendState();
 }
 
 void AnalysisFeature::resumeAnalysis() {
-    if (!m_pTrackAnalysisScheduler) {
-        return; // inactive
-    }
-    kLogger.info() << "Resuming analysis";
-    m_pTrackAnalysisScheduler->resume();
+    m_deckAnalysisWatchdog.stop();
+    m_pausedForDeckAnalysis = false;
+    applySuspendState();
 }
 
 void AnalysisFeature::stopAnalysis() {
@@ -252,8 +309,17 @@ void AnalysisFeature::onTrackAnalysisSchedulerProgress(
     }
     emit batchProgress(currentTrackProgress, currentTrackNumber, totalTracksCount);
     if (totalTracksCount > 0) {
-        setTitleProgress(currentTrackNumber, totalTracksCount);
+        // The progress of the current track arrives ten times a second, the
+        // title ("Analyze (3 / 200)") changes once per track: rebuild it and
+        // tell the sidebar only then
+        if (currentTrackNumber != m_titleTrackNumber || totalTracksCount != m_titleTrackCount) {
+            m_titleTrackNumber = currentTrackNumber;
+            m_titleTrackCount = totalTracksCount;
+            setTitleProgress(currentTrackNumber, totalTracksCount);
+        }
     } else {
+        m_titleTrackNumber = -1;
+        m_titleTrackCount = -1;
         resetTitle();
     }
 }
@@ -271,7 +337,12 @@ void AnalysisFeature::onTrackAnalysisSchedulerFinished() {
         // for creating the queue with its worker threads are acceptable.
         m_pTrackAnalysisScheduler.reset();
     }
+    m_titleTrackNumber = -1;
+    m_titleTrackCount = -1;
     resetTitle();
+    // The table now takes the changes one by one again (the ones still waiting
+    // are delivered within a moment)
+    BaseTrackCache::setCoalesceUpdates(false);
     emit batchProgress(0, 0, 0);
     emit analysisActive(false);
 }

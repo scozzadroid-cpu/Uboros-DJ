@@ -21,10 +21,11 @@ Item {
         id: librarySources
     }
 
-    // Every track needs its BPM (and key) in the list: Mixxx only analyzes a
-    // track when it is loaded, so analyze the remaining ones in the
-    // background, a while after startup. The batch analysis pauses while a
-    // deck analyzes the track just loaded.
+    // Every track needs its BPM (and key) in the list, and its loudness
+    // (Normalize volume): Mixxx only analyzes a track when it is loaded, so
+    // analyze the remaining ones in the background, a while after startup
+    // (the ones played lately first). The batch analysis pauses while a deck
+    // plays or analyzes the track just loaded, and while the lists scroll.
     Timer {
         interval: 20000
         running: true

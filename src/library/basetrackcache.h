@@ -16,6 +16,7 @@
 #include "util/class.h"
 #include "util/string.h"
 
+class QTimer;
 class SearchQueryParser;
 class TrackCollection;
 
@@ -75,6 +76,20 @@ class BaseTrackCache : public QObject {
     virtual bool isCached(TrackId trackId) const;
     virtual void ensureCached(TrackId trackId);
 
+    /// While a batch analysis runs (Android fork), the changes of the tracks it
+    /// analyzed are not applied to the index, and passed on to the table
+    /// models, one track at a time: each analyzed track reports 5-6 changes
+    /// (waveform, BPM, key, gain, saved...), and every one of them costs a SQL
+    /// query and a redraw of the row on the GUI thread. They are collected and
+    /// applied together, once per ~400 ms. Everything else sees the same
+    /// values a moment later; false (the default) is the original behavior.
+    static void setCoalesceUpdates(bool coalesce);
+    /// While true (the library list is being scrolled), the collected changes
+    /// are not applied at all, so no visible row is redrawn mid-scroll; they
+    /// follow about 400 ms after it becomes false again. Only has an effect
+    /// together with setCoalesceUpdates(true) or for changes already waiting.
+    static void setHoldUpdates(bool hold);
+
   signals:
     void tracksChanged(const QSet<TrackId>& trackIds);
 
@@ -86,7 +101,15 @@ class BaseTrackCache : public QObject {
     void slotTrackDirty(TrackId trackId);
     void slotTrackClean(TrackId trackId);
 
+  private slots:
+    void slotCoalesceTimeout();
+
   private:
+    /// Updates the index for these tracks now, or collects them for a group
+    /// update (see setCoalesceUpdates())
+    void requestIndexUpdate(const QSet<TrackId>& trackIds);
+    void flushPendingUpdates();
+
     const TrackPointer& getCachedTrack(TrackId trackId) const;
     void replaceRecentTrack(TrackPointer pTrack) const;
     void replaceRecentTrack(TrackId trackId, TrackPointer pTrack) const;
@@ -133,6 +156,10 @@ class BaseTrackCache : public QObject {
     // dirty. Each invocation of getRecentTrack() will take care of updating
     // this set by inserting and removing entries as required.
     mutable QSet<TrackId> m_dirtyTracks;
+
+    // Changes waiting for a group update, see setCoalesceUpdates()
+    QSet<TrackId> m_pendingChangedTracks;
+    QTimer* m_pCoalesceTimer;
 
     bool m_bIndexBuilt;
     bool m_bIsCaching;
