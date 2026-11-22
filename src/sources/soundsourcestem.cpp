@@ -29,6 +29,38 @@ constexpr int kRequiredStreamCount = kNumStreams - 1; // Stem count doesn't incl
 
 const Logger kLogger("SoundSourceSTEM");
 
+/// Closes the AVFormatContext opened only to inspect the streams of the file.
+/// The stems are opened again one by one by SoundSourceSingleSTEM, each with
+/// its own context. This one was never closed: every load of a stem file left
+/// one file descriptor open for the rest of the process (on Android a stem
+/// sidecar of a USB drive stayed open for hours after its track was
+/// unloaded, and vold killed the app with SIGKILL when the drive went away).
+class ProbeFormatContext final {
+  public:
+    explicit ProbeFormatContext(AVFormatContext* pavInputFormatContext)
+            : m_pavInputFormatContext(pavInputFormatContext) {
+    }
+    ProbeFormatContext(const ProbeFormatContext&) = delete;
+    ProbeFormatContext& operator=(const ProbeFormatContext&) = delete;
+    ~ProbeFormatContext() {
+        close();
+    }
+    AVFormatContext* get() const {
+        return m_pavInputFormatContext;
+    }
+    AVFormatContext* operator->() const {
+        return m_pavInputFormatContext;
+    }
+    void close() {
+        if (m_pavInputFormatContext) {
+            avformat_close_input(&m_pavInputFormatContext);
+        }
+    }
+
+  private:
+    AVFormatContext* m_pavInputFormatContext;
+};
+
 } // anonymous namespace
 
 const QString SoundSourceProviderSTEM::kDisplayName = QStringLiteral("STEM with FFmpeg");
@@ -312,9 +344,9 @@ SoundSource::OpenResult SoundSourceSTEM::tryOpen(
         return OpenResult::Failed;
     }
     // Open input
-    AVFormatContext* pavInputFormatContext =
-            SoundSourceFFmpeg::openInputFile(getLocalFileName());
-    if (pavInputFormatContext == nullptr) {
+    ProbeFormatContext pavInputFormatContext(
+            SoundSourceFFmpeg::openInputFile(getLocalFileName()));
+    if (pavInputFormatContext.get() == nullptr) {
         kLogger.warning()
                 << "Failed to open input file"
                 << getLocalFileName();
@@ -335,7 +367,7 @@ SoundSource::OpenResult SoundSourceSTEM::tryOpen(
 
     // Retrieve stream information
     const int avformat_find_stream_info_result =
-            avformat_find_stream_info(pavInputFormatContext, nullptr);
+            avformat_find_stream_info(pavInputFormatContext.get(), nullptr);
     if (avformat_find_stream_info_result != 0) {
         DEBUG_ASSERT(avformat_find_stream_info_result < 0);
         kLogger.warning().noquote()
@@ -418,6 +450,8 @@ SoundSource::OpenResult SoundSourceSTEM::tryOpen(
 
         stemStreamIndices.push_back(streamIdx);
     }
+    // Only the stream layout was needed: do not keep the file open
+    pavInputFormatContext.close();
 
     // Files with 3 stems (drums, bass + melody, vocals: the stem sidecars of
     // a USB drive) are played as 4 stems with a silent third slot, so the

@@ -24,6 +24,12 @@ class Library;
 /// batch analysis) is stopped. When the file of an ejected player can be read
 /// again (the drive is back), it is loaded again, paused, at the position it
 /// had.
+///
+/// What stays open anyway (a leaked file, a thread blocked on the vanished
+/// drive) is cut off by a thread of util/androidsignals before vold's
+/// SIGKILL: the descriptors are replaced by /dev/null, the mappings by zeros.
+/// This class logs what was open and what is left after that, and writes the
+/// log out at once from the first signal on.
 class RemovableDriveGuard : public QObject {
     Q_OBJECT
   public:
@@ -36,8 +42,12 @@ class RemovableDriveGuard : public QObject {
     /// removable drive (/storage/<id>, not the internal storage)
     static QStringList openRemovableFiles();
 
+    /// The same, one line per descriptor ("fd 57 /storage/...") or mapping
+    /// ("map 7f12...-7f13... r--s /storage/..."), for the log
+    static QStringList describeOpenRemovableFiles();
+
   private slots:
-    void slotSigint();
+    void slotSignal();
     void slotRestoreTick();
 
   private:

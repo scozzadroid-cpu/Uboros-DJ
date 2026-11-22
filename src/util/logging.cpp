@@ -16,7 +16,13 @@
 #include <QTextStream>
 #include <QThread>
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <string_view>
+
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 #include "util/assert.h"
 #include "util/cmdlineargs.h"
@@ -37,6 +43,15 @@ qint64 s_logMaxFileSize = mixxx::kLogMaxFileSizeDefault;
 qint64 s_configuredMaxFileSize = mixxx::Logging::kLogLimitFromCommandLine;
 int s_maxOldLogFiles = 10;
 std::atomic<bool> s_logMaxFileSizeReached = false;
+// steady_clock time (ms since its epoch) until which every line is flushed
+// (see Logging::flushEveryLineFor), 0 = never
+std::atomic<int64_t> s_flushEveryLineUntilMs{0};
+
+int64_t steadyNowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+}
 
 QLoggingCategory::CategoryFilter oldCategoryFilter = nullptr;
 
@@ -162,6 +177,10 @@ inline void writeToFile(
         bool flush) {
     if (s_logMaxFileSizeReached.load(std::memory_order_relaxed)) {
         return;
+    }
+    if (!flush) {
+        const int64_t flushUntilMs = s_flushEveryLineUntilMs.load(std::memory_order_relaxed);
+        flush = flushUntilMs != 0 && steadyNowMs() < flushUntilMs;
     }
 
     QString formattedMessageStr =
@@ -493,11 +512,34 @@ void Logging::shutdown() {
 }
 
 // static
-void Logging::flushLogFile() {
-    QMutexLocker locker(&s_mutexLogfile);
+bool Logging::flushLogFile(bool alsoSync, int lockTimeoutMillis) {
+    if (lockTimeoutMillis < 0) {
+        s_mutexLogfile.lock();
+    } else if (!s_mutexLogfile.tryLock(lockTimeoutMillis)) {
+        return false;
+    }
+    int fd = -1;
     if (s_logfile.isOpen()) {
         s_logfile.flush();
+        fd = s_logfile.handle();
     }
+    s_mutexLogfile.unlock();
+#ifdef Q_OS_UNIX
+    // Outside of the lock: it can take a while and must not hold the other
+    // threads that log
+    if (alsoSync && fd >= 0) {
+        fsync(fd);
+    }
+#else
+    Q_UNUSED(alsoSync);
+    Q_UNUSED(fd);
+#endif
+    return true;
+}
+
+// static
+void Logging::flushEveryLineFor(int millis) {
+    s_flushEveryLineUntilMs.store(steadyNowMs() + millis, std::memory_order_relaxed);
 }
 
 } // namespace mixxx

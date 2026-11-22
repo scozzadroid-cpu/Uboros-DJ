@@ -54,7 +54,17 @@ class Logging {
 
     static void shutdown();
 
-    static void flushLogFile();
+    /// Writes the buffered lines of the log file out to the operating system.
+    /// With alsoSync they are also forced to the storage (fsync, Unix only).
+    /// With a lock timeout (milliseconds) it gives up instead of waiting
+    /// forever for a thread that holds the log (returns false then).
+    static bool flushLogFile(bool alsoSync = false, int lockTimeoutMillis = -1);
+
+    /// For the given time every line is written out at once (not only the
+    /// ones of the flush level): used while something is going wrong (the
+    /// process can be killed any moment and the buffered lines would be
+    /// lost). Safe to call from a signal handler.
+    static void flushEveryLineFor(int millis);
 
     static bool shouldFlush(
             LogLevel logFlushLevel) {

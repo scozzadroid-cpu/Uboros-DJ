@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QtDebug>
+#include <utility>
 
 #include "control/controlobject.h"
 #include "library/analysis/analysisfeature.h"
@@ -18,6 +19,7 @@
 #include "moc_removabledriveguard.cpp"
 #include "track/track.h"
 #include "util/androidsignals.h"
+#include "util/logging.h"
 
 namespace {
 
@@ -28,31 +30,17 @@ constexpr int kRestoreFirstTickMillis = 6000;
 constexpr int kRestoreTickMillis = 1000;
 // Give up reloading after this many ticks (about two minutes)
 constexpr int kMaxRestoreTicks = 120;
+// Lines of the log are written out at once for this long after a signal of
+// vold: the process can be killed any moment
+constexpr int kFlushEveryLineMillis = 120 * 1000;
 
 /// The id of the removable drive the path is on ("4AC1-4E1A" for
 /// /storage/4AC1-4E1A/...), or "" for the internal storage and other paths
 QString removableDriveId(const QString& path) {
-    const QStringList parts = path.split(QChar('/'), Qt::SkipEmptyParts);
-    int idIndex = -1;
-    if (parts.size() >= 2 && parts[0] == QLatin1String("storage")) {
-        idIndex = 1;
-    } else if (parts.size() >= 3 && parts[0] == QLatin1String("mnt") &&
-            parts[1] == QLatin1String("media_rw")) {
-        idIndex = 2;
-    } else if (parts.size() >= 4 && parts[0] == QLatin1String("mnt") &&
-            (parts[1] == QLatin1String("user") ||
-                    parts[1] == QLatin1String("pass_through"))) {
-        idIndex = 3;
-    }
-    if (idIndex < 0) {
-        return QString();
-    }
-    const QString& id = parts[idIndex];
-    if (id == QLatin1String("emulated") || id == QLatin1String("self") ||
-            id == QLatin1String("primary")) {
-        return QString();
-    }
-    return id;
+    const QByteArray utf8 = path.toUtf8();
+    size_t length = 0;
+    const char* id = mixxx::androidsignals::removableVolumeId(utf8.constData(), &length);
+    return id ? QString::fromUtf8(id, static_cast<qsizetype>(length)) : QString();
 }
 
 QList<QString> allPlayerGroups() {
@@ -67,6 +55,52 @@ QList<QString> allPlayerGroups() {
         groups.append(PlayerManager::groupForPreviewDeck(static_cast<int>(i)));
     }
     return groups;
+}
+
+/// A file of the process on a removable drive: how it is open (descriptor or
+/// mapping, for the log) and its path
+struct OpenFile {
+    QString how;
+    QString path;
+};
+
+QList<OpenFile> scanOpenRemovableFiles() {
+    QList<OpenFile> files;
+    const QDir fdDir(QStringLiteral("/proc/self/fd"));
+    const QStringList fds = fdDir.entryList(QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot);
+    for (const QString& fd : fds) {
+        char target[512];
+        const QByteArray linkPath = fdDir.filePath(fd).toLocal8Bit();
+        const ssize_t length = readlink(linkPath.constData(), target, sizeof(target) - 1);
+        if (length <= 0) {
+            continue;
+        }
+        target[length] = '\0';
+        const QString path = QString::fromUtf8(target);
+        if (!removableDriveId(path).isEmpty()) {
+            files.append({QStringLiteral("fd ") + fd, path});
+        }
+    }
+    QFile maps(QStringLiteral("/proc/self/maps"));
+    if (maps.open(QIODevice::ReadOnly)) {
+        const QList<QByteArray> lines = maps.readAll().split('\n');
+        for (const QByteArray& line : lines) {
+            const int slash = line.indexOf('/');
+            if (slash < 0) {
+                continue;
+            }
+            const QString path = QString::fromUtf8(line.mid(slash));
+            if (!removableDriveId(path).isEmpty()) {
+                // "7f1234000000-7f1238000000 r--s": address range, rights
+                const QList<QByteArray> fields = line.left(slash).simplified().split(' ');
+                files.append({QStringLiteral("map ") +
+                                      QString::fromLatin1(fields.value(0)) + QLatin1Char(' ') +
+                                      QString::fromLatin1(fields.value(1)),
+                        path});
+            }
+        }
+    }
+    return files;
 }
 
 } // namespace
@@ -86,7 +120,7 @@ RemovableDriveGuard::RemovableDriveGuard(std::shared_ptr<PlayerManager> pPlayerM
         connect(m_pSigintNotifier.get(),
                 &QSocketNotifier::activated,
                 this,
-                &RemovableDriveGuard::slotSigint);
+                &RemovableDriveGuard::slotSignal);
     } else {
         qWarning() << "RemovableDriveGuard: no signal pipe, removed drives are not handled";
     }
@@ -99,48 +133,55 @@ RemovableDriveGuard::~RemovableDriveGuard() = default;
 // static
 QStringList RemovableDriveGuard::openRemovableFiles() {
     QStringList paths;
-    const QDir fdDir(QStringLiteral("/proc/self/fd"));
-    const QStringList fds = fdDir.entryList(QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot);
-    for (const QString& fd : fds) {
-        char target[512];
-        const QByteArray linkPath = fdDir.filePath(fd).toLocal8Bit();
-        const ssize_t length = readlink(linkPath.constData(), target, sizeof(target) - 1);
-        if (length <= 0) {
-            continue;
-        }
-        target[length] = '\0';
-        const QString path = QString::fromUtf8(target);
-        if (!removableDriveId(path).isEmpty()) {
-            paths.append(path);
-        }
-    }
-    QFile maps(QStringLiteral("/proc/self/maps"));
-    if (maps.open(QIODevice::ReadOnly)) {
-        const QList<QByteArray> lines = maps.readAll().split('\n');
-        for (const QByteArray& line : lines) {
-            const int slash = line.indexOf('/');
-            if (slash < 0) {
-                continue;
-            }
-            const QString path = QString::fromUtf8(line.mid(slash));
-            if (!removableDriveId(path).isEmpty() && !paths.contains(path)) {
-                paths.append(path);
-            }
+    for (const OpenFile& file : scanOpenRemovableFiles()) {
+        if (!paths.contains(file.path)) {
+            paths.append(file.path);
         }
     }
     return paths;
 }
 
-void RemovableDriveGuard::slotSigint() {
+// static
+QStringList RemovableDriveGuard::describeOpenRemovableFiles() {
+    QStringList lines;
+    for (const OpenFile& file : scanOpenRemovableFiles()) {
+        lines.append(file.how + QLatin1Char(' ') + file.path);
+    }
+    return lines;
+}
+
+void RemovableDriveGuard::slotSignal() {
     // Empty the pipe: several signals can arrive before this runs
     char buffer[64];
-    while (read(mixxx::androidsignals::sigintPipeReadFd(), buffer, sizeof(buffer)) > 0) {
+    bool sigint = false;
+    bool sigterm = false;
+    ssize_t count;
+    while ((count = read(mixxx::androidsignals::sigintPipeReadFd(), buffer, sizeof(buffer))) > 0) {
+        for (ssize_t i = 0; i < count; ++i) {
+            sigint = sigint || buffer[i] == 'i';
+            sigterm = sigterm || buffer[i] == 't';
+        }
     }
+    if (sigint || sigterm) {
+        // The process can be killed any moment from now on: no line stays in
+        // the buffer of the log file
+        mixxx::Logging::flushEveryLineFor(kFlushEveryLineMillis);
+    }
+    // Lines of signals.log: the signals, the files open on the drives, what
+    // the forced release cut off
     const QStringList lines = mixxx::androidsignals::takeNewLogLines();
     for (const QString& line : lines) {
         qWarning().noquote() << "Signal:" << line;
     }
-    releaseRemovableDrives();
+    mixxx::Logging::flushLogFile();
+    if (sigterm && m_restoreTimer.isActive()) {
+        // vold has still something to look at after the SIGTERM (its SIGKILL
+        // comes about 3 s later): do not open anything of the drive yet
+        m_restoreTimer.start(kRestoreFirstTickMillis);
+    }
+    if (sigint) {
+        releaseRemovableDrives();
+    }
 }
 
 void RemovableDriveGuard::releaseRemovableDrives() {
@@ -150,7 +191,7 @@ void RemovableDriveGuard::releaseRemovableDrives() {
         driveIds.insert(removableDriveId(path));
     }
     qWarning() << "Removable drive going away (SIGINT from vold): releasing its files."
-               << "Open now:" << openFiles;
+               << "Open now:" << describeOpenRemovableFiles();
     // Nothing found (already closed in between): release every removable
     // drive, vold has seen a file of ours on one of them
     const bool allDrives = driveIds.isEmpty();
@@ -198,9 +239,13 @@ void RemovableDriveGuard::releaseRemovableDrives() {
         m_pLibrary->analysisFeature()->stopAnalysis();
     }
 
-    // The reader threads close the files asynchronously: report what is left
+    // The reader threads close the files asynchronously: report what is left.
+    // What is still open 1 s and 2 s after the SIGINT is cut off by the thread
+    // of util/androidsignals (the files are replaced by /dev/null, the
+    // mappings by zeros): the later checks show what that did not catch
     QTimer::singleShot(250, this, [this]() { logStillOpen(250); });
     QTimer::singleShot(1500, this, [this]() { logStillOpen(1500); });
+    QTimer::singleShot(2600, this, [this]() { logStillOpen(2600); });
 
     if (!m_ejected.isEmpty()) {
         m_restoreTicks = 0;
@@ -209,9 +254,9 @@ void RemovableDriveGuard::releaseRemovableDrives() {
 }
 
 void RemovableDriveGuard::logStillOpen(int afterMillis) {
-    const QStringList openFiles = openRemovableFiles();
+    const QStringList openFiles = describeOpenRemovableFiles();
     if (openFiles.isEmpty()) {
-        qInfo() << "Removable drive going away: no file open on it after" << afterMillis << "ms";
+        qWarning() << "Removable drive going away: no file open on it after" << afterMillis << "ms";
     } else {
         qWarning() << "Removable drive going away: still open after" << afterMillis
                    << "ms:" << openFiles;
