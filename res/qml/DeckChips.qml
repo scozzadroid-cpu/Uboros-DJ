@@ -181,17 +181,18 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     radius: height / 2
-                    color: keyPill.camelot ? Qt.darker(Theme.camelotColor(keyPill.camelot.n), 1.5) : Theme.darkGray2
+                    // Key Sync refused (no key here or on the other deck): flashes red
+                    color: keyRefusedControl.value > 0 ? (refuseTimer.blinkOn ? Qt.darker(Theme.errorColor, 1.6) : Theme.darkGray2) : (keyPill.camelot ? Qt.darker(Theme.camelotColor(keyPill.camelot.n), 1.5) : Theme.darkGray2)
                     // Key Sync on: a white ring
-                    border.width: keySyncControl.value > 0 ? 2 : 1
-                    border.color: keySyncControl.value > 0 ? Theme.white : (keyPill.camelot ? Theme.camelotColor(keyPill.camelot.n) : Theme.deckLineColor)
+                    border.width: keySyncControl.value > 0 || keyRefusedControl.value > 0 ? 2 : 1
+                    border.color: keyRefusedControl.value > 0 ? Theme.errorColor : (keySyncControl.value > 0 ? Theme.white : (keyPill.camelot ? Theme.camelotColor(keyPill.camelot.n) : Theme.deckLineColor))
                 }
 
                 Text {
                     id: keyText
 
                     anchors.centerIn: parent
-                    text: keyPill.shifted ? Harmony.camelotText(keyControl.value) + " " + (keyPill.shiftSteps > 0 ? "+" : "") + keyPill.shiftSteps : (root.currentTrack ? root.currentTrack.keyText : "")
+                    text: keyRefusedControl.value > 0 ? "NO KSYNC" : keyPill.shifted ? Harmony.camelotText(keyControl.value) + " " + (keyPill.shiftSteps > 0 ? "+" : "") + keyPill.shiftSteps : (root.currentTrack ? root.currentTrack.keyText : "")
                     font.pixelSize: 10
                     font.bold: true
                     color: Theme.white
@@ -337,6 +338,28 @@ Item {
 
         group: root.group
         key: "key_sync_enabled"
+    }
+
+    // Key Sync was refused a moment ago (1 = no key on this track, 2 = none on the
+    // other ones): the pill flashes red and says so, shifting by hand still works
+    Mixxx.ControlProxy {
+        id: keyRefusedControl
+
+        group: root.group
+        key: "key_sync_refused"
+    }
+
+    Timer {
+        id: refuseTimer
+
+        property bool blinkOn: false
+
+        interval: 220
+        repeat: true
+        running: keyRefusedControl.value > 0
+
+        onRunningChanged: blinkOn = running
+        onTriggered: blinkOn = !blinkOn
     }
 
     Mixxx.ControlProxy {

@@ -17,6 +17,8 @@ const Logger kLogger("KeySyncFollower");
 constexpr int kGatherMs = 150;
 // A `key` change within this time of a load/eject of the same deck belongs to the load
 constexpr qint64 kLoadWindowMs = 600;
+// How long the interface flashes red after a refused Key Sync
+constexpr int kRefusedMs = 2500;
 } // namespace
 
 KeySyncFollower::KeySyncFollower(QObject* parent)
@@ -36,6 +38,13 @@ KeySyncFollower::KeySyncFollower(QObject* parent)
         d.enabled->setButtonMode(mixxx::control::ButtonMode::Toggle);
         d.status = std::make_unique<ControlObject>(
                 ConfigKey(PlayerManager::groupForDeck(deck), QStringLiteral("key_sync_status")));
+        d.refused = std::make_unique<ControlObject>(
+                ConfigKey(PlayerManager::groupForDeck(deck), QStringLiteral("key_sync_refused")));
+        d.refusedTimer.setSingleShot(true);
+        d.refusedTimer.setInterval(kRefusedMs);
+        connect(&d.refusedTimer, &QTimer::timeout, this, [this, deck]() {
+            m_decks[deck].refused->set(0);
+        });
         connect(d.enabled.get(), &ControlObject::valueChanged, this, [this, deck](double value) {
             onEnabledChanged(deck, value);
         });
@@ -131,6 +140,12 @@ void KeySyncFollower::onEnabledChanged(int deck, double value) {
         setStatus(deck, 0);
         return;
     }
+    // Where Key Sync cannot work it is not armed: the switch goes back off and the
+    // interface flashes red (shifting by hand stays possible)
+    if (const int reason = refusalReason(deck); reason > 0) {
+        refuse(deck, reason);
+        return;
+    }
     // One deck at a time
     for (int other = 0; other < kDecks; ++other) {
         if (other != deck && isEnabled(other)) {
@@ -142,6 +157,39 @@ void KeySyncFollower::onEnabledChanged(int deck, double value) {
     // Switched on by hand (pill, pad 8): this deck follows now, also when it
     // is already playing, like KEY SYNC of rekordbox
     reconcile(true);
+}
+
+int KeySyncFollower::refusalReason(int deck) const {
+    const Deck& own = m_decks[deck];
+    if (own.loaded && own.fileKey && own.loaded->toBool() &&
+            KeyUtils::keyFromNumericValue(own.fileKey->get()) ==
+                    mixxx::track::io::key::INVALID) {
+        return 1;
+    }
+    const int decks = std::min(kDecks, static_cast<int>(m_pNumDecks->get()));
+    bool otherLoaded = false;
+    bool otherKey = false;
+    for (int other = 0; other < decks; ++other) {
+        if (other == deck || !m_decks[other].loaded || !m_decks[other].loaded->toBool()) {
+            continue;
+        }
+        otherLoaded = true;
+        otherKey = otherKey || deckHasKey(other);
+    }
+    // Nothing loaded elsewhere: it may wait for the next track
+    return (otherLoaded && !otherKey) ? 2 : 0;
+}
+
+void KeySyncFollower::refuse(int deck, int reason) {
+    kLogger.info() << "deck" << (deck + 1) << "Key Sync not possible:"
+                   << (reason == 1 ? "the track on this deck has no key"
+                                   : "no other loaded track has a key");
+    Deck& d = m_decks[deck];
+    // set() from this object does not call onEnabledChanged() back
+    d.enabled->set(0);
+    setStatus(deck, 0);
+    d.refused->set(reason);
+    d.refusedTimer.start();
 }
 
 void KeySyncFollower::schedule() {

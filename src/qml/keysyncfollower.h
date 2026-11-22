@@ -39,6 +39,10 @@ namespace qml {
 /// plays / no other deck has a track with a key), 2 = the incoming track has no
 /// key, 3 = armed, no incoming track (every loaded deck plays), 4 = Auto Mix
 /// does it.
+/// Key Sync is refused (the switch goes back off, [ChannelN],key_sync_refused
+/// tells the interface to flash red) where it cannot work: the track on this deck
+/// has no key, or every other loaded track has none. Shifting the key by hand
+/// always works.
 /// Everything happens on the GUI thread, as a reaction to control changes: no timer
 /// runs while nothing changes.
 class KeySyncFollower : public QObject {
@@ -51,6 +55,11 @@ class KeySyncFollower : public QObject {
     struct Deck {
         std::unique_ptr<ControlPushButton> enabled; // [ChannelN],key_sync_enabled
         std::unique_ptr<ControlObject> status;      // [ChannelN],key_sync_status
+        /// [ChannelN],key_sync_refused: why Key Sync was refused a moment ago
+        /// (1 = this track has no key, 2 = no other loaded track has one), 0 = not
+        /// refused. The interface flashes red while it is not 0 (about 2.5 s)
+        std::unique_ptr<ControlObject> refused;
+        QTimer refusedTimer;
         std::unique_ptr<ControlProxy> pitch;        // [ChannelN],pitch (semitones from the file key)
         std::unique_ptr<ControlProxy> distance;     // [ChannelN],visual_key_distance
         std::unique_ptr<ControlProxy> play;         // [ChannelN],play
@@ -71,6 +80,11 @@ class KeySyncFollower : public QObject {
     void watchDecks();
     void watchDeck(int deck);
     void onEnabledChanged(int deck, double value);
+    /// 0 when Key Sync can work for this deck (it may wait for the next track), 1
+    /// when its loaded track has no key, 2 when the other loaded tracks have none
+    int refusalReason(int deck) const;
+    /// The switch of the deck goes back off and the interface says why (red flash)
+    void refuse(int deck, int reason);
     /// The `key` of a deck changed (shift, reset, or a track load)
     void onKeyChanged(int deck);
     void schedule();

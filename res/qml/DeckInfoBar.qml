@@ -421,9 +421,33 @@ Rectangle {
             // "KSYNC …" = waiting (nothing plays, or no other deck has a key yet),
             // "KSYNC !" in red = the incoming track has no key, "KSYNC ·" = armed, no
             // incoming track, "KSYNC AUTO" = Auto Mix does it
-            text: keySyncStatusControl.value === 4 ? "KSYNC AUTO" : (keySyncStatusControl.value === 3 ? "KSYNC ·" : (keySyncStatusControl.value === 2 ? "KSYNC !" : (keySyncStatusControl.value === 1 ? "KSYNC …" : "KSYNC")))
-            tint: keySyncStatusControl.value === 2 ? Theme.errorColor : (keySyncStatusControl.value === 4 ? "#7be0a0" : (keySyncStatusControl.value === 1 || keySyncStatusControl.value === 3 ? "#a08a4a" : "#ffd24a"))
-            active: keySyncControl.value > 0
+            // "NO KSYNC" flashing in red: Key Sync was refused a moment ago (no key
+            // on this track or on the other ones): it is not armed, shifting by hand works
+            text: keyRefusedControl.value > 0 ? "NO KSYNC" : keySyncStatusControl.value === 4 ? "KSYNC AUTO" : (keySyncStatusControl.value === 3 ? "KSYNC ·" : (keySyncStatusControl.value === 2 ? "KSYNC !" : (keySyncStatusControl.value === 1 ? "KSYNC …" : "KSYNC")))
+            tint: keyRefusedControl.value > 0 || keySyncStatusControl.value === 2 ? Theme.errorColor : (keySyncStatusControl.value === 4 ? "#7be0a0" : (keySyncStatusControl.value === 1 || keySyncStatusControl.value === 3 ? "#a08a4a" : "#ffd24a"))
+            active: keySyncControl.value > 0 || keyRefusedControl.value > 0
+            opacity: keyRefusedControl.value > 0 && !refuseTimer.blinkOn ? 0.25 : 1
+        }
+
+        Mixxx.ControlProxy {
+            id: keyRefusedControl
+
+            group: root.group
+            key: "key_sync_refused"
+        }
+
+        // Flashes the refused Key Sync (KSYNC chip and key pill) in red
+        Timer {
+            id: refuseTimer
+
+            property bool blinkOn: false
+
+            interval: 220
+            repeat: true
+            running: keyRefusedControl.value > 0
+
+            onRunningChanged: blinkOn = running
+            onTriggered: blinkOn = !blinkOn
         }
 
         Mixxx.ControlProxy {
@@ -495,9 +519,9 @@ Rectangle {
             width: Math.min(parent.width - 6, keyText.implicitWidth + 10)
             height: Math.min(parent.height - 4, 18)
             radius: height / 2
-            color: infoBarKey.camelot ? Qt.darker(Theme.camelotColor(infoBarKey.camelot.n), 1.5) : Theme.darkGray2
+            color: keyRefusedControl.value > 0 ? (refuseTimer.blinkOn ? Qt.darker(Theme.errorColor, 1.6) : Theme.darkGray2) : (infoBarKey.camelot ? Qt.darker(Theme.camelotColor(infoBarKey.camelot.n), 1.5) : Theme.darkGray2)
             border.width: 1
-            border.color: infoBarKey.camelot ? Theme.camelotColor(infoBarKey.camelot.n) : Theme.deckLineColor
+            border.color: keyRefusedControl.value > 0 ? Theme.errorColor : (infoBarKey.camelot ? Theme.camelotColor(infoBarKey.camelot.n) : Theme.deckLineColor)
         }
 
         Text {
@@ -508,7 +532,7 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             // The key after a key shift / key sync ("9A +2"), else the one of the file
-            text: infoBarKey.shifted ? Harmony.camelotText(keyControl.value) + " " + (infoBarKey.shiftSteps > 0 ? "+" : "") + infoBarKey.shiftSteps : (root.currentTrack ? root.currentTrack.keyText : "")
+            text: keyRefusedControl.value > 0 ? (keyRefusedControl.value === 1 ? "NO KEY" : "OTHER NO KEY") : infoBarKey.shifted ? Harmony.camelotText(keyControl.value) + " " + (infoBarKey.shiftSteps > 0 ? "+" : "") + infoBarKey.shiftSteps : (root.currentTrack ? root.currentTrack.keyText : "")
             font.pixelSize: 11
             font.bold: true
             color: Theme.white
