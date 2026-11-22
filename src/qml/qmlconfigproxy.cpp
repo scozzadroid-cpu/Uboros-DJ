@@ -284,7 +284,10 @@ void QmlConfigProxy::setLogMaxOldFiles(int files) {
 }
 
 int QmlConfigProxy::screenOffMinutes() const {
-    return std::max(0, m_pConfig->getValue(ConfigKey(kScreenGroup, kScreenOffMinutesKey), 0));
+    // 5 minutes by default (22/11/2026): a screen that stays on with a still
+    // interface can burn in on an OLED display. 0 = never, still the DJ's choice
+    // (it is saved as 0 when picked)
+    return std::max(0, m_pConfig->getValue(ConfigKey(kScreenGroup, kScreenOffMinutesKey), 5));
 }
 
 void QmlConfigProxy::setScreenOffMinutes(int minutes) {
