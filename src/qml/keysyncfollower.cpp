@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "mixer/playermanager.h"
 #include "track/keyutils.h"
@@ -14,6 +15,8 @@ namespace qml {
 namespace {
 const Logger kLogger("KeySyncFollower");
 constexpr int kGatherMs = 150;
+// A `key` change within this time of a load/eject of the same deck belongs to the load
+constexpr qint64 kLoadWindowMs = 600;
 } // namespace
 
 KeySyncFollower::KeySyncFollower(QObject* parent)
@@ -69,11 +72,29 @@ void KeySyncFollower::watchDeck(int deck) {
             ConfigKey(group, QStringLiteral("track_loaded")), this);
     // A track loaded on (or ejected from) any deck, or a key that changed: the
     // incoming track may have to follow. Changes of play do not matter: a track
-    // that starts to play keeps the shift it has.
-    const auto changed = [this](double) { schedule(); };
-    d.fileKey->connectValueChanged(this, changed);
-    d.loaded->connectValueChanged(this, changed);
-    d.key->connectValueChanged(this, changed);
+    // that starts to play keeps the shift it has. A key that another deck
+    // changed on purpose is followed by the deck that holds the switch, also
+    // while it plays (reconcile()).
+    const auto loadChanged = [this, deck](double) {
+        m_decks[deck].sinceLoadChange.restart();
+        schedule();
+    };
+    d.fileKey->connectValueChanged(this, loadChanged);
+    d.loaded->connectValueChanged(this, loadChanged);
+    d.key->connectValueChanged(this, [this, deck](double) { onKeyChanged(deck); });
+}
+
+void KeySyncFollower::onKeyChanged(int deck) {
+    const int armed = armedDeck();
+    if (armed < 0) {
+        return;
+    }
+    // The key of the deck that holds the switch is the follower's own work (or
+    // a shift by hand, which ends the key sync): only the other decks lead
+    if (deck != armed) {
+        m_keyChangedMask |= 1u << deck;
+    }
+    schedule();
 }
 
 bool KeySyncFollower::isEnabled(int deck) const {
@@ -161,12 +182,28 @@ void KeySyncFollower::reconcile(bool shiftArmedNow) {
     if (armed < 0) {
         return;
     }
+    const unsigned keyChanged = std::exchange(m_keyChangedMask, 0u);
     if (m_pAutoMixActive->toBool()) {
         // Auto Mix chooses and shifts its incoming track itself
         setStatus(armed, 4);
         return;
     }
     const int decks = std::min(kDecks, static_cast<int>(m_pNumDecks->get()));
+    // The deck that PLAYS (the master), other than the armed one, whose key was
+    // changed ON PURPOSE (its track did not load or eject around it and this
+    // follower did not shift it): the armed deck follows it at once, also while it
+    // plays. A deck that does not play (cued, being prepared) never leads.
+    int liveReference = -1;
+    for (int deck = 0; deck < decks; ++deck) {
+        const Deck& d = m_decks[deck];
+        const auto recent = [](const QElapsedTimer& timer) {
+            return timer.isValid() && timer.elapsed() < kLoadWindowMs;
+        };
+        if ((keyChanged & (1u << deck)) && deck != armed && d.play && d.play->toBool() &&
+                !recent(d.sinceLoadChange) && !recent(d.sinceOwnShift) && deckHasKey(deck)) {
+            liveReference = deck;
+        }
+    }
     bool followed = false;
     bool noKey = false;
     bool waiting = false;
@@ -177,9 +214,11 @@ void KeySyncFollower::reconcile(bool shiftArmedNow) {
             continue;
         }
         const bool playing = d.play && d.play->toBool();
-        if (playing && !(shiftArmedNow && incoming == armed)) {
-            // A playing deck is never shifted on its own (a new track on the
-            // other deck, a key change there): only when its switch is pressed
+        const bool followLive = liveReference >= 0 && incoming == armed;
+        if (playing && !(shiftArmedNow && incoming == armed) && !followLive) {
+            // A playing deck is not shifted on its own by a new track on the
+            // other deck: only when its switch is pressed, or when the key of the
+            // other deck is changed on purpose (followLive)
             continue;
         }
         anyIncoming = true;
@@ -189,7 +228,7 @@ void KeySyncFollower::reconcile(bool shiftArmedNow) {
         }
         // With a deck that plays every incoming deck follows it; with nothing
         // playing only the deck that holds the switch follows the other one
-        const int reference = pickReference(incoming, incoming == armed);
+        const int reference = followLive ? liveReference : pickReference(incoming, incoming == armed);
         if (playing && reference < 0) {
             continue;
         }
@@ -205,12 +244,23 @@ void KeySyncFollower::reconcile(bool shiftArmedNow) {
         const int steps = KeyUtils::shortestStepsToCompatibleKey(thisKey, targetKey);
         const double pitch = steps + t.distance->get();
         if (std::abs(d.pitch->get() - pitch) > 1e-6) {
+            m_decks[incoming].sinceOwnShift.restart();
             d.pitch->set(pitch);
-            kLogger.info() << "incoming deck" << (incoming + 1) << "follows deck"
+            kLogger.info() << (playing ? "playing deck" : "incoming deck") << (incoming + 1)
+                           << (followLive ? "follows the key change of deck" : "follows deck")
                            << (reference + 1) << "key" << KeyUtils::keyToString(targetKey)
                            << "- shift" << pitch << "semitones";
         }
         followed = true;
+    }
+    if (!followed) {
+        // The armed deck plays and the other deck has a key: it is in key sync, it
+        // follows the key changes of the other deck at once (not "armed, no incoming
+        // track": the chip must not look switched off while the user works)
+        const Deck& a = m_decks[armed];
+        if (a.play && a.play->toBool() && deckHasKey(armed) && pickReference(armed, true) >= 0) {
+            followed = true;
+        }
     }
     setStatus(armed, followed ? 0 : (noKey ? 2 : (waiting ? 1 : (anyIncoming ? 1 : 3))));
 }

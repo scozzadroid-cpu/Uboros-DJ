@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
 #include <memory>
@@ -23,6 +24,12 @@ namespace qml {
 /// nothing playing, the armed deck follows the other loaded deck. Switched off,
 /// the shift that was made stays (like KEY SYNC of rekordbox): reset_key takes it
 /// away. One deck holds the switch at a time.
+/// One exception to "a deck that plays is never touched": when the key of
+/// ANOTHER deck is changed on purpose while its track stays loaded (key shift
+/// pads, reset key, a shift by hand: a `key` change that is not a track load), the
+/// deck that holds the switch follows it at once, also while it plays. That deck
+/// is "in key sync": it stays on the key of the one the user is changing. A new
+/// track loaded on the other deck still does not move a playing deck.
 /// Auto Mix (QmlAutoMix) picks and shifts its own incoming track, also only the
 /// incoming one: while it runs ([AutoMix],active) this follower stays out of the
 /// way (two writers of the same shift), and Auto Mix only shifts a track when the
@@ -50,6 +57,13 @@ class KeySyncFollower : public QObject {
         std::unique_ptr<ControlProxy> fileKey;      // [ChannelN],file_key
         std::unique_ptr<ControlProxy> key;          // [ChannelN],key
         std::unique_ptr<ControlProxy> loaded;       // [ChannelN],track_loaded
+        /// Time since the track of this deck was loaded or ejected (file key or
+        /// track_loaded changed): a `key` change right after it comes with the
+        /// load, a later one is a shift made on purpose
+        QElapsedTimer sinceLoadChange;
+        /// Time since this follower shifted the deck itself (its `key` change that
+        /// follows is not a shift made on purpose)
+        QElapsedTimer sinceOwnShift;
     };
 
     bool isEnabled(int deck) const;
@@ -57,6 +71,8 @@ class KeySyncFollower : public QObject {
     void watchDecks();
     void watchDeck(int deck);
     void onEnabledChanged(int deck, double value);
+    /// The `key` of a deck changed (shift, reset, or a track load)
+    void onKeyChanged(int deck);
     void schedule();
     /// Looks at the decks and shifts the incoming one if it has to
     void reconcile(bool shiftArmedNow = false);
@@ -72,6 +88,11 @@ class KeySyncFollower : public QObject {
     std::unique_ptr<ControlProxy> m_pNumDecks; // [App],num_decks
     /// Gathers the changes of one track load (file key, key, loaded arrive one by one)
     QTimer m_timer;
+    /// Bit per deck: its `key` changed since the last reconcile() (not the deck
+    /// that holds the switch). reconcile() tells a shift made on purpose from the
+    /// change that comes with a track load; the deck that holds the switch follows
+    /// the first one even if it plays
+    unsigned m_keyChangedMask = 0;
 };
 
 } // namespace qml
