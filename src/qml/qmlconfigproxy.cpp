@@ -113,7 +113,7 @@ QmlConfigProxy::QmlConfigProxy(
             Qt::QueuedConnection);
     QCoreApplication::instance()->installEventFilter(this);
     // The ReplayGain controls of the engine start at their own defaults: bring
-    // them to what was chosen (off unless the DJ turned it on)
+    // them to what was chosen (on unless the DJ turned it off)
     applyNormalizeLevel(normalizeLevel());
 }
 
@@ -220,7 +220,11 @@ void applyNormalizeLevel(bool enabled) {
 } // namespace
 
 bool QmlConfigProxy::normalizeLevel() const {
-    return m_pConfig->getValue(kNormalizeLevelKey, false);
+    // On by default (22/11/2026): the tracks of today are mastered to 0 dBFS, so
+    // with the volume left untouched two decks, an EQ boost or a filter clip the
+    // master and the DJ has to keep the trim low by hand. Normalized, the peaks
+    // of a typical track sit 7-9 dB below full scale
+    return m_pConfig->getValue(kNormalizeLevelKey, true);
 }
 
 void QmlConfigProxy::setNormalizeLevel(bool enabled) {

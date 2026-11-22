@@ -26,6 +26,16 @@ Rectangle {
         updateInterval: root.visible ? 0 : 1000
     }
 
+    // Clip light: the peak reached full scale a moment ago (peak_indicator of the
+    // engine, the same group as the meter); a red cap at the top of the meter
+    Mixxx.ControlProxy {
+        id: peakControl
+
+        group: root.group
+        key: root.key.replace("vu_meter", "peak_indicator")
+        updateInterval: root.visible ? 0 : 1000
+    }
+
     Item {
         id: meterMask
 
@@ -86,6 +96,17 @@ Rectangle {
             source: meterGradient
             maskSource: meterMask
         }
+    }
+
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: Math.max(3, root.width)
+        radius: root.width / 2
+        color: Theme.red
+        visible: peakControl.value > 0
+        z: 2
     }
 
     Loader {
