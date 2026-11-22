@@ -176,6 +176,9 @@ class SoundManager : public QObject {
     bool m_wasOutputOpen = false;
     std::chrono::steady_clock::time_point m_lastRecovery;
     int m_reopenRetries = 0;
+    // reopenDevices() runs nested event loops (the interface closes and reopens
+    // the devices): the audio watchdog must not start a second pass inside it
+    bool m_reopening = false;
     int m_audioDeviceGeneration = -1;
     bool m_audioDeviceChangePending = false;
     std::chrono::steady_clock::time_point m_audioDeviceChangedAt;

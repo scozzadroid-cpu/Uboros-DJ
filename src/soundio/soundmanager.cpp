@@ -407,7 +407,12 @@ void SoundManager::queryDevicesPortaudio() {
         mixxx::initializeAVAudioSession();
 #elif defined(Q_OS_ANDROID)
         paOboe_registeredDeviceCount = 0;
-        QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() {
+        // Runs on the calling (Qt) thread: AudioManager can be asked from any
+        // thread. It used to be posted to the Android UI thread and waited for
+        // without a limit: while the UI thread waited for the Qt thread (the
+        // accessibility bridge calls into it synchronously) the two froze each
+        // other, with a black screen and an ANR (22/11/2026 12:02).
+        const auto queryAudioManager = []() {
             QJniObject context = QNativeInterface::QAndroidApplication::context();
             QJniObject AUDIO_SERVICE =
                     QJniObject::getStaticObjectField(
@@ -545,7 +550,9 @@ void SoundManager::queryDevicesPortaudio() {
                             .toUInt();
             qDebug() << "audioManager outputFramePerBuffer:" << outputFramePerBuffer;
             PaOboe_SetNativeBufferSize(outputFramePerBuffer);
-        }).waitForFinished();
+        };
+        queryAudioManager();
+        QJniEnvironment().checkAndClearExceptions();
         PaOboe_SetNumberOfBuffers(2);
 
 #endif
@@ -931,6 +938,18 @@ void SoundManager::checkAudioHealth() {
 }
 
 void SoundManager::reopenDevices() {
+    if (m_reopening) {
+        // A nested event loop of the pass in progress fired the watchdog again
+        qWarning() << "Audio: reopening already in progress";
+        return;
+    }
+    m_reopening = true;
+    struct ReopeningDone {
+        bool& flag;
+        ~ReopeningDone() {
+            flag = false;
+        }
+    } reopeningDone{m_reopening};
     m_lastRecovery = std::chrono::steady_clock::now();
 
     // Fresh device list: the unplugged device disappears, a replugged one shows up
