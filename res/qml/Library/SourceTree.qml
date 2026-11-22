@@ -22,6 +22,11 @@ Mixxx.LibrarySourceTree {
             group: deckState.group
             key: "sync_leader"
         }
+        // The deck that holds Key Sync follows the key of the others
+        readonly property Mixxx.ControlProxy keySync: Mixxx.ControlProxy {
+            group: deckState.group
+            key: "key_sync_enabled"
+        }
         readonly property Mixxx.ControlProxy key: Mixxx.ControlProxy {
             group: deckState.group
             key: "key"
@@ -53,6 +58,12 @@ Mixxx.LibrarySourceTree {
     readonly property var referenceDeck: {
         for (const deck of decks) {
             if (deck.play.value > 0 && deck.leader.value > 0)
+                return deck;
+        }
+        // A deck that plays and does not follow another key (Key Sync off): the
+        // master of the key, which the deck in Key Sync is shifted to
+        for (const deck of decks) {
+            if (deck.play.value > 0 && deck.keySync.value <= 0)
                 return deck;
         }
         for (const deck of decks) {
@@ -175,22 +186,27 @@ Mixxx.LibrarySourceTree {
     }
 
     // Green: same key or compatible on the Camelot wheel
+    // Yellow: not compatible as it is, but Key Sync makes it so with a shift of
+    // at most one semitone (the engine's rule, Harmony.keySyncSteps; a 2 semitone
+    // shift is not marked)
     // Stack: the key in the color of the Camelot wheel (a bar on the left
     // marks a compatible key, bold text a match with the playing deck)
     component KeyDelegate: DefaultDelegate {
         readonly property var camelot: Harmony.fromText(display)
         readonly property int match: Harmony.compatibility(camelot, root.referenceKey)
-        textColor: Theme.isStack && camelot ? (played ? Qt.darker(Theme.camelotColor(camelot.n), 1.5) : Theme.camelotColor(camelot.n)) : (match == 2 ? "#4ee04e" : (match == 1 ? "#a6e36b" : baseTextColor))
-        textBold: match > 0 || (Theme.isStack && camelot !== null)
+        readonly property var syncSteps: Harmony.keySyncSteps(camelot, root.referenceKey)
+        readonly property bool syncable: match === 0 && syncSteps !== null && Math.abs(syncSteps) <= 1
+        textColor: Theme.isStack && camelot ? (played ? Qt.darker(Theme.camelotColor(camelot.n), 1.5) : Theme.camelotColor(camelot.n)) : (match == 2 ? "#4ee04e" : (match == 1 ? "#a6e36b" : (syncable ? "#e3c85a" : baseTextColor)))
+        textBold: match > 0 || syncable || (Theme.isStack && camelot !== null)
 
         Rectangle {
-            visible: Theme.isStack && match > 0
+            visible: Theme.isStack && (match > 0 || syncable)
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             width: 3
             height: parent.height - 6
             radius: 1.5
-            color: match == 2 ? "#4ee04e" : "#a6e36b"
+            color: match == 2 ? "#4ee04e" : (match == 1 ? "#a6e36b" : "#e3c85a")
         }
     }
 

@@ -77,6 +77,39 @@ function fromText(text) {
     return null;
 }
 
+/// Pitch class (C = 0) of the tonic of a Camelot key {n, minor}
+function tonicOf(camelot) {
+    for (let pitchClass = 0; pitchClass < 12; pitchClass++) {
+        if (camelotOfMajor(pitchClass) === camelot.n)
+            // The relative minor starts 3 semitones below its major key
+            return camelot.minor ? (pitchClass + 9) % 12 : pitchClass;
+    }
+    return 0;
+}
+
+/// The key shift in semitones (-2..+2) that Key Sync applies to a track in
+/// key `key` to follow `target`: the same rule as KeyUtils::
+/// shortestStepsToCompatibleKey of the engine (the target is taken in the mode of
+/// the track, through its relative key; then the tonic, the fourth or the fifth
+/// at the shortest distance). 0 = compatible as it is (what compatibility() marks);
+/// +-1 / +-2 = it needs that shift. null when a key is unknown.
+function keySyncSteps(key, target) {
+    if (!key || !target)
+        return null;
+    // Same number, mode of the track: the relative key of the target if it differs
+    const sameMode = {n: target.n, minor: key.minor};
+    let distance = tonicOf(sameMode) - tonicOf(key);
+    if (distance > 6)
+        distance -= 12;
+    else if (distance < -6)
+        distance += 12;
+    if (distance < -2)
+        return 5 + distance;
+    if (distance > 2)
+        return -5 + distance;
+    return distance;
+}
+
 /// 2 = same key, 1 = compatible (±1 on the wheel or relative major/minor),
 /// 0 = not compatible or unknown.
 function compatibility(a, b) {
