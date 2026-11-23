@@ -130,6 +130,8 @@ StemSeparationService::StemSeparationService(
     connect(m_pQuality, &ControlObject::valueChanged, this, [this](double value) {
         const int quality = std::clamp(static_cast<int>(value), 0, 2);
         m_pConfig->setValue(kQualityKey, quality);
+        // Android may kill the app without a clean exit: store now
+        m_pConfig->save();
         kLogger.info() << "Quality set to" << quality;
         restartLiveJobs();
     });
@@ -140,6 +142,7 @@ StemSeparationService::StemSeparationService(
     m_pBestWhenIdle->set(m_pConfig->getValue(kBestWhenIdleKey, true) ? 1 : 0);
     connect(m_pBestWhenIdle, &ControlObject::valueChanged, this, [this](double value) {
         m_pConfig->setValue(kBestWhenIdleKey, value > 0 ? 1 : 0);
+        m_pConfig->save();
         std::lock_guard<std::mutex> lock(m_mutex);
         m_wake.notify_all();
     });
@@ -148,6 +151,7 @@ StemSeparationService::StemSeparationService(
     m_pLiveStems->set(m_pConfig->getValue(kLiveStemsKey, false) ? 1 : 0);
     connect(m_pLiveStems, &ControlObject::valueChanged, this, [this](double value) {
         m_pConfig->setValue(kLiveStemsKey, value > 0 ? 1 : 0);
+        m_pConfig->save();
         kLogger.info() << "Live stems" << (value > 0 ? "on" : "off");
         if (value > 0) {
             // The tracks already loaded too

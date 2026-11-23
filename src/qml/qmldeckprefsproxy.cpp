@@ -48,6 +48,8 @@ int QmlDeckPrefsProxy::value(const char* item, int defaultValue) const {
 
 void QmlDeckPrefsProxy::store(const char* item, int value) {
     m_pConfig->setValue(ConfigKey(kControls, QString::fromLatin1(item)), value);
+    // Android may kill the app without a clean exit: store now
+    m_pConfig->save();
     emit changed();
 }
 

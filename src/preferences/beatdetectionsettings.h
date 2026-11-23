@@ -40,10 +40,13 @@ class BeatDetectionSettings {
     DEFINE_PREFERENCE_HELPERS(ReanalyzeWhenSettingsChange, bool,
                               BPM_CONFIG_KEY, BPM_REANALYZE_WHEN_SETTINGS_CHANGE, false);
 
+    // The key is BPM_STEM_STRATEGY: it used to be BPM_REANALYZE_WHEN_SETTINGS_CHANGE
+    // (a copy-paste slip), which made the stem strategy and "re-detect after changes"
+    // share one value, and left "BPM from the drums stem" of the Dashboard without effect
     DEFINE_PREFERENCE_HELPERS(StemStrategy,
             StemStrategy,
             BPM_CONFIG_KEY,
-            BPM_REANALYZE_WHEN_SETTINGS_CHANGE,
+            BPM_STEM_STRATEGY,
             StemStrategy::Disabled);
 
     DEFINE_PREFERENCE_HELPERS(ReanalyzeImported,
