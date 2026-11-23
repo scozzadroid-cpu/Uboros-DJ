@@ -101,6 +101,15 @@ android {
         noCompress 'rcc'
     }
 
+    packagingOptions {
+        jniLibs {
+            // libaums 0.10.0 ships 4 KB aligned liberrno-lib.so and libusb-lib.so; Google Play
+            // needs 16 KB. libs/arm64-v8a/ has the same two built from the libaums sources with
+            // -Wl,-z,max-page-size=16384 (same exported functions): those win.
+            pickFirsts += ['**/liberrno-lib.so', '**/libusb-lib.so']
+        }
+    }
+
     defaultConfig {
         resConfig "en"
         // Play Store build (tools/make_aab.sh): applicationId differs from the
