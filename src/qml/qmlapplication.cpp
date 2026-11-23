@@ -708,6 +708,15 @@ QmlApplication::QmlApplication(
     m_pShowLibrary->setButtonMode(mixxx::control::ButtonMode::Toggle);
     m_pStemMode = std::make_unique<ControlObject>(
             ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("stem_mode")));
+    // The same key as QmlConfigProxy::stemLock (the script cannot read the settings)
+    m_pStemLock = std::make_unique<ControlObject>(
+            ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("stem_lock")));
+    m_pStemLock->set(m_pCoreServices->getSettings()->getValue(
+                             ConfigKey(QStringLiteral("[Controls]"),
+                                     QStringLiteral("SmartCfxStemLock")),
+                             false)
+                    ? 1.0
+                    : 0.0);
     // Pad mode per deck: -1 (the default) = unknown, the pad panels stay hidden
     for (int deck = 0; deck < 4; ++deck) {
         m_pPadMode[deck] = std::make_unique<ControlObject>(
@@ -910,6 +919,7 @@ QmlApplication::~QmlApplication() {
     QmlDlgPreferencesProxy::s_pInstance.reset();
     m_visualsManager.reset();
     m_pAppEngine.reset();
+    m_pStemLock.reset();
     m_pStemMode.reset();
     m_pShowLibrary.reset();
     m_pCoreServices.reset();

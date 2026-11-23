@@ -51,6 +51,18 @@ Item {
                 }
             }
         }
+        // DDJ-FLX4: SMART CFX as a switch (the mapping has no settings of its own)
+        Skin.DashboardToggle {
+            readonly property bool italian: Qt.locale().name.startsWith("it")
+
+            Layout.fillWidth: true
+            on: Mixxx.Config.stemLock
+            subtitle: italian ? "Un click su SMART CFX accende la modalità stem (le manopole EQ diventano i volumi degli stem) su entrambi i deck e resta accesa finché lo premi di nuovo: così le due mani girano insieme i due canali. Il doppio click rimette gli stem al 100% senza cambiare la modalità. Spento: SMART CFX funziona solo finché lo tieni premuto" : qsTr("One click on SMART CFX turns the stem mode on (the EQ knobs become the stem volumes) for both decks and it stays on until you press it again, so both hands can turn both channels. A double click puts the stems back to 100% without changing the mode. Off: SMART CFX works only while you hold it")
+            title: italian ? "SMART CFX: modalità stem bloccata" : qsTr("SMART CFX: stem mode locked")
+            visible: root.section === "Controller"
+
+            onSwitched: value => Mixxx.Config.stemLock = value
+        }
         Mixxx.SettingParameterManager {
             Layout.fillHeight: true
             Layout.fillWidth: true

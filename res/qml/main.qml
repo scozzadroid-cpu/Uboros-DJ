@@ -71,10 +71,18 @@ ApplicationWindow {
         dashboardMode = false;
         Mixxx.Config.setScreenOrientation(isTablet ? Mixxx.Config.ScreenOrientation.Any : Mixxx.Config.ScreenOrientation.Landscape);
     }
+    // The Dashboard of the phone: portrait, but with a controller connected the phone sits
+    // in its dock beside it, horizontal: the Dashboard stays horizontal (side list + page),
+    // so it can be read without taking the phone out
+    function dashboardOrientation() {
+        if (isTablet)
+            return Mixxx.Config.ScreenOrientation.Any;
+        return controllerCount > 0 ? Mixxx.Config.ScreenOrientation.Landscape : Mixxx.Config.ScreenOrientation.Portrait;
+    }
     function enterDashboard() {
         beginOrientationChange();
         dashboardMode = true;
-        Mixxx.Config.setScreenOrientation(isTablet ? Mixxx.Config.ScreenOrientation.Any : Mixxx.Config.ScreenOrientation.Portrait);
+        Mixxx.Config.setScreenOrientation(dashboardOrientation());
     }
 
     onControllerCountChanged: {
@@ -266,6 +274,19 @@ ApplicationWindow {
                 anchors.right: parent.right
                 color: Theme.dividerColor
                 height: 1
+            }
+
+            // Drag the bar down: the quick settings (as the notification shade of Android;
+            // a swipe that starts on the bar, not on the edge of the screen, which is the system's)
+            DragHandler {
+                enabled: root.isAndroid
+                target: null
+                xAxis.enabled: false
+
+                onActiveChanged: {
+                    if (!active && translation.y > 24)
+                        quickPanel.open();
+                }
             }
 
             RowLayout {
@@ -651,6 +672,28 @@ ApplicationWindow {
                     onClicked: tutorial.open()
                 }
                 Skin.Button {
+                    id: quickSettingsButton
+                    Layout.fillHeight: true
+                    visualHeight: 28
+                    Layout.rightMargin: 8
+                    activeColor: Theme.white
+                    // Android: quick settings (all the settings are in the Dashboard)
+                    visible: root.isAndroid
+                    checked: quickPanel.opened
+                    icon.height: 16
+                    icon.source: "images/gear.svg"
+                    icon.width: 16
+                    implicitWidth: 36
+                    Accessible.name: "Quick settings"
+
+                    onClicked: {
+                        if (quickPanel.opened)
+                            quickPanel.close();
+                        else
+                            quickPanel.open();
+                    }
+                }
+                Skin.Button {
                     id: showPreferencesButton
                     Layout.fillHeight: true
                     visualHeight: 28
@@ -980,6 +1023,17 @@ ApplicationWindow {
         running: !Mixxx.Config.tutorialDone && !root.dashboardMode
         repeat: false
         onTriggered: if (!Mixxx.Config.tutorialDone && !root.dashboardMode && !tutorial.opened) tutorial.open()
+    }
+    Skin.QuickSettingsPanel {
+        id: quickPanel
+        width: Math.min(parent.width - 16, 640)
+        x: Math.round((parent.width - width) / 2)
+        y: toolbar.height + 4
+
+        onOpenDashboard: {
+            root.dashboardByUser = true;
+            root.enterDashboard();
+        }
     }
     Skin.ExportPopup {
         id: exportPopup

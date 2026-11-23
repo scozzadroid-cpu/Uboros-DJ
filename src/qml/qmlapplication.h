@@ -50,6 +50,8 @@ class QmlApplication : public QObject {
     std::unique_ptr<ControlPushButton> m_pShowLibrary;
     // 1 while the DDJ-FLX4 SMART CFX is held (EQ knobs = stems), for the deck overlay
     std::unique_ptr<ControlObject> m_pStemMode;
+    // 1 = SMART CFX is a switch (Mixxx.Config.stemLock), read by the controller script
+    std::unique_ptr<ControlObject> m_pStemLock;
     // Pad mode of the controller, for the pad panels of the decks
     // (res/qml/DeckPads.qml): [ChannelN],pad_mode, N = 1..4, -1 when no
     // controller reports it; written by the controller script (DDJ-FLX4:

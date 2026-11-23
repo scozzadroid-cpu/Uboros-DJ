@@ -7,11 +7,13 @@ import "Theme"
 Rectangle {
     id: root
 
+    // False in the wide layout (the section list is always there: nothing to go back to)
+    property bool showBack: true
     property string title
     signal back
 
     color: Theme.toolbarBackgroundColor
-    implicitHeight: 60
+    implicitHeight: showBack ? 60 : 48
 
     Rectangle {
         anchors.bottom: parent.bottom
@@ -26,6 +28,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.top: parent.top
+        visible: root.showBack
         width: 72
 
         // Pressed: a round highlight behind the arrow, not the whole block
@@ -51,7 +54,8 @@ Rectangle {
         onClicked: root.back()
     }
     Text {
-        anchors.left: backButton.right
+        anchors.left: root.showBack ? backButton.right : parent.left
+        anchors.leftMargin: root.showBack ? 0 : 20
         anchors.right: parent.right
         anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter

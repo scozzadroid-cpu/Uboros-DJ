@@ -778,6 +778,13 @@ Rectangle {
         group: "[Skin]"
         key: "stem_mode"
     }
+    // SMART CFX as a switch (Dashboard): the mode stays on, the overlay says so
+    Mixxx.ControlProxy {
+        id: stemLockControl
+
+        group: "[Skin]"
+        key: "stem_lock"
+    }
 
     Mixxx.ControlProxy {
         id: stemCountControl
@@ -823,10 +830,20 @@ Rectangle {
         border.width: 2
         border.color: hasStems ? "#33c8ff" : "#ffb000"
 
+        // The amount each stem is turned down (0% = untouched), live
+        StemLevels {
+            id: stemLevels
+
+            group: root.group
+        }
         Text {
             anchors.centerIn: parent
+            width: parent.width - 12
+            horizontalAlignment: Text.AlignHCenter
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 8
             text: stemModeOverlay.hasStems
-                ? qsTr("STEMS   HIGH vocals · MID melody · LOW drums")
+                ? (stemLockControl.value > 0 ? qsTr("STEMS LOCKED   ") : qsTr("STEMS   ")) + stemLevels.text
                 : (stemModeOverlay.separating
                     ? qsTr("Separating stems %1%: knobs = EQ until ready").arg(Math.floor(Math.max(0, stemProgressControl.value) * 100))
                     : qsTr("No stems on this track: knobs = EQ"))

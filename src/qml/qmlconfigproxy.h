@@ -26,9 +26,15 @@ class QmlConfigProxy : public QObject {
     Q_PROPERTY(bool tutorialDone READ tutorialDone WRITE setTutorialDone NOTIFY tutorialDoneChanged)
     Q_PROPERTY(bool burnInProtection READ burnInProtection WRITE setBurnInProtection NOTIFY burnInProtectionChanged)
     // "Normalize volume": every track is played at the same level (the loudness
-    // measured by the analysis: ReplayGain). Off by default: tracks play at their
-    // own level, untouched. Takes effect at once, also on the tracks that are playing.
+    // measured by the analysis: ReplayGain). On by default (22/11/2026); off, tracks
+    // play at their own level, untouched. Takes effect at once, also on the tracks
+    // that are playing.
     Q_PROPERTY(bool normalizeLevel READ normalizeLevel WRITE setNormalizeLevel NOTIFY normalizeLevelChanged)
+    // DDJ-FLX4 SMART CFX as a switch: one press turns the stem mode (EQ knobs =
+    // stem volumes) on for both decks and it stays on until the next press, so
+    // both hands can turn the knobs of both decks. Off by default: the button is
+    // held, as always. Read by the mapping through the control [Skin],stem_lock.
+    Q_PROPERTY(bool stemLock READ stemLock WRITE setStemLock NOTIFY stemLockChanged)
     // Screen turned black (nothing drawn, audio goes on) after these minutes
     // without DJ controller input or touches; 0 = never
     Q_PROPERTY(int screenOffMinutes READ screenOffMinutes WRITE setScreenOffMinutes NOTIFY screenOffMinutesChanged)
@@ -80,6 +86,8 @@ class QmlConfigProxy : public QObject {
     void setBurnInProtection(bool enabled);
     bool normalizeLevel() const;
     void setNormalizeLevel(bool enabled);
+    bool stemLock() const;
+    void setStemLock(bool enabled);
     int screenOffMinutes() const;
     void setScreenOffMinutes(int minutes);
     int logMaxFileSizeMb() const;
@@ -107,6 +115,7 @@ class QmlConfigProxy : public QObject {
     void tutorialDoneChanged(bool done);
     void burnInProtectionChanged(bool enabled);
     void normalizeLevelChanged(bool enabled);
+    void stemLockChanged(bool enabled);
     void screenOffMinutesChanged(int minutes);
     void logLimitsChanged();
     void screenAsleepChanged(bool asleep);

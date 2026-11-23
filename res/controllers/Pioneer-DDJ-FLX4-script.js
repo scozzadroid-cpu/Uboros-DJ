@@ -382,6 +382,11 @@ PioneerDDJFLX4.init = function() {
     engine.makeConnection("[Channel1]", "key_sync_enabled", PioneerDDJFLX4.pitchAdjusted);
     engine.makeConnection("[Channel2]", "key_sync_enabled", PioneerDDJFLX4.pitchAdjusted);
 
+    // SMART CFX: start with the stem mode off (a latched mode of an earlier
+    // session would leave the overlay on) and follow the option "as a switch"
+    engine.setValue("[Skin]", "stem_mode", 0);
+    engine.makeConnection("[Skin]", "stem_lock", PioneerDDJFLX4.stemLockChanged);
+
     // Pad mode on the screen (the firmware starts in HOT CUE mode)
     PioneerDDJFLX4.initPadModeBridge();
 
@@ -736,17 +741,53 @@ PioneerDDJFLX4.resetStems = function() {
     console.warn("SMART CFX double press: stems reset to full volume");
 };
 
-PioneerDDJFLX4.smartCfxPressed = function(_channel, _control, value) {
-    PioneerDDJFLX4.smartCfxHeld = value > 0;
+// Stem mode on/off: the flag of the EQ knobs, the overlay of the decks, the LED
+PioneerDDJFLX4.stemModeSet = function(on) {
+    PioneerDDJFLX4.smartCfxHeld = on;
     // Deck overlay in the QML interface (control missing on the desktop)
-    engine.setValue("[Skin]", "stem_mode", value > 0 ? 1 : 0);
-    midi.sendShortMsg(0x96, 0x00, value > 0 ? 0x7F : 0x00);
-    if (value > 0) {
-        // Instant stems: pressing SMART CFX starts separating the tracks of
+    engine.setValue("[Skin]", "stem_mode", on ? 1 : 0);
+    midi.sendShortMsg(0x96, 0x00, on ? 0x7F : 0x00);
+    if (on) {
+        // Instant stems: turning the mode on starts separating the tracks of
         // both decks that have no stems yet (from their play position)
         for (let deck = 1; deck <= 2; deck++) {
             engine.setValue("[Channel" + deck + "]", "stem_separate", 1);
         }
+    }
+};
+
+// Option "SMART CFX as a switch" (Dashboard, [Skin],stem_lock): a press turns the
+// stem mode on for both decks and it stays on until the next press (the
+// release is ignored), so both hands can turn the knobs of both decks. A double
+// press still resets the stems and leaves the mode as it was before it.
+PioneerDDJFLX4.smartCfxModeBeforePress = false;
+
+PioneerDDJFLX4.stemLockChanged = function(value) {
+    // The option was turned off while the mode was latched: back to the EQ
+    if (value <= 0 && PioneerDDJFLX4.smartCfxHeld) {
+        PioneerDDJFLX4.stemModeSet(false);
+    }
+};
+
+PioneerDDJFLX4.smartCfxPressed = function(_channel, _control, value) {
+    if (engine.getValue("[Skin]", "stem_lock") > 0) {
+        if (value <= 0) {
+            return;
+        }
+        const now = Date.now();
+        if (now - PioneerDDJFLX4.smartCfxLastPress <= PioneerDDJFLX4.smartCfxDoublePressMs) {
+            PioneerDDJFLX4.stemModeSet(PioneerDDJFLX4.smartCfxModeBeforePress);
+            PioneerDDJFLX4.resetStems();
+            PioneerDDJFLX4.smartCfxLastPress = 0;
+        } else {
+            PioneerDDJFLX4.smartCfxModeBeforePress = PioneerDDJFLX4.smartCfxHeld;
+            PioneerDDJFLX4.stemModeSet(!PioneerDDJFLX4.smartCfxHeld);
+            PioneerDDJFLX4.smartCfxLastPress = now;
+        }
+        return;
+    }
+    PioneerDDJFLX4.stemModeSet(value > 0);
+    if (value > 0) {
         const now = Date.now();
         if (now - PioneerDDJFLX4.smartCfxLastPress <= PioneerDDJFLX4.smartCfxDoublePressMs) {
             PioneerDDJFLX4.resetStems();
@@ -1664,6 +1705,8 @@ PioneerDDJFLX4.smartFaderPress = function(_channel, _control, value) {
 //
 
 PioneerDDJFLX4.shutdown = function() {
+    // a latched stem mode must not outlive the controller (overlay of the decks)
+    engine.setValue("[Skin]", "stem_mode", 0);
     // the pad panels of the screen go away with the controller
     PioneerDDJFLX4.shutdownPadModeBridge();
     // leave the crossfader working for whoever uses Mixxx next

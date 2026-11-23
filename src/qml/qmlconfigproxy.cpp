@@ -206,6 +206,8 @@ void QmlConfigProxy::setTutorialDone(bool done) {
 
 namespace {
 const ConfigKey kNormalizeLevelKey(QStringLiteral("[Audio]"), QStringLiteral("NormalizeLevel"));
+// SMART CFX of the DDJ-FLX4 as a switch (see stemLock); QmlApplication reads the same key
+const ConfigKey kStemLockKey(QStringLiteral("[Controls]"), QStringLiteral("SmartCfxStemLock"));
 
 // Sets the engine's ReplayGain controls (EnginePregain): on, a track is played at
 // its measured loudness (a track not measured yet at -6 dB, until its analysis
@@ -235,6 +237,22 @@ void QmlConfigProxy::setNormalizeLevel(bool enabled) {
     m_pConfig->save();
     applyNormalizeLevel(enabled);
     emit normalizeLevelChanged(enabled);
+}
+
+bool QmlConfigProxy::stemLock() const {
+    return m_pConfig->getValue(kStemLockKey, false);
+}
+
+void QmlConfigProxy::setStemLock(bool enabled) {
+    if (enabled == stemLock()) {
+        return;
+    }
+    m_pConfig->setValue(kStemLockKey, enabled);
+    m_pConfig->save();
+    // The control the controller script reads (made by QmlApplication)
+    ControlObject::set(ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("stem_lock")),
+            enabled ? 1.0 : 0.0);
+    emit stemLockChanged(enabled);
 }
 
 bool QmlConfigProxy::burnInProtection() const {
