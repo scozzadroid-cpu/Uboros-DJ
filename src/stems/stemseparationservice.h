@@ -218,6 +218,7 @@ class StemSeparationService : public QObject {
     // (best quality) passes wait
     std::atomic<bool> m_anyPlaying{false};
     std::unique_ptr<ControlProxy> m_pPerformanceMode;
+    std::unique_ptr<ControlProxy> m_pStemMode; // [Skin],stem_mode
     // Set by the worker when a network cannot be loaded on this phone
     std::atomic<bool> m_netFailed{false};
     std::atomic<bool> m_lightNetFailed{false};

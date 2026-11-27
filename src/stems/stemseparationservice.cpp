@@ -377,8 +377,15 @@ void StemSeparationService::slotDeckLoaded(const QString& group,
                 m_wake.notify_all();
             }
             // Live stems: separate every track without stems as soon as it
-            // is loaded, without waiting for SMART CFX
-            if (!realStems && m_pLiveStems->get() > 0) {
+            // is loaded, without waiting for SMART CFX. The same while the
+            // stem mode is on ([Skin],stem_mode, e.g. SMART CFX locked): the
+            // knobs of the deck are stem volumes already, its track must
+            // not wait for another press.
+            if (!m_pStemMode) {
+                m_pStemMode = std::make_unique<ControlProxy>(
+                        ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("stem_mode")));
+            }
+            if (!realStems && (m_pLiveStems->get() > 0 || m_pStemMode->toBool())) {
                 requestSeparation(pDeck.get());
             }
         }
@@ -1066,27 +1073,77 @@ bool StemSeparationService::prepareJob(Job* pJob) {
 }
 
 std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* pSegment) {
-    // Caller holds m_mutex. Round robin over the decks; in each, the first
-    // segment not done from the play position, then from the beginning.
+    // Caller holds m_mutex. In a deck: the first segment not done from the
+    // play position, then from the beginning.
     m_jobs.erase(std::remove_if(m_jobs.begin(),
                          m_jobs.end(),
                          [](const auto& pJob) { return pJob->cancelled.load(); }),
             m_jobs.end());
-    // The decks that may play first; the pass at the best quality only
-    // while no deck plays
-    const bool anyPlaying = m_anyPlaying.load(std::memory_order_relaxed);
-    for (const bool idle : {false, true}) {
-    if (idle && anyPlaying) {
-        break;
+    // First segment of a job not done from its play position (-1: none), and
+    // how many segments are done in a row from there (its lead)
+    const auto nextSegment = [](const Job& job, int* pLead) {
+        const Separator& sep = *job.pSeparator;
+        const double position = job.pPlayPosition ? job.pPlayPosition->get() : 0.0;
+        const int from = sep.segmentAt(static_cast<long>(std::max(0.0, position) * sep.frames()));
+        for (int n = 0; n < sep.segmentCount(); ++n) {
+            const int segment = (from + n) % sep.segmentCount();
+            if (!sep.isSegmentDone(segment)) {
+                // Past the end of the track nothing is missing ahead
+                *pLead = from + n < sep.segmentCount() ? n : sep.segmentCount();
+                return segment;
+            }
+        }
+        return -1;
+    };
+    // The tracks of the decks first. Among them the one with the fewest
+    // stems ready ahead of its play position: a track just loaded (nothing
+    // ready) does not wait behind a deck that already has stems to play,
+    // and two decks that both lack them take turns (round robin on a tie).
+    {
+        std::shared_ptr<Job> pBest;
+        int bestSegment = -1;
+        int bestLead = 0;
+        size_t bestIndex = 0;
+        for (size_t k = 0; k < m_jobs.size(); ++k) {
+            const size_t index = (m_nextJob + k) % m_jobs.size();
+            const auto& pJob = m_jobs[index];
+            if (pJob->idle || pJob->pCache->restoring()) {
+                // Restoring: its kept stems are being copied in, then only
+                // what is missing
+                continue;
+            }
+            if (!pJob->prepared) {
+                // Decoding the track comes before anything else
+                m_nextJob = index + 1;
+                *pSegment = -1;
+                return pJob;
+            }
+            if (!pJob->pSeparator) {
+                continue;
+            }
+            int lead = 0;
+            const int segment = nextSegment(*pJob, &lead);
+            if (segment >= 0 && (!pBest || lead < bestLead)) {
+                pBest = pJob;
+                bestSegment = segment;
+                bestLead = lead;
+                bestIndex = index;
+            }
+        }
+        if (pBest) {
+            m_nextJob = bestIndex + 1;
+            *pSegment = bestSegment;
+            return pBest;
+        }
+    }
+    // The pass at the best quality only while no deck plays: round robin
+    if (m_anyPlaying.load(std::memory_order_relaxed)) {
+        return nullptr;
     }
     for (size_t k = 0; k < m_jobs.size(); ++k) {
         const size_t index = (m_nextJob + k) % m_jobs.size();
         const auto& pJob = m_jobs[index];
-        if (pJob->idle != idle) {
-            continue;
-        }
-        if (pJob->pCache->restoring()) {
-            // Its kept stems are being copied in: then only what is missing
+        if (!pJob->idle || pJob->pCache->restoring()) {
             continue;
         }
         if (!pJob->prepared) {
@@ -1097,18 +1154,13 @@ std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* 
         if (!pJob->pSeparator) {
             continue;
         }
-        const Separator& sep = *pJob->pSeparator;
-        const double position = pJob->pPlayPosition ? pJob->pPlayPosition->get() : 0.0;
-        const int from = sep.segmentAt(static_cast<long>(std::max(0.0, position) * sep.frames()));
-        for (int n = 0; n < sep.segmentCount(); ++n) {
-            const int segment = (from + n) % sep.segmentCount();
-            if (!sep.isSegmentDone(segment)) {
-                m_nextJob = index + 1;
-                *pSegment = segment;
-                return pJob;
-            }
+        int lead = 0;
+        const int segment = nextSegment(*pJob, &lead);
+        if (segment >= 0) {
+            m_nextJob = index + 1;
+            *pSegment = segment;
+            return pJob;
         }
-    }
     }
     return nullptr;
 }
