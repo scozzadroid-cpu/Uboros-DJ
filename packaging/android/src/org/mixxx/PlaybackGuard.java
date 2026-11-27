@@ -101,8 +101,9 @@ public class PlaybackGuard {
             boolean other = false;
             for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
                 switch (d.getType()) {
+                    // Not TYPE_USB_HEADSET: earphones on the USB port at the
+                    // maximum volume hurt (it falls under "other" below)
                     case AudioDeviceInfo.TYPE_USB_DEVICE:
-                    case AudioDeviceInfo.TYPE_USB_HEADSET:
                     case AudioDeviceInfo.TYPE_USB_ACCESSORY:
                         usb = true;
                         break;

@@ -47,7 +47,9 @@ class allshader::WaveformRendererFilteredGpu final
 
     int m_pixelLength;
     // The waveform data in the texture
-    const Waveform* m_pTextureWaveform;
+    // Held, not only its address: a waveform freed and another one made at
+    // the same address would pass for the one in the texture
+    ConstWaveformPointer m_pTextureWaveform;
     int m_textureCompletion;
     int m_textureDataSize;
     int m_textureHeight;

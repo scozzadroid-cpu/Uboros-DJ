@@ -1,3 +1,4 @@
+#include "control/controlobject.h"
 #include "qml/qmllibraryproxy.h"
 
 #include <QAbstractItemModel>
@@ -115,6 +116,21 @@ int QmlLibraryProxy::analyzeTracksWithoutBpm() const {
 
 bool QmlLibraryProxy::importUsbDrives() const {
 #ifdef __ANDROID__
+    // The import takes the USB drives away from Android to read them
+    // itself, also a drive that is mounted: a deck that plays from it would
+    // lose its track. Never while a deck plays.
+    for (int i = 1; i <= 8; ++i) {
+        auto* pPlay = ControlObject::getControl(
+                ConfigKey(QStringLiteral("[Channel%1]").arg(i), QStringLiteral("play")),
+                ControlFlag::NoWarnIfMissing);
+        if (!pPlay) {
+            break;
+        }
+        if (pPlay->get() > 0) {
+            qWarning() << "USB import refused: a deck is playing";
+            return false;
+        }
+    }
     // Same folder as the one searched by RekordboxFeature
     const QString destRoot = mixxx::androidstorage::rekordboxImportRoot();
     QJniObject context = QNativeInterface::QAndroidApplication::context();

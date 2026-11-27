@@ -21,7 +21,8 @@ constexpr const char* kRecordControlClass = "org/mixxx/RecordControl";
 const QString kDefaultDirectory = QStringLiteral("/storage/emulated/0/Music/UborosDJ/Recordings");
 // Do not start below this (an MP3 320 takes ~2.4 MB per minute, a WAV ~11)
 constexpr qint64 kMinFreeBytes = 500LL * 1024 * 1024;
-constexpr int kPollMillis = 100;
+// Commands sent with adb while filming: half a second is soon enough
+constexpr int kPollMillis = 500;
 
 QString clockNow() {
     return QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));

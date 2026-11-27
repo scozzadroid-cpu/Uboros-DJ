@@ -264,6 +264,11 @@ void CachingReaderWorker::closeAudioSource() {
 
 void CachingReaderWorker::unloadTrack() {
     closeAudioSource();
+#if defined(__STEM__) && defined(__STEM_SEPARATION__)
+    // The deck has no track any more: its separation must not go on (and
+    // take the turn of the other deck)
+    mixxx::stems::StemSeparationService::deckLoaded(m_group, TrackPointer(), nullptr, false);
+#endif
 
     const auto update = ReaderStatusUpdate::trackUnloaded();
     m_pReaderStatusFIFO->writeBlocking(&update, 1);
@@ -280,6 +285,10 @@ void CachingReaderWorker::loadTrack(const TrackPointer& pTrack) {
     emit trackLoading();
 
     closeAudioSource();
+#if defined(__STEM__) && defined(__STEM_SEPARATION__)
+    // Also when this load fails: the track before is gone from the deck
+    mixxx::stems::StemSeparationService::deckLoaded(m_group, TrackPointer(), nullptr, false);
+#endif
 
     if (!pTrack->getFileInfo().checkFileExists()) {
         kLogger.warning()

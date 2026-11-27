@@ -141,7 +141,6 @@ WaveformRendererFilteredGpu::WaveformRendererFilteredGpu(
         WaveformWidgetRenderer* waveformWidget, ::WaveformRendererSignalBase::Options options)
         : WaveformRendererSignalBase(waveformWidget, options),
           m_pixelLength(-1),
-          m_pTextureWaveform(nullptr),
           m_textureCompletion(-1),
           m_textureDataSize(0),
           m_textureHeight(1) {
@@ -185,7 +184,7 @@ bool WaveformRendererFilteredGpu::updateTexture(const ConstWaveformPointer& pWav
     const int dataSize = pWaveform->getDataSize();
     const int completion = pWaveform->getCompletion();
     auto& material = static_cast<WaveformFilteredGpuMaterial&>(this->material());
-    const bool sameData = pWaveform.get() == m_pTextureWaveform &&
+    const bool sameData = pWaveform == m_pTextureWaveform &&
             dataSize == m_textureDataSize && material.texture(0);
     if (sameData &&
             (completion == m_textureCompletion ||
@@ -204,7 +203,7 @@ bool WaveformRendererFilteredGpu::updateTexture(const ConstWaveformPointer& pWav
     material.setTexture(std::move(pTexture));
     markDirtyMaterial();
 
-    m_pTextureWaveform = pWaveform.get();
+    m_pTextureWaveform = pWaveform;
     m_textureCompletion = completion;
     m_textureDataSize = dataSize;
     m_textureHeight = waveformgpudata::textureHeight(dataSize);

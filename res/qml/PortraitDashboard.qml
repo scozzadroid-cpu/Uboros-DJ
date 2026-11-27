@@ -59,10 +59,17 @@ Rectangle {
         event.accepted = true;
         root.goBack();
     }
+    // Hidden because the screen went dark to rest: the page stays where it was
+    property bool keepPage: false
+
     onVisibleChanged: {
         if (visible) {
-            root.resetToHome();
+            if (!keepPage)
+                root.resetToHome();
+            keepPage = false;
             forceActiveFocus();
+        } else {
+            keepPage = Mixxx.Config.screenAsleep;
         }
     }
 

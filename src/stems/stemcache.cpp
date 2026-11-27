@@ -9,7 +9,9 @@
 #include <QStandardPaths>
 #include <QStorageInfo>
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
+#include <fcntl.h>
 
 #include "util/logger.h"
 
@@ -56,6 +58,14 @@ QString cachePath(const QString& trackLocation) {
 
 QMutex s_openMutex;
 QHash<QString, int> s_openPaths; // caches mapped right now (per deck), never removed
+// The cache of a track that is open now: the decks that load the same track
+// share it (one count of the frames written, one generation)
+QHash<QString, std::weak_ptr<StemCache>> s_openCaches;
+
+// A whole track is decoded to memory (twice, as float) to be separated, and
+// its cache takes ~30 MB per minute: a long mix or a recording would use up
+// the memory of the phone and push every other track out of the cache
+constexpr long kMaxSeconds = 20 * 60;
 
 /// Removes the least recently used caches until the limits are met.
 /// keepBytes: room needed for the cache about to be created.
@@ -93,6 +103,7 @@ StemCache::StemCache(const QString& path, long frames)
         : m_file(path),
           m_frames(frames) {
 }
+// m_sampleRate is set by map()
 
 StemCache::~StemCache() {
     if (m_pReady) {
@@ -104,19 +115,33 @@ StemCache::~StemCache() {
     if (--s_openPaths[path] <= 0) {
         s_openPaths.remove(path);
     }
+    if (const auto it = s_openCaches.constFind(path);
+            it != s_openCaches.constEnd() && it->expired()) {
+        s_openCaches.erase(it);
+    }
 }
 
 std::shared_ptr<StemCache> StemCache::open(const QString& trackLocation,
         long frames,
         int sampleRate) {
-    if (frames <= 0) {
+    if (frames <= 0 || sampleRate <= 0) {
+        return nullptr;
+    }
+    if (frames / sampleRate > kMaxSeconds) {
+        kLogger.info() << "Longer than" << kMaxSeconds / 60
+                       << "minutes, no instant stems:" << trackLocation;
         return nullptr;
     }
     QDir().mkpath(cacheDir());
     const QString path = cachePath(trackLocation);
+    const QString absolutePath = QFileInfo(path).absoluteFilePath();
     {
         QMutexLocker locker(&s_openMutex);
-        ++s_openPaths[QFileInfo(path).absoluteFilePath()];
+        if (const auto pOpen = s_openCaches.value(absolutePath).lock();
+                pOpen && pOpen->m_frames == frames && pOpen->m_sampleRate == sampleRate) {
+            return pOpen;
+        }
+        ++s_openPaths[absolutePath];
     }
     if (!QFile::exists(path)) {
         pruneCache(kHeaderSize + qint64(frames) * kSlots * qint64(sizeof(int16_t)));
@@ -124,6 +149,10 @@ std::shared_ptr<StemCache> StemCache::open(const QString& trackLocation,
     std::shared_ptr<StemCache> pCache(new StemCache(path, frames));
     if (!pCache->map(sampleRate)) {
         return nullptr;
+    }
+    {
+        QMutexLocker locker(&s_openMutex);
+        s_openCaches.insert(absolutePath, pCache);
     }
     // The modification time orders the caches by last use
     pCache->m_file.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
@@ -136,6 +165,7 @@ bool StemCache::exists(const QString& trackLocation) {
 }
 
 bool StemCache::map(int sampleRate) {
+    m_sampleRate = sampleRate;
     const qint64 size = kHeaderSize + chunkCount() +
             qint64(m_frames) * kSlots * qint64(sizeof(int16_t));
     if (!m_file.open(QIODevice::ReadWrite)) {
@@ -156,6 +186,16 @@ bool StemCache::map(int sampleRate) {
         // New (or stale) cache: header, all chunks not ready
         if (!m_file.resize(0) || !m_file.resize(size)) {
             kLogger.warning() << "Cannot allocate" << size << "bytes for" << m_file.fileName();
+            return false;
+        }
+        // Take the room now. A file only given its length gets its blocks
+        // when the separation writes through the mapping: on a phone that
+        // filled up meanwhile that write ends the app (SIGBUS)
+        const int error = ::posix_fallocate(m_file.handle(), 0, size);
+        if (error == ENOSPC || error == EFBIG || error == EDQUOT) {
+            kLogger.warning() << "No room for the stems of this track (" << size / (1 << 20)
+                              << "MB ):" << std::strerror(error);
+            m_file.remove();
             return false;
         }
         std::memset(&header, 0, sizeof(header));
@@ -240,17 +280,24 @@ void StemCache::write(long start, long count, const float* stems, Level level) {
     if (count <= 0) {
         return;
     }
-    int16_t* dst = m_pData + start * kSlots;
-    for (long i = 0; i < count * kSlots; ++i) {
-        const float v = std::clamp(stems[i] * kScale, -32768.0f, 32767.0f);
-        dst[i] = static_cast<int16_t>(v);
-    }
     bool changed = false;
     for (long frame = start; frame < start + count;) {
         const long chunk = frame / kChunkFrames;
         const long chunkStart = chunk * kChunkFrames;
         const long chunkLength = std::min(kChunkFrames, m_frames - chunkStart);
         const long n = std::min(start + count, chunkStart + chunkLength) - frame;
+        if (chunkLevel(chunk) > level) {
+            // Better stems are there already (kept next to the track, or
+            // from a pass at the best quality): they stay
+            frame += n;
+            continue;
+        }
+        int16_t* dst = m_pData + frame * kSlots;
+        const float* src = stems + (frame - start) * kSlots;
+        for (long i = 0; i < n * kSlots; ++i) {
+            const float v = std::clamp(src[i] * kScale, -32768.0f, 32767.0f);
+            dst[i] = static_cast<int16_t>(v);
+        }
         const int32_t filled = m_chunkFill[chunk].fetch_add(
                 static_cast<int32_t>(n), std::memory_order_acq_rel) + static_cast<int32_t>(n);
         if (filled >= chunkLength && chunkLevel(chunk) < level) {
@@ -282,25 +329,42 @@ void StemCache::readDrumsVocals(long start, long count, int16_t* out4) const {
 }
 
 void StemCache::readSlots(long start, long count, const float* mixStereo, float* out8) const {
-    for (long i = 0; i < count; ++i) {
+    constexpr float kInverseScale = 1.0f / kScale;
+    // One look at the ready flag per chunk, then plain loops
+    for (long i = 0; i < count;) {
         const long frame = start + i;
-        float* o = out8 + i * 8;
-        if (isFrameReady(frame)) {
-            const int16_t* s = m_pData + frame * kSlots;
-            o[0] = s[0] / kScale; // drums
-            o[1] = s[1] / kScale;
-            o[2] = s[2] / kScale; // bass + melody
-            o[3] = s[3] / kScale;
-            o[4] = 0.0f;          // silent third slot
-            o[5] = 0.0f;
-            o[6] = s[4] / kScale; // vocals
-            o[7] = s[5] / kScale;
-        } else {
-            o[0] = o[1] = 0.0f;
-            o[2] = mixStereo[2 * i];
-            o[3] = mixStereo[2 * i + 1];
-            o[4] = o[5] = o[6] = o[7] = 0.0f;
+        long n = count - i;
+        bool ready = false;
+        if (frame < 0) {
+            n = std::min(n, -frame);
+        } else if (frame < m_frames) {
+            const long chunk = frame / kChunkFrames;
+            n = std::min({n, (chunk + 1) * kChunkFrames - frame, m_frames - frame});
+            ready = isChunkReady(chunk);
         }
+        float* o = out8 + i * 8;
+        if (ready) {
+            const int16_t* s = m_pData + frame * kSlots;
+            for (long k = 0; k < n; ++k, s += kSlots, o += 8) {
+                o[0] = s[0] * kInverseScale; // drums
+                o[1] = s[1] * kInverseScale;
+                o[2] = s[2] * kInverseScale; // bass + melody
+                o[3] = s[3] * kInverseScale;
+                o[4] = 0.0f;                 // silent third slot
+                o[5] = 0.0f;
+                o[6] = s[4] * kInverseScale; // vocals
+                o[7] = s[5] * kInverseScale;
+            }
+        } else {
+            const float* m = mixStereo + 2 * i;
+            for (long k = 0; k < n; ++k, m += 2, o += 8) {
+                o[0] = o[1] = 0.0f;
+                o[2] = m[0];
+                o[3] = m[1];
+                o[4] = o[5] = o[6] = o[7] = 0.0f;
+            }
+        }
+        i += n;
     }
 }
 

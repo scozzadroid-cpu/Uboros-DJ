@@ -44,6 +44,8 @@ Rectangle {
         id: tap
 
         enabled: root.enabled
+        // Takes the touch: it must not reach what is under the banner too
+        gesturePolicy: TapHandler.ReleaseWithinBounds
 
         onTapped: root.clicked()
     }

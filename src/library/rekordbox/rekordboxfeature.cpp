@@ -12,7 +12,9 @@
 #include "util/threadpriority.h"
 
 #include "library/library.h"
+#include "control/controlobject.h"
 #include "mixer/playerinfo.h"
+#include "mixer/playermanager.h"
 
 #include <mp3guessenc.h>
 #include <rekordbox_anlz.h>
@@ -2814,20 +2816,72 @@ void RekordboxFeature::onTracksFound() {
     m_backgroundLoad = false;
 
     // Pre-analyze all the tracks of this device, once per device and run
+    // A drive just read: a write error on a drive plugged before (pulled out,
+    // full) says nothing about this one
+    m_exportDisabled = false;
+    m_exportReadOnlyLogged = false;
     if (m_pConfig->getValue(mixxx::deviceanalysis::preanalysisConfigKey(), true) &&
-            devicePlaylist != m_preanalysisPlaylist && !m_preanalysisTimer.isActive()) {
-        m_preanalysisPlaylist = devicePlaylist;
-        m_pPreanalysisModel->setPlaylist(devicePlaylist);
-        m_pPreanalysisModel->select();
-        m_preanalysisRow = 0;
-        m_preanalysisTracks.clear();
-        qInfo() << "Rekordbox pre-analysis:" << m_pPreanalysisModel->rowCount()
-                << "track(s) on" << devicePlaylist;
-        // Warm the file cache with the drive's analyses in a worker thread
-        (void)QtConcurrent::run(mixxx::deviceanalysis::prefetchSidecars, devicePlaylist);
-        // Let the UI settle first
-        m_preanalysisTimer.start(1500);
-        setBusyText(tr("Preparing USB drive…"));
+            devicePlaylist != m_preanalysisPlaylist) {
+        if (m_preanalysisTimer.isActive()) {
+            // Another drive is being prepared: this one waits for its turn
+            if (!m_preanalysisPending.contains(devicePlaylist)) {
+                m_preanalysisPending.append(devicePlaylist);
+            }
+        } else {
+            startPreanalysis(devicePlaylist);
+        }
+    }
+}
+
+namespace {
+// A deck that plays reads its drive, whatever its fader says
+// (PlayerInfo::getCurrentPlayingDeck() leaves out a deck that is not heard)
+bool anyDeckPlaying() {
+    const int decks = static_cast<int>(PlayerManager::numDecks());
+    for (int i = 1; i <= decks; ++i) {
+        if (ControlObject::get(ConfigKey(PlayerManager::groupForDeck(i - 1),
+                    QStringLiteral("play"))) > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+void RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
+    m_preanalysisPlaylist = devicePlaylist;
+    m_pPreanalysisModel->setPlaylist(devicePlaylist);
+    m_pPreanalysisModel->select();
+    m_preanalysisRow = 0;
+    m_preanalysisTracks.clear();
+    qInfo() << "Rekordbox pre-analysis:" << m_pPreanalysisModel->rowCount()
+            << "track(s) on" << devicePlaylist;
+    // Warm the file cache with the drive's analyses in a worker thread, as
+    // long as no deck needs the drive
+    if (m_pPrefetchStop) {
+        m_pPrefetchStop->store(true);
+    }
+    m_pPrefetchStop = std::make_shared<std::atomic<bool>>(anyDeckPlaying());
+    (void)QtConcurrent::run(
+            mixxx::deviceanalysis::prefetchSidecars, devicePlaylist, m_pPrefetchStop);
+    // Let the UI settle first
+    m_preanalysisTimer.start(1500);
+    setBusyText(tr("Preparing USB drive…"));
+}
+
+void RekordboxFeature::startNextPreanalysis() {
+    while (!m_preanalysisPending.isEmpty() && !m_preanalysisTimer.isActive()) {
+        const QString devicePlaylist = m_preanalysisPending.takeFirst();
+        if (devicePlaylist != m_preanalysisPlaylist && QDir(devicePlaylist).exists()) {
+            startPreanalysis(devicePlaylist);
+        }
+    }
+}
+
+void RekordboxFeature::queueExport(TrackId trackId) {
+    if (trackId.isValid() && !m_exportQueued.contains(trackId)) {
+        m_exportQueued.insert(trackId);
+        m_exportQueue.append(trackId);
     }
 }
 
@@ -2861,9 +2915,15 @@ void RekordboxFeature::abortDeviceWork(const QString& why) {
     m_exportTimer.stop();
     m_exportQueue.clear();
     m_preanalysisTracks.clear();
+    m_exportQueued.clear();
     m_preanalysisPlaylist.clear();
+    if (m_pPrefetchStop) {
+        m_pPrefetchStop->store(true);
+    }
     setBusyText(QString());
     qInfo() << "Rekordbox: device work stopped (" << why << ")";
+    // Another drive may still be there
+    startNextPreanalysis();
 }
 
 void RekordboxFeature::preanalyzeNextBatchImpl() {
@@ -2872,7 +2932,10 @@ void RekordboxFeature::preanalyzeNextBatchImpl() {
         return;
     }
     // Reading the files competes with the decks for the storage: wait
-    if (PlayerInfo::instance().getCurrentPlayingDeck() >= 0) {
+    if (anyDeckPlaying()) {
+        if (m_pPrefetchStop) {
+            m_pPrefetchStop->store(true);
+        }
         setBusyText(QString());
         m_preanalysisTimer.start(5000);
         return;
@@ -2919,9 +2982,7 @@ void RekordboxFeature::preanalyzeNextBatchImpl() {
             const QString stamp = mixxx::deviceanalysis::sidecarStamp(pTrack);
             if (stamp.isEmpty() || m_pConfig->getValueString(stampKey) != stamp) {
                 if (mixxx::deviceanalysis::needsExport(pTrack, analysisDao)) {
-                    if (!m_exportQueue.contains(pTrack->getId())) {
-                        m_exportQueue.append(pTrack->getId());
-                    }
+                    queueExport(pTrack->getId());
                 } else if (!stamp.isEmpty()) {
                     m_pConfig->setValue(stampKey, stamp);
                 }
@@ -2929,7 +2990,7 @@ void RekordboxFeature::preanalyzeNextBatchImpl() {
             m_preanalysisTracks.append(AnalyzerScheduledTrack(pTrack->getId()));
             // Prepared: its waveform is in the library and nothing waits to be stored
             // on the drive. The next start leaves it alone (see above).
-            if (!preparedStamp.isEmpty() && !m_exportQueue.contains(pTrack->getId()) &&
+            if (!preparedStamp.isEmpty() && !m_exportQueued.contains(pTrack->getId()) &&
                     !analysisDao
                              .getAnalysisFileRefsForTrackByType(
                                      pTrack->getId(), AnalysisDao::TYPE_WAVEFORM)
@@ -2957,6 +3018,7 @@ void RekordboxFeature::preanalyzeNextBatchImpl() {
                 << "track(s) to store on the device";
         m_exportTimer.start(3000);
     }
+    startNextPreanalysis();
 }
 
 void RekordboxFeature::onTrackAnalyzerProgress(TrackId trackId, AnalyzerProgress progress) {
@@ -2971,9 +3033,7 @@ void RekordboxFeature::onTracksChanged(const QSet<TrackId>& trackIds) {
         return;
     }
     for (const TrackId& trackId : trackIds) {
-        if (trackId.isValid() && !m_exportQueue.contains(trackId)) {
-            m_exportQueue.append(trackId);
-        }
+        queueExport(trackId);
     }
     if (!m_exportQueue.isEmpty() && !m_exportTimer.isActive()) {
         m_exportTimer.start(3000);
@@ -2987,15 +3047,18 @@ void RekordboxFeature::exportNextAnalyses() {
     } catch (const std::exception& e) {
         qWarning() << "Device analysis export failed:" << e.what();
         m_exportQueue.clear();
+        m_exportQueued.clear();
     } catch (...) {
         qWarning() << "Device analysis export failed";
         m_exportQueue.clear();
+        m_exportQueued.clear();
     }
 }
 
 void RekordboxFeature::exportNextAnalysesImpl() {
     if (m_exportDisabled) {
         m_exportQueue.clear();
+        m_exportQueued.clear();
         return;
     }
     if (!deviceStillThere()) {
@@ -3004,10 +3067,11 @@ void RekordboxFeature::exportNextAnalysesImpl() {
     }
     if (!m_pConfig->getValue(mixxx::deviceanalysis::storeOnDeviceConfigKey(), true)) {
         m_exportQueue.clear();
+        m_exportQueued.clear();
         return;
     }
     // Never write to the device while a deck plays from it
-    if (PlayerInfo::instance().getCurrentPlayingDeck() >= 0) {
+    if (anyDeckPlaying()) {
         m_exportTimer.start(5000);
         return;
     }
@@ -3037,6 +3101,7 @@ void RekordboxFeature::exportNextAnalysesImpl() {
                           " damaged?), no more analyses stored on the device";
             m_exportDisabled = true;
             m_exportQueue.clear();
+            m_exportQueued.clear();
             return;
         }
         if (result == mixxx::deviceanalysis::ExportResult::ReadOnly) {
@@ -3046,6 +3111,7 @@ void RekordboxFeature::exportNextAnalysesImpl() {
                 m_exportReadOnlyLogged = true;
             }
             m_exportQueue.clear();
+            m_exportQueued.clear();
             return;
         }
     }
@@ -3053,22 +3119,27 @@ void RekordboxFeature::exportNextAnalysesImpl() {
             m_pLibrary->trackCollectionManager()->internalCollection()->getAnalysisDAO();
     // One track per tick: reading the analyses from the database (waveforms)
     // stays on the GUI thread, a batch of tracks blocked it for seconds (ANR)
-    while (!m_exportQueue.isEmpty()) {
+    // and at most a few tracks that are not on a drive (a library scan or an
+    // edit of many tracks queues them all: each one is a read of the database)
+    for (int examined = 0; !m_exportQueue.isEmpty() && examined < 8; ++examined) {
         const TrackId trackId = m_exportQueue.takeFirst();
+        m_exportQueued.remove(trackId);
         const TrackPointer pTrack =
                 m_pLibrary->trackCollectionManager()->getTrackById(trackId);
-        if (!pTrack ||
-                mixxx::deviceanalysis::deviceRootForFile(pTrack->getLocation()).isEmpty()) {
+        const QString root = pTrack
+                ? mixxx::deviceanalysis::deviceRootForFile(pTrack->getLocation())
+                : QString();
+        if (root.isEmpty()) {
             continue;
         }
         {
-            const QString root = mixxx::deviceanalysis::deviceRootForFile(pTrack->getLocation());
             if (QStorageInfo(root).isReadOnly()) {
                 if (!m_exportReadOnlyLogged) {
                     qInfo() << "Device analysis: the device is mounted read-only";
                     m_exportReadOnlyLogged = true;
                 }
                 m_exportQueue.clear();
+                m_exportQueued.clear();
                 return;
             }
         }

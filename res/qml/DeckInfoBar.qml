@@ -838,6 +838,12 @@ Rectangle {
         anchors.margins: 1
         radius: Math.max(0, root.radius - 1)
         color: hasStems ? "#ff102a3a" : "#ff3a2a08"
+
+        // The overlay covers controls (key sync, tempo range): a touch on it
+        // must not reach them unseen
+        MouseArea {
+            anchors.fill: parent
+        }
         border.width: 1
         border.color: accent
 

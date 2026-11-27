@@ -391,11 +391,14 @@ ColumnLayout {
             // copied to the phone, no root needed. Only here and in the Dashboard.
             Skin.DashboardAction {
                 Layout.fillWidth: true
-                subtitle: root.updIt ? "Copia una chiavetta sul telefono, senza root: export rekordbox o solo file audio in cartelle" : qsTr("Copy a USB drive to the phone, no root needed: a rekordbox export or just audio files in folders")
+                // Refused while a deck plays (the import takes the drives from Android)
+                property bool refused: false
+
+                subtitle: refused ? (root.updIt ? "Ferma i deck prima di importare: l'importazione scollega le chiavette" : qsTr("Stop the decks first: the import disconnects the drives")) : (root.updIt ? "Copia una chiavetta sul telefono, senza root: export rekordbox o solo file audio in cartelle" : qsTr("Copy a USB drive to the phone, no root needed: a rekordbox export or just audio files in folders"))
                 title: root.updIt ? "Importa chiavetta USB" : qsTr("Import USB drive")
                 visible: Qt.platform.os === "android"
 
-                onClicked: Mixxx.Library.importUsbDrives()
+                onClicked: refused = !Mixxx.Library.importUsbDrives()
             }
         SubTitle {
             text: root.updIt ? "Chiavette USB" : qsTr("USB drives")

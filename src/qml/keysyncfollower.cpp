@@ -30,6 +30,10 @@ KeySyncFollower::KeySyncFollower(QObject* parent)
     // Auto Mix says here when it runs (it shifts its own incoming track)
     m_pAutoMixActive = std::make_unique<ControlObject>(
             ConfigKey(QStringLiteral("[AutoMix]"), QStringLiteral("active")));
+    // The state shown changes when Auto Mix starts or stops
+    connect(m_pAutoMixActive.get(), &ControlObject::valueChanged, this, [this]() {
+        schedule();
+    });
     for (int deck = 0; deck < kDecks; ++deck) {
         // The switch exists for every deck (the QML of a 4 deck interface asks for it)
         Deck& d = m_decks[deck];

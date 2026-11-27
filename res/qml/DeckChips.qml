@@ -282,6 +282,12 @@ Item {
         border.width: 1
         border.color: hasStems ? "#33c8ff" : "#ffb000"
 
+        // The overlay covers controls (key sync, tempo range): a touch on it
+        // must not reach them unseen
+        MouseArea {
+            anchors.fill: parent
+        }
+
         // The volume of each stem, live: 0 = silent, 100 = normal, more = amplified (up to 200)
         StemLevels {
             id: stemLevels

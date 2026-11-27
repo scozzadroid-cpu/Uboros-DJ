@@ -28,6 +28,10 @@ namespace {
 const Logger kLogger("AutoMix");
 
 constexpr int kTickMs = 25;
+// No fitting track in the library: when to look again
+constexpr int kRetryChoiceMs = 15000;
+// The next track is not loaded and analyzed after this long: take another
+constexpr int kWaitNextMs = 45000;
 constexpr double kMixBeats = 32;
 // Echo out of the outgoing track at the end of the mix, then its tail
 constexpr double kEchoOutBeat = 30;
@@ -228,6 +232,8 @@ void QmlAutoMix::setActive(bool active) {
     m_active = active;
     if (active) {
         m_state = State::Idle;
+        m_noChoice.invalidate();
+        m_pPending = nullptr;
         m_usedLocations.clear();
         // The crossfader must not hide one of the decks
         m_crossfader.set(0);
@@ -287,9 +293,25 @@ void QmlAutoMix::startPlaybackIfIdle() {
             return;
         }
     }
-    if (loadNextTrack(nullptr, m_decks[0].get())) {
+    if (tryLoadNext(nullptr, m_decks[0].get())) {
         m_state = State::WaitingForNext;
     }
+}
+
+bool QmlAutoMix::tryLoadNext(Deck* pPlaying, Deck* pNext) {
+    // Choosing reads the whole library (GUI thread): when nothing fits, ask
+    // again every now and then, not at every tick
+    if (m_noChoice.isValid() && !m_noChoice.hasExpired(kRetryChoiceMs)) {
+        return false;
+    }
+    if (!loadNextTrack(pPlaying, pNext)) {
+        m_noChoice.start();
+        return false;
+    }
+    m_noChoice.invalidate();
+    m_pPending = pNext;
+    m_waiting.start();
+    return true;
 }
 
 bool QmlAutoMix::keySyncArmed() const {
@@ -466,24 +488,38 @@ void QmlAutoMix::tick() {
             startPlaybackIfIdle();
             return;
         }
-        if (loadNextTrack(pPlaying, otherDeck(pPlaying))) {
+        if (tryLoadNext(pPlaying, otherDeck(pPlaying))) {
             m_state = State::WaitingForNext;
         }
         return;
     }
     case State::WaitingForNext: {
-        Deck* pNext = pPlaying ? otherDeck(pPlaying) : nullptr;
-        if (!pPlaying) {
-            // First track of the set: start it as soon as it is ready
-            Deck* pFirst = m_decks[0].get();
-            if (prepareNextDeck(nullptr, pFirst)) {
-                pFirst->play.set(1);
-                m_state = State::Idle;
-            }
+        // The deck the track was loaded on, also when the other one stopped
+        // meanwhile (not deck 1: its own track would be played again)
+        Deck* pNext = m_pPending ? m_pPending : m_decks[0].get();
+        if (pPlaying == pNext) {
+            // The user started it
+            m_state = State::Idle;
             return;
         }
-        if (prepareNextDeck(pPlaying, pNext)) {
+        if (!pPlaying) {
+            // First track of the set, or the other deck ended while this one
+            // was not ready yet: start it as soon as it is
+            if (prepareNextDeck(nullptr, pNext)) {
+                pNext->play.set(1);
+                m_state = State::Idle;
+                return;
+            }
+        } else if (prepareNextDeck(pPlaying, pNext)) {
             m_state = State::Ready;
+            return;
+        }
+        // The file cannot be loaded or analyzed (drive pulled out, damaged
+        // file): choose another track instead of waiting forever
+        if (m_waiting.hasExpired(kWaitNextMs)) {
+            qWarning() << "Auto Mix: the next track is not ready, another one is chosen";
+            pNext->loadedLocation.clear();
+            m_state = State::Idle;
         }
         return;
     }

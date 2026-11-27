@@ -1539,7 +1539,10 @@ void SoundManager::setConfiguredDeckCount(int count) {
     }
     m_config.setDeckCount(count);
     checkConfig();
-    m_config.writeToDisk();
+    // The configuration in use may be a fallback (the controller is gone,
+    // the phone speaker plays): what goes to disk is the one the user chose
+    m_userConfig.setDeckCount(count);
+    m_userConfig.writeToDisk();
 }
 
 int SoundManager::getConfiguredDeckCount() const {

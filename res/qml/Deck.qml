@@ -160,7 +160,25 @@ Item {
             id: beatCounter
 
             readonly property var beats: root.deckPlayer && root.deckPlayer.currentTrack ? root.deckPlayer.currentTrack.beatsModel : null
+            // The model is filled again in place when the grid changes (a track
+            // analyzed after it was loaded): rowCount()/get() alone do not tell
+            property int beatsRevision: 0
+            readonly property Connections beatsWatch: Connections {
+                function onModelReset() {
+                    beatCounter.beatsRevision++;
+                }
+                function onRowsInserted() {
+                    beatCounter.beatsRevision++;
+                }
+                function onRowsRemoved() {
+                    beatCounter.beatsRevision++;
+                }
+
+                ignoreUnknownSignals: true
+                target: beatCounter.beats
+            }
             readonly property real firstBeatFrame: {
+                beatsRevision;
                 if (!beats || beats.rowCount() === 0)
                     return NaN;
                 const first = beats.get(0);

@@ -796,7 +796,12 @@ void CoreServices::initialize(QApplication* pApp) {
                 return;
             }
             const int deckCount = static_cast<int>(m_pPlayerManager->numberOfDecks());
+            // A track loaded or ejected is saved at once. The position of a
+            // deck that plays changes at every tick: saved every 30 s (each
+            // save writes the whole settings file, on the GUI thread)
             bool changed = false;
+            bool positionChanged = false;
+            static int s_ticksSincePositionSaved = 0;
             for (int i = 1; i <= deckCount; ++i) {
                 BaseTrackPlayer* pDeck = m_pPlayerManager->getDeck(i);
                 const TrackPointer pTrack = pDeck ? pDeck->getLoadedTrack() : TrackPointer();
@@ -814,11 +819,13 @@ void CoreServices::initialize(QApplication* pApp) {
                 }
                 if (pSession->getValue(posKey, 0.0) != pos) {
                     pSession->setValue(posKey, pos);
-                    changed = true;
+                    positionChanged = true;
                 }
             }
-            if (changed) {
+            ++s_ticksSincePositionSaved;
+            if (changed || (positionChanged && s_ticksSincePositionSaved >= 6)) {
                 pSession->save();
+                s_ticksSincePositionSaved = 0;
             }
         });
         pSnapshotTimer->start();

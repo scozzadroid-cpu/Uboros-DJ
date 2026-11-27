@@ -309,6 +309,7 @@ AnalyzerThread::AnalysisResult AnalyzerThread::analyzeAudioSource(
     emitBusyProgress(kAnalyzerProgressNone);
 
     mixxx::IndexRange remainingFrameRange = audioSource->frameIndexRange();
+    bool readGap = false;
     while (!remainingFrameRange.empty()) {
         sleepWhileSuspended();
         if (isStopping() || m_currentTrack->isCancelRequested()) {
@@ -368,6 +369,20 @@ AnalyzerThread::AnalysisResult AnalyzerThread::analyzeAudioSource(
 
         sleepWhileSuspended();
         if (isStopping() || m_currentTrack->isCancelRequested()) {
+            return AnalysisResult::Cancelled;
+        }
+
+        // A read that failed or came back short (a drive that dropped out for
+        // a moment) is not the end of the audio any more (see
+        // AudioSource::readSampleFrames). The analyzers count the samples they
+        // get: audio that follows a gap would be placed too early, and the
+        // grid and the waveform would be stored (and carried to the drive)
+        // shifted. A gap at the very end only shortens the result.
+        if (readableSampleFrames.frameIndexRange() != chunkFrameRange) {
+            readGap = true;
+        } else if (readGap) {
+            kLogger.warning() << "Audio missing in the middle of the track"
+                                 " (read error): analysis dropped";
             return AnalysisResult::Cancelled;
         }
 

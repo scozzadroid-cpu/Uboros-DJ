@@ -75,6 +75,21 @@ namespace qml {
 
 #ifdef __ANDROID__
 namespace {
+// Hides the status and navigation bars (the navigation bar took a band at
+// the bottom); a swipe from the edge shows them for a moment
+// (BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE = 2). Android main thread.
+void hideSystemBars(QJniObject& window) {
+    window.callMethod<void>("setDecorFitsSystemWindows", "(Z)V", jboolean(false));
+    QJniObject insetsController = window.callObjectMethod(
+            "getInsetsController", "()Landroid/view/WindowInsetsController;");
+    if (insetsController.isValid()) {
+        const jint systemBars = QJniObject::callStaticMethod<jint>(
+                "android/view/WindowInsets$Type", "systemBars", "()I");
+        insetsController.callMethod<void>("hide", "(I)V", systemBars);
+        insetsController.callMethod<void>("setSystemBarsBehavior", "(I)V", jint(2));
+    }
+}
+
 // Preferred refresh rate of the main window (WindowManager.LayoutParams)
 void setWindowRefreshRate(float hz) {
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread([hz]() {
@@ -466,7 +481,7 @@ void installFrameMonitor(QQuickWindow* pWindow) {
         *lastTick = now;
     });
     auto* pPoll = new QTimer(pWindow);
-    pPoll->setInterval(1000);
+    pPoll->setInterval(5000); // a switch for measurements: no hurry
     QObject::connect(pPoll, &QTimer::timeout, pWindow, [pStall, lastTick]() {
         char value[PROP_VALUE_MAX] = {};
         __system_property_get("debug.mixxx.framemon", value);
@@ -814,19 +829,47 @@ QmlApplication::QmlApplication(
         // only active while this window is visible, no permission needed.
         constexpr jint kFlagKeepScreenOn = 0x00000080;
         window.callMethod<void>("addFlags", "(I)V", kFlagKeepScreenOn);
-        // Hide the status and navigation bars (the navigation bar took a
-        // band at the bottom); a swipe from the edge shows them for a
-        // moment (BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE = 2)
-        window.callMethod<void>("setDecorFitsSystemWindows", "(Z)V", jboolean(false));
-        QJniObject insetsController = window.callObjectMethod(
-                "getInsetsController", "()Landroid/view/WindowInsetsController;");
-        if (insetsController.isValid()) {
-            const jint systemBars = QJniObject::callStaticMethod<jint>(
-                    "android/view/WindowInsets$Type", "systemBars", "()I");
-            insetsController.callMethod<void>("hide", "(I)V", systemBars);
-            insetsController.callMethod<void>("setSystemBarsBehavior", "(I)V", jint(2));
-        }
+        hideSystemBars(window);
     });
+    // Android shows the bars again on its own (back from the background, a
+    // permission or system dialog, a launch while the screen is locked) and
+    // nothing hid them a second time: hide them whenever the app is active
+    // again or its window gets the focus back, and once more shortly after
+    // (Qt's own pending window actions run when the activity resumes).
+    const auto hideBarsAgain = []() {
+        const auto hide = []() {
+            QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() {
+                QJniObject activity = QNativeInterface::QAndroidApplication::context();
+                if (!activity.isValid()) {
+                    return;
+                }
+                QJniObject window = activity.callObjectMethod(
+                        "getWindow", "()Landroid/view/Window;");
+                if (window.isValid()) {
+                    hideSystemBars(window);
+                }
+            });
+        };
+        hide();
+        QTimer::singleShot(400, qApp, hide);
+    };
+    connect(qGuiApp,
+            &QGuiApplication::applicationStateChanged,
+            this,
+            [hideBarsAgain](Qt::ApplicationState state) {
+                if (state == Qt::ApplicationActive) {
+                    hideBarsAgain();
+                }
+            });
+    if (!m_pAppEngine->rootObjects().isEmpty()) {
+        if (auto* pMainWindow = qobject_cast<QQuickWindow*>(m_pAppEngine->rootObjects().first())) {
+            connect(pMainWindow, &QWindow::activeChanged, this, [pMainWindow, hideBarsAgain]() {
+                if (pMainWindow->isActive()) {
+                    hideBarsAgain();
+                }
+            });
+        }
+    }
 
     // "Do Not Disturb" while Mixxx runs ([Config],android_dnd, default on):
     // notification sounds must not end up in the mix.

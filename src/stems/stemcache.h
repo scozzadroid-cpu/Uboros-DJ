@@ -95,6 +95,7 @@ class StemCache {
 
     QFile m_file;
     long m_frames;
+    int m_sampleRate = 0;
     uint8_t* m_pReady = nullptr; // chunkCount() flags
     int16_t* m_pData = nullptr;  // frames × 6
     // Frames written per chunk (a chunk is ready when all its frames are)

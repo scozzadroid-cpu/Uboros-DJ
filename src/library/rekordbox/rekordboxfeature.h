@@ -24,6 +24,9 @@
 
 #pragma once
 
+#include <QSet>
+#include <atomic>
+#include <memory>
 #include "analyzer/analyzerprogress.h"
 #include <QTimer>
 
@@ -176,6 +179,11 @@ class RekordboxFeature : public BaseExternalLibraryFeature {
     parented_ptr<RekordboxPlaylistModel> m_pPreanalysisModel;
     QTimer m_preanalysisTimer;
     QString m_preanalysisPlaylist;
+    // Drives read while another one was being prepared: their turn comes after
+    QStringList m_preanalysisPending;
+    std::shared_ptr<std::atomic<bool>> m_pPrefetchStop;
+    void startPreanalysis(const QString& devicePlaylist);
+    void startNextPreanalysis();
     int m_preanalysisRow = 0;
     QString m_busyText;
     void setBusyText(const QString& text);
@@ -191,6 +199,8 @@ class RekordboxFeature : public BaseExternalLibraryFeature {
     QList<AnalyzerScheduledTrack> m_preanalysisTracks;
     QTimer m_exportTimer;
     QList<TrackId> m_exportQueue;
+    QSet<TrackId> m_exportQueued; // the same ids, to look them up
+    void queueExport(TrackId trackId);
     bool m_exportReadOnlyLogged = false;
     // An I/O error while writing: no more writes to the devices this session
     bool m_exportDisabled = false;

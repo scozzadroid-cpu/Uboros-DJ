@@ -64,7 +64,14 @@ AudioSourcePointer openStereo(const TrackPointer& pTrack) {
 
 /// count frames of the mix from start (zeros past the end), as the deck and
 /// the separation decode them
-bool readMix(AudioSource& source, qint64 start, qint64 count, float* pStereo) {
+bool readMix(AudioSource& source,
+        qint64 start,
+        qint64 count,
+        float* pStereo,
+        bool* pShort = nullptr) {
+    if (pShort) {
+        *pShort = false;
+    }
     std::fill(pStereo, pStereo + count * 2, 0.0f);
     const IndexRange wanted = IndexRange::forward(start, count);
     const IndexRange readable = intersect(wanted, source.frameIndexRange());
@@ -74,6 +81,10 @@ bool readMix(AudioSource& source, qint64 start, qint64 count, float* pStereo) {
     const auto result = source.readSampleFrames(WritableSampleFrames(readable,
             SampleBuffer::WritableSlice(pStereo + (readable.start() - start) * 2,
                     readable.length() * 2)));
+    if (pShort) {
+        // Less than the source says it has: its end, or a read error
+        *pShort = result.frameIndexRange() != readable;
+    }
     return !result.frameIndexRange().empty();
 }
 
@@ -441,6 +452,12 @@ void StemStore::restore(const Task& task) {
     }
     std::vector<float> mix;
     std::vector<float> stems;
+    struct Held {
+        qint64 start;
+        qint64 count;
+        std::vector<float> stems;
+    };
+    std::vector<Held> held;
     const bool ok = decodeStemFile(task.stemFile,
             [&](qint64 start, qint64 count, const int16_t* pIn) {
                 if (task.pCancel->load(std::memory_order_relaxed)) {
@@ -450,7 +467,17 @@ void StemStore::restore(const Task& task) {
                     return true; // as good already
                 }
                 mix.resize(size_t(count) * 2);
-                readMix(*pSource, start, count, mix.data());
+                bool shortRead = false;
+                readMix(*pSource, start, count, mix.data(), &shortRead);
+                if (!shortRead && !held.empty()) {
+                    // The track could not be read before this point, and
+                    // can again: a read error, not its end. Bass + melody
+                    // (track - drums - vocals) would be wrong there.
+                    held.clear();
+                    kLogger.warning() << "Read error in" << location
+                                      << ": its stems are not copied from here on";
+                    return false;
+                }
                 stems.resize(size_t(count) * 6);
                 for (qint64 i = 0; i < count; ++i) {
                     const float drumsL = pIn[4 * i] / kStemFileScale;
@@ -466,6 +493,11 @@ void StemStore::restore(const Task& task) {
                     pOut[4] = vocalsL;
                     pOut[5] = vocalsR;
                 }
+                if (shortRead) {
+                    // Written at the end, if nothing readable follows
+                    held.push_back({start, count, stems});
+                    return true;
+                }
                 cache.write(start, count, stems.data(), level);
                 if (m_playing.load(std::memory_order_relaxed)) {
                     // A deck plays (maybe from the same drive): at most ~20
@@ -475,6 +507,11 @@ void StemStore::restore(const Task& task) {
                 }
                 return true;
             });
+    if (ok) {
+        for (const Held& block : held) {
+            cache.write(block.start, block.count, block.stems.data(), level);
+        }
+    }
     // A chunk left half copied (damaged file, deck reloaded) must not count
     // as half written for the separation that goes on with this cache
     cache.beginPass();

@@ -249,7 +249,12 @@ public class UsbImporter {
             long bytesToCopy = 0;
             int skipped = 0;
             for (FileToCopy file : all) {
-                if (file.destination.isFile()
+                // The rekordbox database is made of pages: exported again it
+                // often has the same size with other playlists in it. It is
+                // small: always copied.
+                boolean database = file.destination.getPath().toLowerCase(java.util.Locale.ROOT)
+                        .contains("/pioneer/rekordbox/");
+                if (!database && file.destination.isFile()
                         && file.destination.length() == file.source.getLength()) {
                     skipped++;
                 } else {

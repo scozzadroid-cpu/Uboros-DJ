@@ -161,6 +161,8 @@ Item {
                 root.frames++;
         }
 
+        // Not at every frame for the rest of the session
+        enabled: root.frames < 3
         ignoreUnknownSignals: true
         target: root.Window.window
     }

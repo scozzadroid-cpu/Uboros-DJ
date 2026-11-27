@@ -13,6 +13,7 @@
 #include <QStorageInfo>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <vector>
 
@@ -272,8 +273,8 @@ bool writeStemFile(const QString& path,
         QFile::remove(tempPath);
         return false;
     }
-    QFile::remove(path);
-    if (!QFile::rename(tempPath, path)) {
+    // Replaces the file in one step: the stems kept before are never lost
+    if (::rename(QFile::encodeName(tempPath).constData(), QFile::encodeName(path).constData()) != 0) {
         QFile::remove(tempPath);
         return false;
     }

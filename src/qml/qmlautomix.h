@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -86,6 +87,12 @@ class QmlAutoMix : public QObject {
     State m_state = State::Idle;
     QString m_status;
     QSet<QString> m_usedLocations;
+    // The deck the next track was loaded on, and since when it is awaited
+    Deck* m_pPending = nullptr;
+    QElapsedTimer m_waiting;
+    // No track could be chosen: the library is asked again only after a while
+    QElapsedTimer m_noChoice;
+    bool tryLoadNext(Deck* pPlaying, Deck* pNext);
     Deck* m_pFrom = nullptr;
     Deck* m_pTo = nullptr;
     double m_transitionStartFrame = 0;

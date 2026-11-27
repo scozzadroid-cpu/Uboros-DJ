@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 #include "control/controlobject.h"
@@ -284,6 +285,10 @@ StemSeparationService::StemSeparationService(
                 [this, pRaw](double value) {
                     if (value > 0) {
                         requestSeparation(pRaw);
+                        // A request, not a state: whoever only sets 1 (the
+                        // chip of the deck, a mapping) can ask again for
+                        // the next track
+                        pRaw->pSeparate->set(0);
                     }
                 });
         m_decks.push_back(std::move(pDeck));
@@ -1008,6 +1013,12 @@ void StemSeparationService::publishSpeeds(double light, double balanced, double 
 bool StemSeparationService::prepareJob(Job* pJob) {
     pJob->prepared = true;
     const auto start = std::chrono::steady_clock::now();
+    if (!pJob->idle && pJob->pCache->minLevel(0, pJob->pCache->frames()) >= pJob->level) {
+        // Everything is there at this quality or a better one (the stems
+        // kept next to the track were copied in while this job waited)
+        kLogger.info() << pJob->group << "Stems already there, nothing to separate";
+        return false;
+    }
     AudioSource::OpenParams params;
     params.setChannelCount(audio::ChannelCount::stereo());
     auto pSource = SoundSourceProxy(pJob->pTrack).openAudioSource(params);
@@ -1025,14 +1036,37 @@ bool StemSeparationService::prepareJob(Job* pJob) {
     const long frames = pJob->pCache->frames();
     std::vector<float> audio(size_t(frames) * 2, 0.0f);
     constexpr SINT kBlock = 65536;
+    // A read that fails (a drive that drops out) leaves silence: at the end
+    // of the track that is right (a file shorter than it says), in the
+    // middle the stems of that part would be silent, and kept as ready
+    bool gap = false;
     for (SINT pos = range.start(); pos < range.end() && !pJob->cancelled;) {
         const SINT n = std::min(kBlock, range.end() - pos);
         const long offset = pos - range.start();
         if (offset + n > frames) {
             break;
         }
-        pSource->readSampleFrames(WritableSampleFrames(IndexRange::forward(pos, n),
-                SampleBuffer::WritableSlice(audio.data() + offset * 2, n * 2)));
+        float* pOut = audio.data() + offset * 2;
+        const auto read = pSource->readSampleFrames(WritableSampleFrames(
+                IndexRange::forward(pos, n), SampleBuffer::WritableSlice(pOut, n * 2)));
+        const IndexRange readRange = read.frameIndexRange();
+        if (!readRange.empty()) {
+            if (gap) {
+                kLogger.warning() << pJob->group << "Read error in the middle of"
+                                  << pJob->pTrack->getLocation() << ": not separated";
+                return false;
+            }
+            float* pRead = audio.data() + (readRange.start() - range.start()) * 2;
+            if (read.readableData() != pRead) {
+                std::memmove(pRead, read.readableData(), size_t(readRange.length()) * 2 * sizeof(float));
+            }
+        }
+        if (readRange.length() < n) {
+            gap = true;
+            // What the decoder may have left in the part it did not give
+            const long got = readRange.empty() ? 0 : readRange.end() - pos;
+            std::fill(pOut + got * 2, pOut + n * 2, 0.0f);
+        }
         pos += n;
     }
     if (pJob->cancelled) {
@@ -1040,11 +1074,13 @@ bool StemSeparationService::prepareJob(Job* pJob) {
     }
     pJob->pSeparator = makeSeparator(pJob->level);
     pJob->pSeparator->setTrack(audio.data(), frames);
-    if (pJob->idle) {
-        // Everything is separated again; the chunks keep their current
-        // stems until the new ones are complete
-        pJob->pCache->beginPass();
-    } else if (pJob->pSeparator->canSkipSegments()) {
+    // The frames written per chunk are counted from zero: what a job before
+    // this one wrote into a chunk it did not complete does not count (the
+    // chunk would turn ready with frames still missing). For an idle job
+    // everything is separated again; the chunks keep their current stems
+    // until the new ones are complete.
+    pJob->pCache->beginPass();
+    if (!pJob->idle && pJob->pSeparator->canSkipSegments()) {
         // The parts already separated (at this quality or a better one, e.g.
         // before switching to the light quality) are kept
         int skipped = 0;

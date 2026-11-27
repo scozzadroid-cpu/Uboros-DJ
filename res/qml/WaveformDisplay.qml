@@ -470,6 +470,8 @@ Item {
 
                 group: root.group
                 key: "playposition"
+                // A readout in seconds: not at every audio callback
+                updateInterval: Qt.platform.os === "android" ? 100 : 0
             }
             Mixxx.ControlProxy {
                 id: playControl

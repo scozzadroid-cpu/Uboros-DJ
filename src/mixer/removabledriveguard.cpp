@@ -288,13 +288,26 @@ void RemovableDriveGuard::slotRestoreTick() {
                 << "at" << ejected.position << "(paused)";
         const QString group = ejected.group;
         const double position = ejected.position;
+        const QString location = ejected.location;
         auto pConnection = std::make_shared<QMetaObject::Connection>();
+        auto pFailedConnection = std::make_shared<QMetaObject::Connection>();
+        // The load may fail (the drive is not steady yet): the position must
+        // not be applied to the next track loaded on this deck
+        *pFailedConnection = connect(pPlayer,
+                &BaseTrackPlayer::loadFailed,
+                this,
+                [pConnection, pFailedConnection]() {
+                    QObject::disconnect(*pConnection);
+                    QObject::disconnect(*pFailedConnection);
+                });
         *pConnection = connect(pPlayer,
                 &BaseTrackPlayer::newTrackLoaded,
                 this,
-                [group, position, pConnection](TrackPointer pLoadedTrack) {
+                [group, position, location, pConnection, pFailedConnection](
+                        TrackPointer pLoadedTrack) {
                     QObject::disconnect(*pConnection);
-                    if (!pLoadedTrack) {
+                    QObject::disconnect(*pFailedConnection);
+                    if (!pLoadedTrack || pLoadedTrack->getLocation() != location) {
                         return;
                     }
                     // After the seek of the load itself (cue or intro)

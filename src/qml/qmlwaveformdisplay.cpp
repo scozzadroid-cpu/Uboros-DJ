@@ -1,5 +1,6 @@
 #include "qml/qmlwaveformdisplay.h"
 
+#include <QDateTime>
 #include <QQuickWindow>
 #include <QSGFlatColorMaterial>
 #include <QSGSimpleRectNode>
@@ -91,8 +92,13 @@ void QmlWaveformDisplay::slotFrameSwapped() {
                 m_stillFrames.load(std::memory_order_relaxed) < kStillFramesBeforeIdle) {
             update();
         } else if (!m_idleTimer.isActive()) {
-            // Paused deck: nothing moves, check again a few times per second
-            m_idleTimer.start();
+            // Paused deck: nothing moves, check again a few times per second.
+            // On the same instants for every deck: each redraw draws the
+            // whole window, two paused decks with their own rhythm made it
+            // twice as often
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            m_idleTimer.start(kIdleRedrawIntervalMs -
+                    static_cast<int>(now % kIdleRedrawIntervalMs));
         }
     }
 }

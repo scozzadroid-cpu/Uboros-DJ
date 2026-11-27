@@ -184,6 +184,12 @@ ApplicationWindow {
         }
     }
     visible: true
+    // Android: the Back gesture must never close the app in the middle of a
+    // set (the pages that have a way back take the key themselves)
+    onClosing: close => {
+        if (Qt.platform.os === "android")
+            close.accepted = false;
+    }
     width: Math.min(1920, Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth : 1920)
 
     // ------------------------------------------------------------- OLED care
@@ -233,12 +239,21 @@ ApplicationWindow {
     Connections {
         target: Mixxx.Config
 
+        // restart() starts the timer whatever its "running" says: with
+        // "never" (0, counted as 1 minute) or in performance mode the screen
+        // went dark all the same
+        function rearm() {
+            if (Mixxx.Config.screenOffMinutes > 0 && !(perfModeControl.value > 0))
+                screenOffTimer.restart();
+            else
+                screenOffTimer.stop();
+        }
         function onUserActivity() {
             Mixxx.Config.screenAsleep = false;
-            screenOffTimer.restart();
+            rearm();
         }
         function onScreenOffMinutesChanged() {
-            screenOffTimer.restart();
+            rearm();
         }
     }
 

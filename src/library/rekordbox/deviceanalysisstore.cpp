@@ -134,9 +134,23 @@ bool matchesFile(const QJsonObject& header, const QString& relPath, const QFileI
 /// through a mount with another time zone offset does not rewrite every
 /// sidecar
 qint64 mtimeToStore(const QString& sidecarFile, const QString& relPath, const QFileInfo& fileInfo) {
-    Sidecar existing;
-    if (readSidecar(sidecarFile, &existing) && matchesFile(existing.header, relPath, fileInfo)) {
-        return existing.header.value(QStringLiteral("mtime")).toInteger();
+    // Only the header: this runs on the GUI thread, and the waveforms that
+    // follow are most of the file
+    QFile file(sidecarFile);
+    if (file.open(QIODevice::ReadOnly)) {
+        const QByteArray start = file.read(8);
+        if (start.size() == 8 && start.startsWith(kMagic)) {
+            const quint32 headerLength = qFromLittleEndian<quint32>(start.constData() + 4);
+            if (headerLength > 0 && headerLength <= kMaxSidecarSize) {
+                const QByteArray headerData = file.read(headerLength);
+                const QJsonObject header = QJsonDocument::fromJson(headerData).object();
+                if (headerData.size() == static_cast<qsizetype>(headerLength) &&
+                        header.value(QStringLiteral("format")).toInt() == kFormatVersion &&
+                        matchesFile(header, relPath, fileInfo)) {
+                    return header.value(QStringLiteral("mtime")).toInteger();
+                }
+            }
+        }
     }
     return fileInfo.lastModified().toSecsSinceEpoch();
 }
@@ -354,9 +368,12 @@ QString sidecarStamp(const TrackPointer& pTrack) {
     return QStringLiteral("%1|%2").arg(info.size()).arg(info.lastModified().toSecsSinceEpoch());
 }
 
-void prefetchSidecars(const QString& root) {
+void prefetchSidecars(const QString& root, std::shared_ptr<std::atomic<bool>> pStop) {
     QDirIterator it(root + QChar('/') + kStoreDir, QDir::Files);
     while (it.hasNext()) {
+        if (pStop && pStop->load()) {
+            return;
+        }
         QFile file(it.next());
         if (file.open(QIODevice::ReadOnly)) {
             file.readAll();
@@ -407,7 +424,33 @@ bool importIfAvailable(const TrackPointer& pTrack, AnalysisDao& analysisDao) {
         if (pBeats) {
             qDebug() << "Device analysis: grid from the sidecar" << pBeats->getSubVersion()
                      << "for" << relPath;
-            pTrack->trySetBeats(pBeats);
+            // The aligned grid of the sidecar is the rekordbox grid moved by
+            // the measured shift, with the cues placed on it (see
+            // AnalyzerGridAlign::storeResults). The cues this track already
+            // has still sit on the grid as rekordbox wrote it: move them too
+            const double shiftMs = pCurrentBeats &&
+                            mixxx::rekordboxconstants::needsAlignment(
+                                    pCurrentBeats->getSubVersion())
+                    ? mixxx::rekordboxconstants::alignmentShiftMs(pBeats->getSubVersion())
+                    : 0.0;
+            if (pTrack->trySetBeats(pBeats) && shiftMs != 0.0) {
+                const double shiftFrames = shiftMs * pTrack->getSampleRate().value() / 1000.0;
+                const auto mainCue = pTrack->getMainCuePosition();
+                if (mainCue.isValid()) {
+                    pTrack->setMainCuePosition(mainCue + shiftFrames);
+                }
+                for (const CuePointer& pCue : pTrack->getCuePoints()) {
+                    switch (pCue->getType()) {
+                    case CueType::HotCue:
+                    case CueType::Loop:
+                    case CueType::Jump:
+                        pCue->shiftPositionFrames(shiftFrames);
+                        break;
+                    default:
+                        break;
+                    }
+                }
+            }
             if (sidecar.header.value(QStringLiteral("bpmLocked")).toBool()) {
                 pTrack->setBpmLocked(true);
             }

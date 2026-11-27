@@ -23,8 +23,14 @@ Rectangle {
     radius: Theme.radiusLarge
     implicitHeight: row.implicitHeight + 24
     // Fades and slides in and out instead of popping up
-    opacity: shown ? 1 : 0
+    // Not on the screen that went dark to rest (a bright panel left on black)
+    opacity: shown && !Mixxx.Config.screenAsleep ? 1 : 0
     visible: opacity > 0
+
+    // A touch on the banner must not reach the toolbar or the waveform under it
+    MouseArea {
+        anchors.fill: parent
+    }
 
     Behavior on opacity {
         NumberAnimation {

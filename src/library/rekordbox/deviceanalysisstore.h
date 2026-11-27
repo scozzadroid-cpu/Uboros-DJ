@@ -4,6 +4,8 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <atomic>
+#include <memory>
 
 #include "preferences/configobject.h"
 #include "track/track_decl.h"
@@ -59,7 +61,8 @@ QString sidecarStamp(const TrackPointer& pTrack);
 
 /// Reads every sidecar of the drive once (worker thread) so the later imports
 /// on the GUI thread find them in the OS file cache instead of the slow drive
-void prefetchSidecars(const QString& root);
+/// pStop: set to give up (a deck plays, the drive is gone)
+void prefetchSidecars(const QString& root, std::shared_ptr<std::atomic<bool>> pStop);
 
 /// True when the track is on a device and has a waveform in Mixxx's analysis
 /// cache, so it is worth comparing with (and storing on) the device. Cheap:
