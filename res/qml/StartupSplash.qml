@@ -216,28 +216,22 @@ Item {
                     width: logoBox.height * (1.15 + index * 0.1)
                 }
             }
+            // The logo without its black square: the ring turns on itself
+            // while the app loads (on the render thread: it keeps turning
+            // while the GUI thread is busy starting)
             Image {
                 anchors.fill: parent
                 fillMode: Image.PreserveAspectFit
                 mipmap: true
-                source: "images/logo.png"
+                smooth: true
+                source: "images/logo_splash.png"
 
-                SequentialAnimation on scale {
+                RotationAnimator on rotation {
+                    duration: 4000
+                    from: 0
                     loops: Animation.Infinite
                     running: root.visible
-
-                    NumberAnimation {
-                        duration: 1800
-                        easing.type: Easing.InOutSine
-                        from: 1.0
-                        to: 1.04
-                    }
-                    NumberAnimation {
-                        duration: 1800
-                        easing.type: Easing.InOutSine
-                        from: 1.04
-                        to: 1.0
-                    }
+                    to: 360
                 }
             }
         }
