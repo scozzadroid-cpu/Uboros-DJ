@@ -3,6 +3,8 @@
 #ifdef __linux__
 #include <pthread.h>
 #endif
+#include <utime.h>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -73,6 +75,11 @@ bool readMix(AudioSource& source, qint64 start, qint64 count, float* pStereo) {
             SampleBuffer::WritableSlice(pStereo + (readable.start() - start) * 2,
                     readable.length() * 2)));
     return !result.frameIndexRange().empty();
+}
+
+/// Kept stems are ordered by last use with the time of their file
+void touch(const QString& path) {
+    ::utime(QFile::encodeName(path).constData(), nullptr);
 }
 
 QByteArray probeOf(AudioSource& source) {
@@ -255,6 +262,57 @@ void StemStore::setKeepStems(bool keep) {
     m_keepStems.store(keep);
 }
 
+void StemStore::setPaused(bool paused) {
+    if (m_paused.exchange(paused) == paused) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_wake.notify_all();
+}
+
+void StemStore::setLimitBytes(qint64 bytes) {
+    m_limitBytes.store(bytes);
+}
+
+void StemStore::prune(const QString& folder, const QString& keepPath) {
+    const qint64 limit = m_limitBytes.load();
+    if (limit <= 0) {
+        return;
+    }
+    QFileInfoList files = QDir(folder).entryInfoList(
+            {QStringLiteral("*") + kStemFileSuffix}, QDir::Files);
+    qint64 total = 0;
+    for (const QFileInfo& file : std::as_const(files)) {
+        total += file.size();
+    }
+    if (total <= limit) {
+        return;
+    }
+    std::sort(files.begin(), files.end(), [](const QFileInfo& a, const QFileInfo& b) {
+        return a.lastModified() < b.lastModified();
+    });
+    int removed = 0;
+    qint64 bytes = 0;
+    for (const QFileInfo& file : std::as_const(files)) {
+        if (total <= limit || shouldYield()) {
+            break;
+        }
+        if (file.absoluteFilePath() == keepPath) {
+            continue;
+        }
+        if (QFile::remove(file.absoluteFilePath())) {
+            total -= file.size();
+            bytes += file.size();
+            ++removed;
+        }
+    }
+    if (removed > 0) {
+        kLogger.info() << "Removed the" << removed << "kept stems not used for the longest time in"
+                       << folder << "," << bytes / (1 << 20) << "MB, limit" << limit / (1 << 20)
+                       << "MB";
+    }
+}
+
 void StemStore::requestScan(bool force) {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!force && Clock::now() - m_lastScan < kMinScanInterval) {
@@ -297,7 +355,7 @@ void StemStore::workerLoop() {
             continue;
         }
         if (!m_playing.load()) {
-            if (!m_keeps.empty()) {
+            if (!m_keeps.empty() && !m_paused.load()) {
                 Task task = std::move(m_keeps.front());
                 m_keeps.pop_front();
                 lock.unlock();
@@ -433,6 +491,7 @@ void StemStore::restore(const Task& task) {
         kLogger.info() << "Stems of" << location << "copied from" << task.stemFile
                        << "in" << seconds << "s, level" << int(level) << ","
                        << cache.readyChunkCount() << "/" << cache.chunkCount() << "chunks ready";
+        touch(task.stemFile); // used now
         // A new tag changed the size or the time of the file, not its audio
         const QFileInfo trackInfo(location);
         if (!m_playing.load() &&
@@ -488,6 +547,7 @@ bool StemStore::keep(const Task& task) {
         if (QFileInfo(existing.path).isFile() && readStemFileInfo(existing.path, &info) &&
                 info.frames == cache.frames() && info.level >= level) {
             if (info.fileSize == trackSize && info.fileMTime == trackMTime) {
+                touch(existing.path); // used now
                 return true;
             }
             restamped.append({existing.path, info.probe});
@@ -551,6 +611,7 @@ bool StemStore::keep(const Task& task) {
                 // A copy kept in the app data while the drive was read-only
                 QFile::remove(locations.last().path);
             }
+            prune(QFileInfo(target.path).absolutePath(), target.path);
             return true;
         }
         if (shouldYield()) {
@@ -674,6 +735,8 @@ bool StemStore::scan(std::vector<Orphan>* pOrphans) {
                 addOrphan(file, false);
             }
         }
+        // A limit made smaller in the options
+        prune(stemsDir.absolutePath(), QString());
         if (root.isEmpty()) {
             continue;
         }

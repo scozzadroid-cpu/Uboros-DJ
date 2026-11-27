@@ -174,6 +174,14 @@ class StemSeparationService : public QObject {
     // The stems kept next to the tracks (see the controls on top)
     std::unique_ptr<StemStore> m_pStore;
     ControlObject* m_pKeepStems = nullptr;
+    /// [Stems],keep_limit_gb: most GB of kept stems per drive (0: no limit)
+    ControlObject* m_pKeepLimit = nullptr;
+    /// [Stems],background_paused (read only): work that can wait (best
+    /// quality pass, saving stems) is held back: 0 no, 1 the phone is hot,
+    /// 2 battery low
+    ControlObject* m_pBackgroundPaused = nullptr;
+    std::atomic<bool> m_backgroundBlocked{false};
+    int m_powerTicks = 0; // main thread
     ControlObject* m_pOrphanStems = nullptr;
     ControlObject* m_pOrphanAnalyses = nullptr;
     ControlObject* m_pOrphanBytes = nullptr;

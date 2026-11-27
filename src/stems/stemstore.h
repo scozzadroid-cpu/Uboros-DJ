@@ -68,6 +68,12 @@ class StemStore {
     void setPlaying(bool playing);
     /// Keep the stems next to the tracks ([Stems],keep_stems)
     void setKeepStems(bool keep);
+    /// The phone is hot or its battery low: keeping stems waits (copying
+    /// them back and the cleanup asked by the user do not)
+    void setPaused(bool paused);
+    /// Most bytes of kept stems per folder (a drive, the phone, the app
+    /// data); the ones not used for the longest time make room. 0: no limit
+    void setLimitBytes(qint64 bytes);
     /// Looks for the files left behind; without force at most every few
     /// minutes
     void requestScan(bool force);
@@ -107,6 +113,9 @@ class StemStore {
     /// Scan: is a kept stem file still the stems of its track?
     bool stemFileBelongs(const QString& path, const QString& root, const StemFileInfo& info);
     bool shouldYield() const;
+    /// Removes the kept stems not used for the longest time until the folder
+    /// is within the limit (never keepPath)
+    void prune(const QString& folder, const QString& keepPath);
 
     std::function<void()> m_restoreDone;
     std::thread m_thread;
@@ -125,6 +134,8 @@ class StemStore {
 
     std::atomic<bool> m_playing{false};
     std::atomic<bool> m_keepStems{true};
+    std::atomic<bool> m_paused{false};
+    std::atomic<qint64> m_limitBytes{0};
     std::atomic<bool> m_restorePending{false};
     // Stops a write (or a scan) when a deck starts playing or a restore comes
     std::atomic<bool> m_yield{false};
