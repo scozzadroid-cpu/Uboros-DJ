@@ -615,10 +615,10 @@ ColumnLayout {
             key: "keep_limit_gb"
         }
         Mixxx.ControlProxy {
-            id: backgroundPaused
+            id: powerWarning
 
             group: "[Stems]"
-            key: "background_paused"
+            key: "power_warning"
         }
         Skin.DashboardChoice {
             Layout.fillWidth: true
@@ -642,7 +642,7 @@ ColumnLayout {
                     "label": root.updIt ? "Nessuno" : qsTr("None"),
                     "value": 0
                 }]
-            subtitle: (root.updIt ? "Per ogni chiavetta e per la memoria del telefono. 10 GB sono circa 250 brani. Quando il limite è raggiunto fanno posto gli stem non usati da più tempo (si rifanno al prossimo caricamento). In ogni caso resta libero 1 GB sulla chiavetta e 2 GB sul telefono" : qsTr("For each USB drive and for the phone storage. 10 GB are about 250 tracks. When the limit is reached the stems not used for the longest time make room (they are made again at the next load). In any case 1 GB stays free on a drive and 2 GB on the phone")) + (backgroundPaused.value === 1 ? (root.updIt ? ". Ora in pausa: il telefono è caldo" : qsTr(". Paused now: the phone is hot")) : (backgroundPaused.value === 2 ? (root.updIt ? ". Ora in pausa: batteria sotto il 30 % o risparmio energetico" : qsTr(". Paused now: battery under 30 % or battery saver on")) : ""))
+            subtitle: (root.updIt ? "Per ogni chiavetta e per la memoria del telefono. 10 GB sono circa 250 brani. Quando il limite è raggiunto fanno posto gli stem non usati da più tempo (si rifanno al prossimo caricamento). In ogni caso resta libero 1 GB sulla chiavetta e 2 GB sul telefono" : qsTr("For each USB drive and for the phone storage. 10 GB are about 250 tracks. When the limit is reached the stems not used for the longest time make room (they are made again at the next load). In any case 1 GB stays free on a drive and 2 GB on the phone"))
             title: root.updIt ? "Spazio massimo per gli stem salvati" : qsTr("Most room for the kept stems")
             visible: keepStems.value > 0
 
@@ -753,7 +753,7 @@ ColumnLayout {
         Skin.DashboardToggle {
             Layout.fillWidth: true
             on: stemBestWhenIdle.value > 0
-            subtitle: qsTr("While no deck is playing, the stems of the loaded tracks are separated again at the best quality. It stops as soon as a deck plays, and waits while the phone is hot or the battery is under 30 %") + (backgroundPaused.value > 0 ? qsTr(". Waiting now") : "")
+            subtitle: qsTr("While no deck is playing, the stems of the loaded tracks are separated again at the best quality. It stops as soon as a deck plays") + (powerWarning.value === 1 ? (root.updIt ? ". Attenzione: ora il telefono è caldo" : qsTr(". Note: the phone is hot now")) : (powerWarning.value === 2 ? (root.updIt ? ". Attenzione: batteria sotto il 30 % e non in carica" : qsTr(". Note: battery under 30 % and not charging")) : ""))
             title: qsTr("Best quality while not playing")
 
             onSwitched: value => stemBestWhenIdle.value = value ? 1 : 0

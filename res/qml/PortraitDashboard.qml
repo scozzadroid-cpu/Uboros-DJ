@@ -146,6 +146,29 @@ Rectangle {
         return root.italian ? it : en;
     }
 
+    // Silent notice: the phone is hot or its battery is low. Nothing is held
+    // back because of it, the user decides (the Stems page has the option of
+    // the pass at the best quality, the heaviest work that can wait).
+    component PowerNotice: Skin.DashboardAction {
+        readonly property bool italian: Qt.locale().name.startsWith("it")
+        readonly property int warning: Math.round(powerWarning.value)
+
+        subtitle: {
+            if (warning === 1)
+                return italian ? "Gli stem e l'audio possono rallentare. Nulla viene fermato: se vuoi alleggerire, tocca per le opzioni degli stem" : qsTr("Stems and audio may slow down. Nothing is stopped: tap for the stem options if you want to lighten the load");
+            return italian ? "Sotto il 30 % e non in carica (o risparmio energetico attivo). Nulla viene fermato: tocca per le opzioni degli stem" : qsTr("Under 30 % and not charging (or battery saver on). Nothing is stopped: tap for the stem options");
+        }
+        title: warning === 1 ? (italian ? "Il telefono è caldo" : qsTr("The phone is hot")) : (italian ? "Batteria bassa" : qsTr("Battery low"))
+        visible: warning > 0
+
+        Mixxx.ControlProxy {
+            id: powerWarning
+
+            group: "[Stems]"
+            key: "power_warning"
+        }
+    }
+
     // Silent notice: stems or analyses kept for tracks that are gone or
     // changed (StemStore looks for them while no deck plays). Shown only when
     // there are some; the Stems page proposes to delete them.
@@ -606,6 +629,11 @@ Rectangle {
                     openedByUser: root.openedByUser
                     unknownDevices: root.unknownDevices
                 }
+                PowerNotice {
+                    Layout.fillWidth: true
+
+                    onClicked: root.openMaintenance(root.tr("Stems", "Stem"), "stems")
+                }
                 OrphanNotice {
                     Layout.fillWidth: true
 
@@ -698,6 +726,11 @@ Rectangle {
                 knownDevices: root.knownDevices
                 openedByUser: root.openedByUser
                 unknownDevices: root.unknownDevices
+            }
+            PowerNotice {
+                Layout.fillWidth: true
+
+                onClicked: root.openMaintenance(root.tr("Stems", "Stem"), "stems")
             }
             OrphanNotice {
                 Layout.fillWidth: true

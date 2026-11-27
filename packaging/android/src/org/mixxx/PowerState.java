@@ -8,9 +8,8 @@ import android.os.Build;
 import android.os.PowerManager;
 
 /**
- * Whether the phone has heat and battery to spare for work that can wait (the stem pass at the
- * best quality while no deck plays, saving the stems as FLAC). The stems of a deck that plays
- * are never held back by this.
+ * Heat and battery of the phone, for a notice in the interface. Nothing is held back because of
+ * it: the user decides.
  */
 public final class PowerState {
     private static final int kMinBatteryPercent = 30;
@@ -18,8 +17,8 @@ public final class PowerState {
     private PowerState() {
     }
 
-    /** 0: go on, 1: the phone is hot, 2: battery low (not charging) or battery saver on. */
-    public static int backgroundBlock(Context context) {
+    /** 0: nothing to tell, 1: the phone is hot, 2: battery low (not charging) or battery saver on. */
+    public static int powerWarning(Context context) {
         try {
             PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
             if (power != null) {

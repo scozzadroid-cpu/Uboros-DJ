@@ -227,7 +227,7 @@ StemSeparationService::StemSeparationService(
     m_pOrphanAnalyses = makeReadOnly("orphan_analyses");
     m_pOrphanBytes = makeReadOnly("orphan_bytes");
     m_pOrphanBusy = makeReadOnly("orphan_busy");
-    m_pBackgroundPaused = makeReadOnly("background_paused");
+    m_pPowerWarning = makeReadOnly("power_warning");
     // Buttons of the Dashboard (ControlProxy: valueChanged is emitted)
     m_pOrphanScan = new ControlObject(ConfigKey(kStemsGroup, QStringLiteral("orphan_scan")));
     m_pOrphanScan->setParent(this);
@@ -499,29 +499,18 @@ void StemSeparationService::slotUpdateControls() {
     }
     anyPlaying = anyPlaying || m_pPerformanceMode->toBool();
     m_pStore->setPlaying(anyPlaying);
-    // Hot phone or low battery: what can wait waits, as if a deck played
-    // (the stems of the decks go on)
+    // Hot phone or low battery: only a notice in the interface, nothing is
+    // held back
     if (--m_powerTicks <= 0) {
         m_powerTicks = kPowerCheckTicks;
-        const int block = mixxx::androidpower::backgroundBlock();
-        if (m_pBackgroundPaused->get() != block) {
-            m_pBackgroundPaused->forceSet(block);
-            kLogger.info() << "Work that can wait:"
-                           << (block == 0 ? "goes on"
-                                          : (block == 1 ? "held back, the phone is hot"
-                                                        : "held back, battery low"));
-        }
-        const bool wasBlocked = m_backgroundBlocked.exchange(block != 0);
-        m_pStore->setPaused(block != 0);
-        if (wasBlocked && block == 0) {
-            // Idle jobs that waited
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_wake.notify_all();
+        const int warning = mixxx::androidpower::powerWarning();
+        if (m_pPowerWarning->get() != warning) {
+            m_pPowerWarning->forceSet(warning);
+            kLogger.info() << "Power notice:"
+                           << (warning == 0 ? "none"
+                                            : (warning == 1 ? "the phone is hot" : "battery low"));
         }
     }
-    // The pass at the best quality and the automatic speed test (its numbers
-    // would be wrong on a hot phone) wait as if a deck played
-    const bool idleBlocked = anyPlaying || m_backgroundBlocked.load(std::memory_order_relaxed);
     {
         const StemStore::Orphans orphans = m_pStore->orphans();
         const auto update = [](ControlObject* pControl, double value) {
@@ -557,7 +546,7 @@ void StemSeparationService::slotUpdateControls() {
                     busy = 1;
                     break;
                 }
-                if (!idleBlocked) {
+                if (!anyPlaying) {
                     busy = 3;
                 }
             }
@@ -570,7 +559,7 @@ void StemSeparationService::slotUpdateControls() {
     // with no deck playing
     if (!m_autoTestChecked) {
         m_secondsSinceStart += 0.2;
-        if (m_secondsSinceStart >= kSpeedTestDelaySeconds && !idleBlocked) {
+        if (m_secondsSinceStart >= kSpeedTestDelaySeconds && !anyPlaying) {
             m_autoTestChecked = true;
             // runSpeedTest() leaves a marker while it runs and removes it when it
             // stops for any reason but a crash: if the test ever crashed the app,
@@ -584,7 +573,7 @@ void StemSeparationService::slotUpdateControls() {
             }
         }
     }
-    m_idleSeconds = idleBlocked ? 0.0 : m_idleSeconds + 0.2;
+    m_idleSeconds = anyPlaying ? 0.0 : m_idleSeconds + 0.2;
     constexpr double kIdleSecondsBeforeBest = 10.0;
     if (m_idleSeconds >= kIdleSecondsBeforeBest && m_pBestWhenIdle->get() > 0) {
         startIdleJobs();
@@ -1085,8 +1074,7 @@ std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* 
             m_jobs.end());
     // The decks that may play first; the pass at the best quality only
     // while no deck plays
-    const bool anyPlaying = m_anyPlaying.load(std::memory_order_relaxed) ||
-            m_backgroundBlocked.load(std::memory_order_relaxed);
+    const bool anyPlaying = m_anyPlaying.load(std::memory_order_relaxed);
     for (const bool idle : {false, true}) {
     if (idle && anyPlaying) {
         break;
@@ -1127,8 +1115,7 @@ std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* 
 
 bool StemSeparationService::hasRunnableJob() const {
     // Caller holds m_mutex
-    const bool anyPlaying = m_anyPlaying.load(std::memory_order_relaxed) ||
-            m_backgroundBlocked.load(std::memory_order_relaxed);
+    const bool anyPlaying = m_anyPlaying.load(std::memory_order_relaxed);
     return std::any_of(m_jobs.begin(), m_jobs.end(), [anyPlaying](const auto& pJob) {
         return pJob->cancelled.load() ||
                 (!pJob->pCache->restoring() && (!pJob->idle || !anyPlaying));

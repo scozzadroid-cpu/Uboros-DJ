@@ -176,11 +176,9 @@ class StemSeparationService : public QObject {
     ControlObject* m_pKeepStems = nullptr;
     /// [Stems],keep_limit_gb: most GB of kept stems per drive (0: no limit)
     ControlObject* m_pKeepLimit = nullptr;
-    /// [Stems],background_paused (read only): work that can wait (best
-    /// quality pass, saving stems) is held back: 0 no, 1 the phone is hot,
-    /// 2 battery low
-    ControlObject* m_pBackgroundPaused = nullptr;
-    std::atomic<bool> m_backgroundBlocked{false};
+    /// [Stems],power_warning (read only), a notice for the interface that
+    /// holds nothing back: 0 none, 1 the phone is hot, 2 battery low
+    ControlObject* m_pPowerWarning = nullptr;
     int m_powerTicks = 0; // main thread
     ControlObject* m_pOrphanStems = nullptr;
     ControlObject* m_pOrphanAnalyses = nullptr;

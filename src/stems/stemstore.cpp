@@ -262,14 +262,6 @@ void StemStore::setKeepStems(bool keep) {
     m_keepStems.store(keep);
 }
 
-void StemStore::setPaused(bool paused) {
-    if (m_paused.exchange(paused) == paused) {
-        return;
-    }
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_wake.notify_all();
-}
-
 void StemStore::setLimitBytes(qint64 bytes) {
     m_limitBytes.store(bytes);
 }
@@ -355,7 +347,7 @@ void StemStore::workerLoop() {
             continue;
         }
         if (!m_playing.load()) {
-            if (!m_keeps.empty() && !m_paused.load()) {
+            if (!m_keeps.empty()) {
                 Task task = std::move(m_keeps.front());
                 m_keeps.pop_front();
                 lock.unlock();
