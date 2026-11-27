@@ -71,8 +71,9 @@ public class AudioDeviceHelper {
         return sDeviceGeneration;
     }
 
-    /// Returns the current audio devices, one per line: "id|in|name" or
-    /// "id|out|name". The id changes when a device is re-enumerated.
+    /// Returns the current audio devices, one per line: "id|in|name|type" or
+    /// "id|out|name|type" (type: AudioDeviceInfo.TYPE_*, e.g. 8 = Bluetooth
+    /// A2DP). The id changes when a device is re-enumerated.
     public static String getDeviceList(Context context) {
         if (context == null) {
             return "";
@@ -87,6 +88,8 @@ public class AudioDeviceHelper {
             sb.append(info.getId())
                     .append(info.isSink() ? "|out|" : "|in|")
                     .append(info.getProductName())
+                    .append("|")
+                    .append(info.getType())
                     .append("\n");
         }
         return sb.toString();

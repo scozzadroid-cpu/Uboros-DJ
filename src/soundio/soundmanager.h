@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <memory>
 
 #include <QHash>
 #include <QList>
@@ -20,6 +21,7 @@
 
 class EngineMixer;
 class ControlObject;
+class ControlPushButton;
 
 #define MIXXX_PORTAUDIO_JACK_STRING "JACK Audio Connection Kit"
 #define MIXXX_PORTAUDIO_ALSA_STRING "ALSA"
@@ -122,6 +124,13 @@ class SoundManager : public QObject {
         return m_pConfig;
     }
 
+    // Android Bluetooth output (A2DP, LE audio) by name, as registered by the
+    // last device scan (always false elsewhere). Qt thread only.
+    static bool isBluetoothOutput(const QString& name);
+    // The Bluetooth output that "main on the Bluetooth speaker" would use now,
+    // or empty when there is none
+    QString bluetoothOutputName() const;
+
   signals:
     void devicesUpdated(); // emitted when pointers to SoundDevices go stale
     void devicesSetup(); // emitted when the sound devices have been set up
@@ -151,6 +160,26 @@ class SoundManager : public QObject {
     // Android: reopens the devices once the audio device list has settled
     // after a configured device was unplugged, replugged or re-enumerated
     void checkAudioDeviceChanges();
+
+    // "Main on the Bluetooth speaker" ([SoundManager],bluetooth_main): the
+    // configuration to open, with the main output moved to the Bluetooth
+    // output while there is one (the saved configuration is not changed: the
+    // main goes back when the speaker disconnects)
+    // *pBluetooth: whether the main was moved
+    SoundManagerConfig effectiveConfig(const SoundManagerConfig& config, bool* pBluetooth) const;
+    // Opens this configuration (setupDevices() opens the effective one)
+    SoundDeviceStatus setupDevicesWith(const SoundManagerConfig& config);
+    SoundDevicePointer bluetoothOutputDevice(const QString& api) const;
+    // Headphones delayed like the speaker while the main is on Bluetooth (so
+    // the cue stays in time with what the speaker plays), back to their own
+    // delay otherwise
+    void updateBluetoothDelay(bool active);
+    void measureBluetoothLatency();
+    // Persistent controls reach the settings file only when the app closes
+    // cleanly, and Android often kills it (swiped away, update): write the
+    // Bluetooth ones (and the headphone delay) at once
+    void saveBluetoothSettings();
+    void slotBluetoothMainChanged(double value);
 
     void setJACKName() const;
     bool jackApiUsed() const {
@@ -190,6 +219,34 @@ class SoundManager : public QObject {
     ControlObject* m_pControlObjectVinylControlGainCO;
 
     QSharedPointer<EngineNetworkStream> m_pNetworkStream;
+
+    // "Main on the Bluetooth speaker", see effectiveConfig()
+    std::unique_ptr<ControlPushButton> m_pBluetoothMain;
+    // 1 while a Bluetooth output is available / the main plays on it
+    std::unique_ptr<ControlObject> m_pBluetoothAvailable;
+    std::unique_ptr<ControlObject> m_pBluetoothActive;
+    // Measured delay of the speaker compared to the headphones (ms, -1 = not
+    // known), whether the headphone delay follows it, and the headphone delay
+    // used on Bluetooth (ms)
+    std::unique_ptr<ControlObject> m_pBluetoothLatency;
+    std::unique_ptr<ControlPushButton> m_pBluetoothDelayAuto;
+    std::unique_ptr<ControlObject> m_pBluetoothDelay;
+    // The headphone delay of the user, put back when the main leaves the
+    // Bluetooth speaker (persistent: the app may close while on Bluetooth)
+    std::unique_ptr<ControlObject> m_pHeadDelayNormal;
+    std::unique_ptr<ControlObject> m_pBluetoothDelayApplied;
+    std::unique_ptr<PollingControlProxy> m_pHeadDelay;
+    // The Bluetooth output the main is open on, and the device of the
+    // headphones (clock reference)
+    SoundDevicePointer m_pBluetoothMainDevice;
+    SoundDevicePointer m_pBluetoothClockDevice;
+    // Opening the main on Bluetooth failed: open the saved configuration until
+    // the Bluetooth devices or the switch change
+    bool m_bluetoothFailed = false;
+    // Attempts since the speaker opened, and the delays measured (the
+    // timestamps jitter by tens of ms: the median of a few is used)
+    int m_bluetoothMeasureCount = 0;
+    QList<double> m_bluetoothDelays;
 
     QAtomicInt m_underflowHappened;
     int m_underflowUpdateCount;

@@ -26,6 +26,9 @@ class StemCache {
     static std::shared_ptr<StemCache> open(const QString& trackLocation,
             long frames,
             int sampleRate);
+    /// The cache file of a track is there (it may have been removed to make
+    /// room): open() would not create it
+    static bool exists(const QString& trackLocation);
     ~StemCache();
 
     long frames() const {
@@ -62,6 +65,20 @@ class StemCache {
         return frame >= 0 && frame < m_frames && isChunkReady(frame / kChunkFrames);
     }
     long readyChunkCount() const;
+    bool isComplete() const {
+        return readyChunkCount() == chunkCount();
+    }
+    /// True while the stems kept next to the track are copied in (StemStore):
+    /// the separation of the track waits for it
+    bool restoring() const {
+        return m_restoring.load(std::memory_order_acquire);
+    }
+    void setRestoring(bool restoring) {
+        m_restoring.store(restoring, std::memory_order_release);
+    }
+    /// Drums and vocals of [start, start + count) as stored: count frames ×
+    /// 4 int16 (drums L R, vocals L R; 16384 = full scale)
+    void readDrumsVocals(long start, long count, int16_t* out4) const;
     /// Changes whenever chunks become ready (the engine polls it)
     uint32_t generation() const {
         return m_generation.load(std::memory_order_acquire);
@@ -83,6 +100,7 @@ class StemCache {
     // Frames written per chunk (a chunk is ready when all its frames are)
     std::unique_ptr<std::atomic<int32_t>[]> m_chunkFill;
     std::atomic<uint32_t> m_generation{0};
+    std::atomic<bool> m_restoring{false};
 };
 
 } // namespace stems

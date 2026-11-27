@@ -10,6 +10,8 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFont>
+#include <QGuiApplication>
 #include <QJniEnvironment>
 #include <QJniObject>
 #include <QPointer>
@@ -493,6 +495,13 @@ QmlApplication::QmlApplication(
     QQuickStyle::setStyle("Basic");
 
     m_pCoreServices->initialize(app);
+    // One family for the whole interface: the texts without a font.family
+    // (library rows, dashboard, dialogs) used the system font (Roboto on
+    // Android) next to the Open Sans of the decks and the toolbar. Open Sans
+    // (regular, semibold, bold) is loaded with the fonts of the skin above
+    QFont appFont = QGuiApplication::font();
+    appFont.setFamilies({QStringLiteral("Open Sans")});
+    QGuiApplication::setFont(appFont);
     // Plugins outside of this tree (nothing without UBOROS_PLUGINS_DIR)
     plugins::PluginHost::instance().init(m_pCoreServices->getSettings());
 

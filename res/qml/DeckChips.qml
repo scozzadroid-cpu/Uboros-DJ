@@ -194,7 +194,7 @@ Item {
                     anchors.centerIn: parent
                     text: keyRefusedControl.value > 0 ? "NO KSYNC" : keyPill.shifted ? Harmony.camelotText(keyControl.value) + " " + (keyPill.shiftSteps > 0 ? "+" : "") + keyPill.shiftSteps : (root.currentTrack ? root.currentTrack.keyText : "")
                     font.pixelSize: 10
-                    font.bold: true
+                    font.weight: Theme.weightLabel
                     color: Theme.white
                 }
 
@@ -230,7 +230,8 @@ Item {
                 }
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
-                font.bold: true
+                font.weight: Theme.weightLabel
+                font.features: Theme.numericFeatures
                 color: ending ? "#ff3030" : Theme.white
             }
         }
@@ -281,7 +282,7 @@ Item {
         border.width: 1
         border.color: hasStems ? "#33c8ff" : "#ffb000"
 
-        // The amount each stem is turned down (0% = untouched), live
+        // The volume of each stem, live: 0 = silent, 100 = normal, more = amplified (up to 200)
         StemLevels {
             id: stemLevels
 
@@ -293,10 +294,11 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 8
-            text: stemModeOverlay.hasStems ? (stemLockControl.value > 0 ? qsTr("STEMS LOCKED   ") : qsTr("STEMS   ")) + stemLevels.text : (stemModeOverlay.separating ? qsTr("Separating stems %1%: knobs = EQ until ready").arg(Math.floor(Math.max(0, stemProgressControl.value) * 100)) : qsTr("No stems on this track: knobs = EQ"))
+            // The weight on the volumes (bold, colored), the names quiet
+            textFormat: Text.StyledText
+            text: stemModeOverlay.hasStems ? "<b>" + (stemLockControl.value > 0 ? qsTr("STEMS LOCKED") : qsTr("STEMS")) + "</b>   " + stemLevels.styledText : (stemModeOverlay.separating ? qsTr("<b>SEPARATING %1%</b> · knobs = EQ until ready").arg(Math.floor(Math.max(0, stemProgressControl.value) * 100)) : qsTr("<b>NO STEMS</b> · knobs = EQ"))
             font.family: Theme.fontFamily
             font.pixelSize: 11
-            font.bold: true
             color: stemModeOverlay.hasStems ? "#9fe6ff" : "#ffd27a"
         }
     }

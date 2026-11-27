@@ -38,6 +38,7 @@
 #include "library/trackavailability.h"
 #include "library/trackcollection.h"
 #include "library/trackcollectionmanager.h"
+#include "util/androidstorage.h"
 #include "library/treeitem.h"
 #include "sources/soundsourceproxy.h"
 #include "moc_rekordboxfeature.cpp"
@@ -312,7 +313,7 @@ QList<TreeItem*> findRekordboxDevices() {
     // Drives imported without root by org.mixxx.UsbImporter, one folder per
     // volume label: with the rekordbox export, or only the audio files
     const QFileInfoList importedDirs =
-            QDir(internalStorage + QStringLiteral("/RekordboxUSB"))
+            QDir(mixxx::androidstorage::rekordboxImportRoot())
                     .entryInfoList(QDir::AllDirs | QDir::NoDotAndDotDot);
     for (const QFileInfo& importedDir : importedDirs) {
         const QString label = importedDir.fileName() + QStringLiteral(" (USB)");

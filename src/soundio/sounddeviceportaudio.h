@@ -48,6 +48,14 @@ class SoundDevicePortAudio : public SoundDevice {
                         CSAMPLE *output, const CSAMPLE* in,
                         const PaStreamCallbackTimeInfo *timeInfo,
                         PaStreamCallbackFlags statusFlags);
+    // Output only device that is not the clock reference and is called in
+    // bursts (Bluetooth): see open()
+    int callbackProcessBurst(const SINT framesPerBuffer,
+            CSAMPLE* output,
+            PaStreamCallbackFlags statusFlags);
+
+    double measuredOutputLatencyMs() const override;
+    double fifoLatencyMs() const override;
 
     // Callback called once the process callback returns paAbort.
     void finishedCallback();
@@ -79,6 +87,12 @@ class SoundDevicePortAudio : public SoundDevice {
     std::unique_ptr<FIFO<CSAMPLE>> m_inputFifo;
     bool m_outputDrift;
     bool m_inputDrift;
+    // Burst mode (callbackProcessBurst): fill of the output FIFO to keep, in
+    // samples (0 = not in burst mode), its running average and the callbacks
+    // to wait before the next correction
+    int m_burstTargetFill = 0;
+    double m_burstAverageFill = 0;
+    int m_burstCooldown = 0;
 
     // A string describing the last PortAudio error to occur.
     QString m_lastError;

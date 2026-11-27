@@ -95,6 +95,18 @@ QtObject {
     readonly property int fontSizeBody: 14
     readonly property int fontSizeTitle: 16
     readonly property int fontSizeHeadline: 20
+    // Three weights (Open Sans Regular, Semibold and Bold are bundled): bold
+    // only for the first thing to read in a block (track title, BPM, time,
+    // page titles), semibold for labels, buttons and chips, regular for the
+    // rest. When everything is bold nothing stands out
+    readonly property int weightStrong: Font.Bold
+    readonly property int weightLabel: Font.DemiBold
+    readonly property int weightBody: Font.Normal
+    // Letter spacing of the labels in capitals (toolbar, column headers)
+    readonly property real capsLetterSpacing: 0.8
+    // Second level of text, between white and the muted gray: artists and
+    // lines that must stay readable from a distance
+    property color textSecondaryColor: dimWhites ? "#a3a9b1" : "#b4bac3"
     // Numbers that change while playing (BPM, time, tempo): every digit as
     // wide as the others, so the text does not jitter (OpenType "tnum")
     readonly property var numericFeatures: ({

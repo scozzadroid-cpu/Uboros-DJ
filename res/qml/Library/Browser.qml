@@ -533,7 +533,7 @@ Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width - x - 6
                                         elide: Text.ElideRight
-                                        font.weight: depth == 0 ? Font.Bold : Font.Medium
+                                        font.weight: current ? Theme.weightStrong : (depth == 0 ? Theme.weightLabel : Theme.weightBody)
                                         font.pixelSize: Qt.platform.os === "android" ? 12 : 14
                                         text: label
                                         color: current ? Theme.white : (depth == 0 ? Theme.textColor : Theme.textMutedColor)

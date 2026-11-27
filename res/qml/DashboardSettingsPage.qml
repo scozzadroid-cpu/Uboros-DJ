@@ -63,6 +63,134 @@ Item {
 
             onSwitched: value => Mixxx.Config.stemLock = value
         }
+        // Android: main on a Bluetooth speaker, headphones on the DJ controller
+        // delayed like the speaker (SoundManager::effectiveConfig)
+        ColumnLayout {
+            id: bluetoothBlock
+
+            readonly property bool italian: Qt.locale().name.startsWith("it")
+            // Name of the connected speaker, read again when one connects
+            property string speakerName: ""
+            readonly property int delayMs: Math.round(bluetoothDelay.value)
+
+            function refreshName() {
+                bluetoothBlock.speakerName = Mixxx.SoundManager.bluetoothOutputName();
+            }
+            function nudge(ms) {
+                // A manual delay: the measurements no longer change it
+                bluetoothAuto.value = 0;
+                bluetoothDelay.value = Math.max(0, Math.min(500, bluetoothDelay.value + ms));
+            }
+
+            Layout.fillWidth: true
+            spacing: 6
+            visible: root.section === "SoundHardware" && Qt.platform.os === "android"
+
+            Component.onCompleted: refreshName()
+            onVisibleChanged: if (visible) refreshName()
+
+            Mixxx.ControlProxy {
+                id: bluetoothMain
+
+                group: "[SoundManager]"
+                key: "bluetooth_main"
+            }
+            Mixxx.ControlProxy {
+                id: bluetoothAvailable
+
+                group: "[SoundManager]"
+                key: "bluetooth_available"
+
+                onValueChanged: bluetoothBlock.refreshName()
+            }
+            Mixxx.ControlProxy {
+                id: bluetoothActive
+
+                group: "[SoundManager]"
+                key: "bluetooth_active"
+
+                onValueChanged: bluetoothBlock.refreshName()
+            }
+            Mixxx.ControlProxy {
+                id: bluetoothDelay
+
+                group: "[SoundManager]"
+                key: "bluetooth_delay_ms"
+            }
+            Mixxx.ControlProxy {
+                id: bluetoothAuto
+
+                group: "[SoundManager]"
+                key: "bluetooth_delay_auto"
+            }
+            Skin.DashboardToggle {
+                Layout.fillWidth: true
+                on: bluetoothMain.value > 0
+                subtitle: bluetoothBlock.italian ? "Quando una cassa Bluetooth è collegata al telefono, il master suona lì; le cuffie restano sul controller, ritardate quanto la cassa così il preascolto resta a tempo con quello che sente la pista (ritardo misurato da solo). Il Bluetooth arriva 150-300 ms dopo: CUE e jog in cuffia si sentono in ritardo. Il volume della cassa è il volume multimediale del telefono. Se la cassa si scollega il master torna sul controller" : qsTr("When a Bluetooth speaker is connected to the phone, the main plays there; the headphones stay on the controller, delayed as much as the speaker so the cue stays in time with what the room hears (delay measured by itself). Bluetooth arrives 150-300 ms late: CUE and jog sound late in the headphones. The speaker volume is the media volume of the phone. If the speaker disconnects the main goes back to the controller")
+                title: bluetoothBlock.italian ? "Master sulla cassa Bluetooth" : qsTr("Main on the Bluetooth speaker")
+
+                onSwitched: value => bluetoothMain.value = value ? 1 : 0
+            }
+            // State and fine tuning of the headphone delay
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingXL
+                Layout.rightMargin: Theme.spacingXL
+                spacing: 8
+                visible: bluetoothMain.value > 0
+
+                Text {
+                    Layout.fillWidth: true
+                    color: bluetoothActive.value > 0 ? Theme.textSecondaryColor : Theme.textMutedColor
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSmall
+                    text: {
+                        const it = bluetoothBlock.italian;
+                        const name = bluetoothBlock.speakerName;
+                        if (bluetoothActive.value > 0) {
+                            const how = bluetoothAuto.value > 0 ? (it ? "misurato" : "measured") : (it ? "a mano" : "manual");
+                            return (it ? "Master su " : "Main on ") + (name || "Bluetooth") + (it ? " · cuffie in ritardo di " : " · headphones delayed by ") + bluetoothBlock.delayMs + " ms (" + how + ")";
+                        }
+                        if (name !== "") {
+                            return name + (it ? " collegata: il master passa lì tra un attimo" : " connected: the main moves there in a moment");
+                        }
+                        return it ? "Nessuna cassa Bluetooth collegata: collegala dalle impostazioni Bluetooth di Android" : qsTr("No Bluetooth speaker connected: connect it in the Bluetooth settings of Android");
+                    }
+                    wrapMode: Text.WordWrap
+                }
+                Skin.Button {
+                    activeColor: Theme.white
+                    implicitHeight: 40
+                    implicitWidth: 56
+                    text: "−10"
+                    visible: bluetoothActive.value > 0
+
+                    onPressed: bluetoothBlock.nudge(-10)
+                }
+                Skin.Button {
+                    activeColor: Theme.white
+                    implicitHeight: 40
+                    implicitWidth: 56
+                    text: "+10"
+                    visible: bluetoothActive.value > 0
+
+                    onPressed: bluetoothBlock.nudge(10)
+                }
+                Skin.Button {
+                    activeColor: Theme.white
+                    implicitHeight: 40
+                    implicitWidth: 84
+                    text: bluetoothBlock.italian ? "MISURA" : qsTr("MEASURE")
+                    visible: bluetoothActive.value > 0
+
+                    // 0 then 1: a change is what starts a measurement
+                    onPressed: {
+                        bluetoothAuto.value = 0;
+                        bluetoothAuto.value = 1;
+                    }
+                }
+            }
+        }
         Mixxx.SettingParameterManager {
             Layout.fillHeight: true
             Layout.fillWidth: true

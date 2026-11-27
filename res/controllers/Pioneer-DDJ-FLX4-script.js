@@ -66,7 +66,7 @@
 //        nothing; on: the previous crossfader assignment is restored.
 //
 //      * SMART CFX held + EQ HIGH/MID/LOW = stem volumes (vocals / melody / drums);
-//        double press of SMART CFX = all stems back to full volume
+//        fast double tap of SMART CFX = all stems back to full volume
 //
 //  Not implemented yet (but might be in the future):
 
@@ -670,7 +670,9 @@ PioneerDDJFLX4.filterKnob = function(_channel, control, value, _status, group) {
 //
 // Holding SMART CFX turns the EQ knobs of each deck into stem volumes: HIGH =
 // vocals (stem 4), MID = melody (bass + other, stems 2 and 3), LOW = drums
-// (stem 1). Centre and right = full volume, left = down to silence. Releasing
+// (stem 1). The knob has three positions: left end = 0 (silent), centre = 100
+// (normal volume), right end = 200 (+6 dB, the maximum of the stem volume
+// control). Releasing
 // SMART CFX gives the knobs back to the EQ with soft takeover, so the EQ does
 // not jump to where the knob was left. A deck without stems keeps its EQ
 // while SMART CFX is held (its deck shows a notice).
@@ -687,11 +689,24 @@ PioneerDDJFLX4.eqKnobs = {
     0x0F: {parameter: "parameter1", stems: [1]},    // LOW = drums
 };
 
+// Stem volume of a knob position (0..1): left half from silence (0) up to normal
+// (1), a small dead zone around the centre = normal, right half from normal up to
+// stemMaxGain in even steps of dB. stemMaxGain = the maximum of the control
+// [ChannelN_StemK],volume (kStemMaxGain in enginedeck.cpp); the deck shows the
+// volume as a percentage (100 = normal).
+PioneerDDJFLX4.stemMaxGain = 2.0;
+PioneerDDJFLX4.stemCenterDeadZone = 0.02;
+
 PioneerDDJFLX4.stemVolumeFromKnob = function(knob) {
-    if (knob >= 0.5) {
+    const dz = PioneerDDJFLX4.stemCenterDeadZone;
+    const k = Math.min(Math.max(knob, 0), 1);
+    if (k < 0.5 - dz) {
+        return Math.pow(k / (0.5 - dz), 1.5);
+    }
+    if (k <= 0.5 + dz) {
         return 1;
     }
-    return Math.pow(knob / 0.5, 1.5);
+    return Math.pow(PioneerDDJFLX4.stemMaxGain, (k - 0.5 - dz) / (0.5 - dz));
 };
 
 PioneerDDJFLX4.eqKnob = function(_channel, control, value, status, group) {
@@ -725,10 +740,36 @@ PioneerDDJFLX4.eqKnob = function(_channel, control, value, status, group) {
     engine.setParameter(group, knob.parameter, v);
 };
 
-// Double press of SMART CFX (within this time) = all stems of both decks
-// back to full volume and unmuted
-PioneerDDJFLX4.smartCfxDoublePressMs = 400;
-PioneerDDJFLX4.smartCfxLastPress = 0;
+// Double press of SMART CFX = all stems of both decks back to full volume and
+// unmuted. Only a fast double tap counts: each press shorter than
+// smartCfxTapMs and the second press within smartCfxGapMs of the release of
+// the first. Two slow presses, or holding SMART CFX to turn the knobs and
+// taking it again soon after, do not reset the stems
+PioneerDDJFLX4.smartCfxTapMs = 250;
+PioneerDDJFLX4.smartCfxGapMs = 250;
+PioneerDDJFLX4.smartCfxPressTime = 0;
+// Release of the last short press (0 = none, or it was a hold)
+PioneerDDJFLX4.smartCfxTapReleaseTime = 0;
+
+// Called on every press and release of SMART CFX; true on the second press of
+// a fast double tap
+PioneerDDJFLX4.smartCfxDoubleTap = function(pressed) {
+    const now = Date.now();
+    if (!pressed) {
+        PioneerDDJFLX4.smartCfxTapReleaseTime =
+                PioneerDDJFLX4.smartCfxPressTime > 0 &&
+                now - PioneerDDJFLX4.smartCfxPressTime <= PioneerDDJFLX4.smartCfxTapMs
+                    ? now : 0;
+        return false;
+    }
+    const double = PioneerDDJFLX4.smartCfxTapReleaseTime > 0 &&
+            now - PioneerDDJFLX4.smartCfxTapReleaseTime <= PioneerDDJFLX4.smartCfxGapMs;
+    // After a double tap the next press starts over (a third tap is not
+    // another double)
+    PioneerDDJFLX4.smartCfxPressTime = double ? 0 : now;
+    PioneerDDJFLX4.smartCfxTapReleaseTime = 0;
+    return double;
+};
 
 PioneerDDJFLX4.resetStems = function() {
     for (let deck = 1; deck <= 2; deck++) {
@@ -770,31 +811,24 @@ PioneerDDJFLX4.stemLockChanged = function(value) {
 };
 
 PioneerDDJFLX4.smartCfxPressed = function(_channel, _control, value) {
+    const pressed = value > 0;
+    const double = PioneerDDJFLX4.smartCfxDoubleTap(pressed);
     if (engine.getValue("[Skin]", "stem_lock") > 0) {
-        if (value <= 0) {
+        if (!pressed) {
             return;
         }
-        const now = Date.now();
-        if (now - PioneerDDJFLX4.smartCfxLastPress <= PioneerDDJFLX4.smartCfxDoublePressMs) {
+        if (double) {
             PioneerDDJFLX4.stemModeSet(PioneerDDJFLX4.smartCfxModeBeforePress);
             PioneerDDJFLX4.resetStems();
-            PioneerDDJFLX4.smartCfxLastPress = 0;
         } else {
             PioneerDDJFLX4.smartCfxModeBeforePress = PioneerDDJFLX4.smartCfxHeld;
             PioneerDDJFLX4.stemModeSet(!PioneerDDJFLX4.smartCfxHeld);
-            PioneerDDJFLX4.smartCfxLastPress = now;
         }
         return;
     }
-    PioneerDDJFLX4.stemModeSet(value > 0);
-    if (value > 0) {
-        const now = Date.now();
-        if (now - PioneerDDJFLX4.smartCfxLastPress <= PioneerDDJFLX4.smartCfxDoublePressMs) {
-            PioneerDDJFLX4.resetStems();
-            PioneerDDJFLX4.smartCfxLastPress = 0;
-        } else {
-            PioneerDDJFLX4.smartCfxLastPress = now;
-        }
+    PioneerDDJFLX4.stemModeSet(pressed);
+    if (double) {
+        PioneerDDJFLX4.resetStems();
     }
 };
 

@@ -8,8 +8,10 @@
 #include <fftw3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 
 namespace mixxx {
 namespace stems {
@@ -77,7 +79,10 @@ std::string HtdemucsNet::cacheFile(const Config& config) {
                 ? "_wide"
                 : (config.tuning == Config::Tuning::Fast ? "_fast" : "_none");
     }
-    return config.cacheDir + "/htdemucs3_" +
+    // "k3" = the model of Uboros Stem Live v3 (ConvTranspose in polyphase form, deep convolutions as
+    // im2col + 1x1): the tuning of an earlier model must not be reused, the service takes the best
+    // cache that exists
+    return config.cacheDir + "/htdemucs3k3_" +
             (config.backend == Backend::OpenCl ? "opencl" : "cpu") +
             (config.lowPrecision ? "_fp16" : "_fp32") + tuning + ".cache";
 }
@@ -207,9 +212,14 @@ TrackSeparator::TrackSeparator(HtdemucsNet* pNet, double overlap)
     }
     m_mix.resize(2 * kSegmentFrames);
     m_mag.resize(kMagSize);
-    m_x.resize(kStemCount * kMagSize);
-    m_xt.resize(kStemCount * 2 * kSegmentFrames);
+    for (int i = 0; i < 2; ++i) {
+        m_xBuf[i].resize(kStemCount * kMagSize);
+        m_xtBuf[i].resize(kStemCount * 2 * kSegmentFrames);
+    }
+    m_mixn.resize(2 * kSegmentFrames);
+    m_magn.resize(kMagSize);
     m_stem.resize(kSegmentFrames);
+    m_pFftPost = std::make_unique<Fft>();
 }
 
 TrackSeparator::TrackSeparator(SegmentNet* pNet, double overlap)
@@ -239,7 +249,62 @@ void TrackSeparator::initWeights() {
     }
 }
 
-TrackSeparator::~TrackSeparator() = default;
+TrackSeparator::~TrackSeparator() {
+    m_postQuit = true; // the task in flight stops early
+    {
+        std::lock_guard<std::mutex> lock(m_postMutex);
+        m_postCv.notify_all();
+    }
+    if (m_postThread.joinable()) {
+        m_postThread.join();
+    }
+}
+
+void TrackSeparator::submitPost(std::function<void()> task) {
+    std::unique_lock<std::mutex> lock(m_postMutex);
+    // One task at a time, in order: wait for the previous one
+    m_postCv.wait(lock, [this] { return !m_postBusy; });
+    m_postTask = std::move(task);
+    m_postBusy = true;
+    if (!m_postThread.joinable()) {
+        m_postThread = std::thread([this] {
+            std::unique_lock<std::mutex> lock(m_postMutex);
+            while (true) {
+                m_postCv.wait(lock, [this] { return m_postBusy || m_postQuit.load(); });
+                if (!m_postBusy) {
+                    return; // quit and nothing pending
+                }
+                std::function<void()> task = std::move(m_postTask);
+                lock.unlock();
+                task();
+                lock.lock();
+                m_postBusy = false;
+                m_postCv.notify_all();
+            }
+        });
+    }
+    m_postCv.notify_all();
+}
+
+void TrackSeparator::waitPost() {
+    std::unique_lock<std::mutex> lock(m_postMutex);
+    m_postCv.wait(lock, [this] { return !m_postBusy; });
+}
+
+void TrackSeparator::flush() {
+    waitPost();
+}
+
+bool TrackSeparator::allClaimed() const {
+    std::lock_guard<std::mutex> lock(m_stateMutex);
+    return std::count(m_claimed.begin(), m_claimed.end(), char(1)) ==
+            static_cast<long>(m_claimed.size());
+}
+
+bool TrackSeparator::isSegmentDone(int segment) const {
+    std::lock_guard<std::mutex> lock(m_stateMutex);
+    return m_done[segment] || m_claimed[segment];
+}
 
 void TrackSeparator::setTrack(const float* interleaved, long frames) {
     m_frames = frames;
@@ -268,7 +333,8 @@ void TrackSeparator::setTrack(const float* interleaved, long frames) {
     for (long offset = 0; offset < frames; offset += stride) {
         m_offsets.push_back(offset);
     }
-    m_done.assign(m_offsets.size(), false);
+    m_done.assign(m_offsets.size(), 0);
+    m_claimed.assign(m_offsets.size(), 0);
     m_segmentOut.assign(m_offsets.size(), std::vector<float>());
 }
 
@@ -311,17 +377,17 @@ void TrackSeparator::inverse(const float* spec, float* out) const {
     const float scale = std::sqrt(float(kNfft)) / kNfft;
     for (int t = 0; t < kSpecFrames; ++t) {
         for (int f = 0; f < kBins; ++f) {
-            m_pFft->freq[f][0] = spec[long(f) * kSpecFrames + t];
-            m_pFft->freq[f][1] = spec[(long(kBins) + f) * kSpecFrames + t];
+            m_pFftPost->freq[f][0] = spec[long(f) * kSpecFrames + t];
+            m_pFftPost->freq[f][1] = spec[(long(kBins) + f) * kSpecFrames + t];
         }
-        m_pFft->freq[kBins][0] = 0.0f; // the dropped Nyquist bin
-        m_pFft->freq[kBins][1] = 0.0f;
-        fftwf_execute(m_pFft->backward);
+        m_pFftPost->freq[kBins][0] = 0.0f; // the dropped Nyquist bin
+        m_pFftPost->freq[kBins][1] = 0.0f;
+        fftwf_execute(m_pFftPost->backward);
         const long frameStart = long(t + 2) * kHop; // 2 zero frames before
         for (int n = 0; n < kNfft; ++n) {
             const long s = frameStart + n - kOutputStart;
             if (s >= 0 && s < kSegmentFrames) {
-                out[s] += m_pFft->time[n] * scale * m_window[n];
+                out[s] += m_pFftPost->time[n] * scale * m_window[n];
             }
         }
     }
@@ -331,9 +397,22 @@ void TrackSeparator::inverse(const float* spec, float* out) const {
 }
 
 bool TrackSeparator::processSegment(int segment, const Output& output) {
-    if (segment < 0 || segment >= segmentCount() || m_done[segment]) {
-        return true;
+    {
+        std::lock_guard<std::mutex> lock(m_stateMutex);
+        if (segment < 0 || segment >= segmentCount() || m_done[segment] || m_claimed[segment]) {
+            return true;
+        }
+        m_claimed[segment] = 1;
     }
+    using Clock = std::chrono::steady_clock;
+    const auto tStart = Clock::now();
+    const auto ms = [](Clock::time_point a, Clock::time_point b) {
+        return std::chrono::duration<double, std::milli>(b - a).count();
+    };
+    const auto unclaim = [this, segment]() {
+        std::lock_guard<std::mutex> lock(m_stateMutex);
+        m_claimed[segment] = 0;
+    };
     const long offset = m_offsets[segment];
     const long length = std::min<long>(m_segmentFrames, m_frames - offset);
     // demucs TensorChunk.padded(): a short last chunk is centered, taking the
@@ -348,9 +427,10 @@ bool TrackSeparator::processSegment(int segment, const Output& output) {
         }
     }
     const long trim = delta / 2; // demucs center_trim
-    std::vector<float>& segOut = m_segmentOut[segment];
     if (m_pSegmentNet) {
+        std::vector<float>& segOut = m_segmentOut[segment];
         if (!m_pSegmentNet->separate(m_mix.data(), m_xt.data())) {
+            unclaim();
             return false;
         }
         segOut.assign(size_t(kStemCount) * 2 * length, 0.0f);
@@ -364,23 +444,50 @@ bool TrackSeparator::processSegment(int segment, const Output& output) {
     spectrogram(m_mix.data(), m_mag.data());
     // The normalizations of the network input, done here in double: their
     // reductions overflow in fp16
-    std::vector<float> mixn(2 * kSegmentFrames);
-    std::vector<float> magn(kMagSize);
     double mixMean, mixStd, magMean, magStd;
-    normalize(m_mix.data(), 2 * kSegmentFrames, mixn.data(), &mixMean, &mixStd);
-    normalize(m_mag.data(), kMagSize, magn.data(), &magMean, &magStd);
-    if (!m_pNet->run(mixn.data(), magn.data(), m_x.data(), m_xt.data())) {
+    normalize(m_mix.data(), 2 * kSegmentFrames, m_mixn.data(), &mixMean, &mixStd);
+    normalize(m_mag.data(), kMagSize, m_magn.data(), &magMean, &magStd);
+    const auto tNet = Clock::now();
+    // The network writes the buffer set that the CPU stage of the previous segment is not reading
+    const int b = m_bufIndex;
+    m_bufIndex ^= 1;
+    if (!m_pNet->run(m_mixn.data(), m_magn.data(), m_xBuf[b].data(), m_xtBuf[b].data())) {
+        unclaim();
         return false;
     }
+    const auto tPost = Clock::now();
+    m_lastTimes = {ms(tStart, tNet), ms(tNet, tPost), 0.0};
+    // Copy of the output callback: the caller's one may be gone when the task runs
+    auto task = [this, segment, b, length, trim, magMean, magStd, mixMean, mixStd, out = output]() {
+        postProcess(segment, b, length, trim, magMean, magStd, mixMean, mixStd, out);
+    };
+    if (!m_pipelined) {
+        task();
+        return true;
+    }
+    submitPost(std::move(task)); // waits for the previous segment's CPU stage first
+    if (allClaimed()) {
+        waitPost(); // the last segment: the caller checks doneCount() right after
+    }
+    return true;
+}
+
+bool TrackSeparator::postProcess(int segment, int b, long length, long trim, double magMean,
+        double magStd, double mixMean, double mixStd, const Output& output) {
+    const auto tStart = std::chrono::steady_clock::now();
+    std::vector<float>& segOut = m_segmentOut[segment];
     segOut.assign(size_t(kStemCount) * 2 * length, 0.0f);
     for (int s = 0; s < kStemCount; ++s) {
-        float* x = m_x.data() + long(s) * kMagSize;
+        if (m_postQuit.load(std::memory_order_relaxed)) {
+            return false; // the separator is being destroyed
+        }
+        float* x = m_xBuf[b].data() + long(s) * kMagSize;
         for (long i = 0; i < kMagSize; ++i) {
             x[i] = static_cast<float>(x[i] * magStd + kSlotMeanFactor[s] * magMean);
         }
         for (int c = 0; c < 2; ++c) {
             inverse(x + long(2 * c) * kBins * kSpecFrames, m_stem.data());
-            const float* xt = m_xt.data() + (long(s) * 2 + c) * kSegmentFrames;
+            const float* xt = m_xtBuf[b].data() + (long(s) * 2 + c) * kSegmentFrames;
             float* out = segOut.data() + (long(s) * 2 + c) * length;
             for (long j = 0; j < length; ++j) {
                 out[j] = m_stem[trim + j] +
@@ -388,13 +495,21 @@ bool TrackSeparator::processSegment(int segment, const Output& output) {
             }
         }
     }
-    return finishSegment(segment, output);
+    const bool finished = finishSegment(segment, output);
+    m_lastPostMs.store(std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - tStart)
+                               .count(),
+            std::memory_order_relaxed);
+    return finished;
 }
 
 bool TrackSeparator::finishSegment(int segment, const Output& output) {
     const long offset = m_offsets[segment];
     const long length = segmentEnd(segment) - offset;
-    m_done[segment] = true;
+    {
+        std::lock_guard<std::mutex> lock(m_stateMutex);
+        m_done[segment] = 1;
+    }
 
     // Frames of this segment that are final now: split at the boundaries of
     // the neighbours (overlap < 50%: only they can cover the same frames)
@@ -468,9 +583,11 @@ void TrackSeparator::emitFinal(long start, long end, const Output& output) {
 }
 
 int TrackSeparator::doneCount() const {
-    return static_cast<int>(std::count(m_done.begin(), m_done.end(), true));
+    std::lock_guard<std::mutex> lock(m_stateMutex);
+    return static_cast<int>(std::count(m_done.begin(), m_done.end(), char(1)));
 }
 
+// Called by the thread that sets m_done (finishSegment), no lock needed there
 bool TrackSeparator::isRangeFinal(long start, long end) const {
     for (int i = 0; i < segmentCount(); ++i) {
         const long segStart = m_offsets[i];

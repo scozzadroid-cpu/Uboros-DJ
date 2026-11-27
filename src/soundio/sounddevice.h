@@ -42,6 +42,17 @@ class SoundDevice {
     virtual void writeProcess(SINT framesPerBuffer) = 0;
     virtual QString getError() const = 0;
     virtual mixxx::audio::SampleRate getDefaultSampleRate() const = 0;
+    // Delay between the engine and the sound coming out of the device in
+    // milliseconds, from the timestamps of the open stream (with Bluetooth it
+    // includes the radio link and the speaker), or -1 when it is not known
+    virtual double measuredOutputLatencyMs() const {
+        return -1;
+    }
+    // Extra delay of the buffer that feeds a device which is not the clock
+    // reference, in milliseconds
+    virtual double fifoLatencyMs() const {
+        return 0;
+    }
     mixxx::audio::ChannelCount getNumOutputChannels() const;
     mixxx::audio::ChannelCount getNumInputChannels() const;
     SoundDeviceStatus addOutput(const AudioOutputBuffer& out);

@@ -33,7 +33,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             color: Theme.white
-            font.bold: true
+            font.weight: Theme.weightLabel
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeTitle
             text: root.title
@@ -74,7 +74,7 @@ Rectangle {
 
                         anchors.centerIn: parent
                         color: Theme.white
-                        font.bold: chip.selected
+                        font.weight: chip.selected ? Theme.weightLabel : Theme.weightBody
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeBody
                         text: chip.modelData.label

@@ -132,7 +132,7 @@ Rectangle {
                 Layout.fillWidth: true
                 color: root.tint
                 elide: Text.ElideRight
-                font.bold: true
+                font.weight: Theme.weightLabel
                 font.pixelSize: 11
                 text: root.localFailure ? root.loadError : (root.failed ? (root.info.message || "") : (root.info && root.info.status ? root.info.status : (root.progress < 0 ? qsTr("Connecting…") : qsTr("Downloading…"))))
             }

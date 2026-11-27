@@ -2869,7 +2869,9 @@ if(STEM)
         src/stems/scnet.cpp
         src/stems/spleeter.cpp
         src/stems/stemcache.cpp
+        src/stems/stemfile.cpp
         src/stems/stemseparationservice.cpp
+        src/stems/stemstore.cpp
         src/sources/audiosourceprogressivestemproxy.cpp
     )
     target_include_directories(mixxx-lib SYSTEM PRIVATE "${MIXXX_MNN_DIR}/include" "${FFTW3F_INCLUDE_DIR}")

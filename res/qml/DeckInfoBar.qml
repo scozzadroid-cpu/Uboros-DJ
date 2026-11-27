@@ -171,7 +171,7 @@ Rectangle {
         text: root.deckPlayer && root.deckPlayer.isLoading ? qsTr("Loading…") : (failure !== "" ? (failure.indexOf("File not") === 0 || failure.indexOf("Unsupported") === 0 ? failure : qsTr("Couldn't load track: %1").arg(failure)) : qsTr("Load a track"))
         font.family: Theme.fontFamily
         font.pixelSize: Theme.textFontPixelSize
-        font.bold: failure === ""
+        font.weight: failure === "" ? Theme.weightLabel : Theme.weightBody
         color: failure !== "" ? Theme.errorColor : (root.deckPlayer && root.deckPlayer.isLoading ? Theme.white : Theme.lightGray2)
         elide: Text.ElideRight
         maximumLineCount: 2
@@ -244,7 +244,7 @@ Rectangle {
             anchors.bottom: parent.bottom
             width: Math.max(implicitWidth, parent.width)
             horizontalAlignment: Text.AlignLeft
-            font.bold: true
+            font.weight: Theme.weightStrong
             font.pixelSize: Theme.textFontPixelSize
             elide: Text.ElideNone
             color: Theme.white
@@ -334,6 +334,8 @@ Rectangle {
             text: qsTr("Analyzing %1%").arg(Math.round(analysisBadge.progress * 100))
             font.family: Theme.fontFamily
             font.pixelSize: Theme.textFontPixelSize - 3
+            font.weight: Theme.weightLabel
+            font.features: Theme.numericFeatures
             color: Theme.white
         }
     }
@@ -348,9 +350,9 @@ Rectangle {
         anchors.bottom: infoBarHSeparator1.bottom
         anchors.rightMargin: statusChips.visible ? statusChips.width + 10 : 0
         horizontalAlignment: Text.AlignLeft
-        font.bold: false
+        font.weight: Theme.weightBody
         font.pixelSize: Theme.textFontPixelSize - 1
-        color: Theme.textMutedColor
+        color: Theme.textSecondaryColor
         elide: Text.ElideRight
     }
 
@@ -534,7 +536,7 @@ Rectangle {
             // The key after a key shift / key sync ("9A +2"), else the one of the file
             text: keyRefusedControl.value > 0 ? (keyRefusedControl.value === 1 ? "NO KEY" : "OTHER NO KEY") : infoBarKey.shifted ? Harmony.camelotText(keyControl.value) + " " + (infoBarKey.shiftSteps > 0 ? "+" : "") + infoBarKey.shiftSteps : (root.currentTrack ? root.currentTrack.keyText : "")
             font.pixelSize: 11
-            font.bold: true
+            font.weight: Theme.weightLabel
             color: Theme.white
         }
 
@@ -614,14 +616,14 @@ Rectangle {
         // two halves disagree, usually a wrong BPM): show it, like a warning
         readonly property bool unsure: root.currentTrack ? root.currentTrack.beatsUnsure : false
         text: displayBpm > 0 ? displayBpm.toFixed(2) + (unsure ? "?" : "") : "-"
-        font.bold: true
+        font.weight: Theme.weightStrong
         font.pixelSize: root.bpmFontSize
         font.features: Theme.numericFeatures
         // A narrow column (mixer view) makes the number smaller instead of
         // cutting it ("118...")
         fontSizeMode: Text.HorizontalFit
         minimumPixelSize: 11
-        color: unsure ? Theme.yellow : Theme.white
+        color: displayBpm > 0 ? (unsure ? Theme.yellow : Theme.white) : Theme.textMutedColor
 
         Mixxx.ControlProxy {
             id: bpmControl
@@ -669,6 +671,7 @@ Rectangle {
             key: "rateRange"
         }
         font.pixelSize: 11
+        font.weight: Theme.weightBody
         font.features: Theme.numericFeatures
         fontSizeMode: Text.HorizontalFit
         minimumPixelSize: 10
@@ -711,7 +714,7 @@ Rectangle {
             return "-" + minutes + ":" + (rest < 10 ? "0" : "") + rest;
         }
         color: ending ? (blink ? Theme.white : "#ff3030") : Theme.deckTextColor
-        font.bold: true
+        font.weight: Theme.weightStrong
         font.pixelSize: 14
         font.features: Theme.numericFeatures
         fontSizeMode: Text.HorizontalFit
@@ -815,42 +818,177 @@ Rectangle {
         key: "stem_separate"
     }
 
+    // DDJ-FLX4 stem mode: the title and the artist stay readable, the overlay only takes the place
+    // of the key / time and BPM columns (a deck that is not in stem mode shows them again)
     Rectangle {
         id: stemModeOverlay
 
         // Real stems, or instant stems already computed at the play position
         readonly property bool hasStems: stemCountControl.value > 0 && stemsReadyControl.value > 0
         readonly property bool separating: stemProgressControl.value >= 0 && stemProgressControl.value < 1
+        readonly property bool locked: stemLockControl.value > 0
+        readonly property color accent: hasStems ? "#33c8ff" : "#ffb000"
 
         visible: stemModeControl.value > 0 && trackLoadedControl.value != 0
         z: 20
-        anchors.fill: parent
-        radius: root.radius
-        color: hasStems ? "#e6102a3a" : "#e63a2a08"
-        border.width: 2
-        border.color: hasStems ? "#33c8ff" : "#ffb000"
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: infoBarHSeparator1.left
+        anchors.right: parent.right
+        anchors.margins: 1
+        radius: Math.max(0, root.radius - 1)
+        color: hasStems ? "#ff102a3a" : "#ff3a2a08"
+        border.width: 1
+        border.color: accent
 
-        // The amount each stem is turned down (0% = untouched), live
+        // The volume of each stem, live: 0 = silent, 100 = normal, more = amplified (up to 200)
         StemLevels {
             id: stemLevels
 
             group: root.group
         }
-        Text {
+
+        // With stems: the mode on the left (LOCKED = stays on, HOLD = while SMART CFX is pressed),
+        // then one cell per knob: the name small, the volume big, a bar with a tick at 100
+        Row {
+            visible: stemModeOverlay.hasStems
+            anchors.fill: parent
+            anchors.leftMargin: 4
+            anchors.rightMargin: 4
+
+            Column {
+                width: 42
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 1
+
+                Text {
+                    width: parent.width
+                    text: qsTr("STEMS")
+                    horizontalAlignment: Text.AlignHCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 7
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: "#9fe6ff"
+                }
+                Text {
+                    width: parent.width
+                    text: stemModeOverlay.locked ? qsTr("LOCKED") : qsTr("HOLD")
+                    horizontalAlignment: Text.AlignHCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 6
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 9
+                    font.bold: stemModeOverlay.locked
+                    color: stemModeOverlay.locked ? "#ffd27a" : "#6f8fa0"
+                }
+            }
+
+            Repeater {
+                // HIGH, MID and LOW knobs, in the order of the knobs on the controller
+                model: [
+                    {name: qsTr("VOCALS"), percent: stemLevels.vocalsPercent},
+                    {name: qsTr("MELODY"), percent: stemLevels.melodyPercent},
+                    {name: qsTr("DRUMS"), percent: stemLevels.drumsPercent}
+                ]
+
+                delegate: Item {
+                    id: stemCell
+
+                    required property var modelData
+                    readonly property int percent: modelData.percent
+                    readonly property color levelColor: stemLevels.colorFor(percent)
+
+                    width: (parent.width - 42) / 3
+                    height: parent.height
+
+                    Column {
+                        anchors.centerIn: parent
+                        width: parent.width - 6
+                        spacing: 1
+
+                        Text {
+                            width: parent.width
+                            text: stemCell.modelData.name
+                            horizontalAlignment: Text.AlignHCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 6
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 9
+                            color: "#8fb3c4"
+                        }
+                        Text {
+                            width: parent.width
+                            text: stemCell.percent
+                            horizontalAlignment: Text.AlignHCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 10
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.textFontPixelSize + 4
+                            font.bold: true
+                            font.features: Theme.numericFeatures
+                            color: stemCell.levelColor
+                        }
+                        // 0 .. 200, the tick in the middle is the normal volume (100)
+                        Item {
+                            width: parent.width
+                            height: 4
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 2
+                                color: Qt.rgba(1, 1, 1, 0.16)
+                            }
+                            Rectangle {
+                                height: parent.height
+                                width: parent.width * Math.min(200, stemCell.percent) / 200
+                                radius: 2
+                                color: stemCell.levelColor
+                            }
+                            Rectangle {
+                                x: parent.width / 2 - 0.5
+                                y: -1
+                                width: 1
+                                height: parent.height + 2
+                                color: Qt.rgba(1, 1, 1, 0.75)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Without usable stems: the knobs keep working as the EQ, and it says so in two lines
+        Column {
+            visible: !stemModeOverlay.hasStems
             anchors.centerIn: parent
-            width: parent.width - 12
-            horizontalAlignment: Text.AlignHCenter
-            fontSizeMode: Text.HorizontalFit
-            minimumPixelSize: 8
-            text: stemModeOverlay.hasStems
-                ? (stemLockControl.value > 0 ? qsTr("STEMS LOCKED   ") : qsTr("STEMS   ")) + stemLevels.text
-                : (stemModeOverlay.separating
-                    ? qsTr("Separating stems %1%: knobs = EQ until ready").arg(Math.floor(Math.max(0, stemProgressControl.value) * 100))
-                    : qsTr("No stems on this track: knobs = EQ"))
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.textFontPixelSize + 1
-            font.bold: true
-            color: stemModeOverlay.hasStems ? "#9fe6ff" : "#ffd27a"
+            width: parent.width - 8
+            spacing: 1
+
+            Text {
+                width: parent.width
+                text: stemModeOverlay.separating
+                    ? qsTr("SEPARATING %1%").arg(Math.floor(Math.max(0, stemProgressControl.value) * 100))
+                    : qsTr("NO STEMS")
+                horizontalAlignment: Text.AlignHCenter
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 8
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.textFontPixelSize + 1
+                font.bold: true
+                color: "#ffd27a"
+            }
+            Text {
+                width: parent.width
+                text: stemModeOverlay.separating ? qsTr("knobs = EQ until ready") : qsTr("knobs = EQ")
+                horizontalAlignment: Text.AlignHCenter
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 6
+                font.family: Theme.fontFamily
+                font.pixelSize: 9
+                color: "#c9a25a"
+            }
         }
     }
 }

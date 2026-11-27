@@ -469,7 +469,7 @@ Item {
                             Text {
                                 anchors.centerIn: parent
                                 color: root.lang === parent.modelData ? "white" : Theme.textMutedColor
-                                font.bold: true
+                                font.weight: Theme.weightLabel
                                 font.pixelSize: 12
                                 text: parent.modelData.toUpperCase()
                             }
@@ -552,7 +552,7 @@ Item {
                     onClicked: root.next()
                     contentItem: Text {
                         color: "white"
-                        font.bold: true
+                        font.weight: Theme.weightLabel
                         font.pixelSize: 14
                         horizontalAlignment: Text.AlignHCenter
                         text: parent.text

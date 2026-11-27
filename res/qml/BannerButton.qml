@@ -36,7 +36,7 @@ Rectangle {
 
         anchors.centerIn: parent
         color: !root.enabled ? Theme.midGray : (root.primary ? "#0b0c0f" : Theme.white)
-        font.bold: true
+        font.weight: Theme.weightLabel
         font.family: Theme.fontFamily
         font.pixelSize: 15
     }

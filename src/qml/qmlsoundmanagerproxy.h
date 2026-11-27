@@ -152,6 +152,9 @@ class QmlSoundManagerProxy : public QObject {
     Q_INVOKABLE void clearOutputs();
     Q_INVOKABLE void clearInputs();
     Q_INVOKABLE bool hasMicInputs();
+    // Android: name of the connected Bluetooth speaker or headphones, empty
+    // when there is none ("main on the Bluetooth speaker" in the Dashboard)
+    Q_INVOKABLE QString bluetoothOutputName() const;
 
     std::shared_ptr<SoundManager> internal() const;
     Q_INVOKABLE void commit();

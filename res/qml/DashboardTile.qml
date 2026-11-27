@@ -46,7 +46,7 @@ AbstractButton {
         Text {
             Layout.fillWidth: true
             color: Theme.white
-            font.bold: true
+            font.weight: Theme.weightLabel
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSizeTitle + 1
             text: root.title

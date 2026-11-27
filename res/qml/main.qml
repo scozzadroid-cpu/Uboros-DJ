@@ -549,8 +549,8 @@ ApplicationWindow {
                 Skin.BeatFxIndicator {
                     id: beatFxIndicator
 
-                    // Shrinks (down to a minimum) when the toolbar is full, so that the
-                    // "?" and the gear at the right end never go off screen. Not
+                    // Shrinks (down to a minimum) when the toolbar is full, so that
+                    // Dashboard and "?" at the right end never go off screen. Not
                     // fillWidth: the free space of the bar is given up first, so the
                     // effect name is only shortened when the bar is really full
                     Layout.preferredWidth: implicitWidth
@@ -654,6 +654,11 @@ ApplicationWindow {
                     activeColor: Theme.white
                     text: "Dashboard"
                     visible: root.isAndroid
+                    // The gear: every setting is in the Dashboard (the quick
+                    // settings at its top, or dragging this bar down)
+                    icon.height: 14
+                    icon.source: "images/gear.svg"
+                    icon.width: 14
 
                     onClicked: {
                         root.dashboardByUser = true;
@@ -667,31 +672,11 @@ ApplicationWindow {
                     visualHeight: 28
                     activeColor: Theme.white
                     implicitWidth: 36
+                    // Last button of the bar on Android
+                    Layout.rightMargin: root.isAndroid ? 8 : 0
                     text: "?"
 
                     onClicked: tutorial.open()
-                }
-                Skin.Button {
-                    id: quickSettingsButton
-                    Layout.fillHeight: true
-                    visualHeight: 28
-                    Layout.rightMargin: 8
-                    activeColor: Theme.white
-                    // Android: quick settings (all the settings are in the Dashboard)
-                    visible: root.isAndroid
-                    checked: quickPanel.opened
-                    icon.height: 16
-                    icon.source: "images/gear.svg"
-                    icon.width: 16
-                    implicitWidth: 36
-                    Accessible.name: "Quick settings"
-
-                    onClicked: {
-                        if (quickPanel.opened)
-                            quickPanel.close();
-                        else
-                            quickPanel.open();
-                    }
                 }
                 Skin.Button {
                     id: showPreferencesButton

@@ -181,7 +181,7 @@ Mixxx.LibrarySourceTree {
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: cell.textColor
-            font.bold: cell.textBold
+            font.weight: cell.textBold ? Theme.weightLabel : Theme.weightBody
         }
     }
 
@@ -254,7 +254,7 @@ Mixxx.LibrarySourceTree {
                 color: "#9dff9d"
                 font.family: Theme.fontFamily
                 font.pixelSize: Qt.platform.os === "android" ? 9 : 11
-                font.bold: true
+                font.weight: Theme.weightLabel
                 font.letterSpacing: 0.4
             }
         }

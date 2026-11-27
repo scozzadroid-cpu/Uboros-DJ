@@ -124,7 +124,7 @@ Item {
             text: cell.label
             font.family: Theme.fontFamily
             font.pixelSize: 9
-            font.bold: true
+            font.weight: Theme.weightLabel
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 6
             color: cell.level === 2 ? cell.ink : (cell.level === 1 ? Qt.lighter(cell.tint, 1.15) : Qt.rgba(1, 1, 1, 0.28))
@@ -153,7 +153,7 @@ Item {
             text: root.mode === 4 ? "KEY " + (root.pitchSteps > 0 ? "+" : "") + root.pitchSteps : (root.shown ? root.modeNames[root.mode] : "")
             font.family: Theme.fontFamily
             font.pixelSize: 9
-            font.bold: true
+            font.weight: Theme.weightLabel
             color: root.modeTint
         }
     }

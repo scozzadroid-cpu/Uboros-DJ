@@ -25,7 +25,7 @@ Rectangle {
 
         anchors.centerIn: parent
         font.pixelSize: 9
-        font.bold: true
+        font.weight: Theme.weightLabel
         color: root.active ? root.tint : Qt.rgba(1, 1, 1, 0.28)
     }
 }

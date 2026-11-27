@@ -9,6 +9,7 @@
 QMap<QString, QWeakPointer<VisualPlayPosition>> VisualPlayPosition::m_listVisualPlayPosition;
 PerformanceTimer VisualPlayPosition::m_timeInfoTime;
 double VisualPlayPosition::m_dCallbackEntryToDacSecs = 0;
+std::atomic<double> VisualPlayPosition::s_outputDelaySecs{0};
 
 VisualPlayPosition::VisualPlayPosition(const QString& key)
         : m_valid{false},
@@ -217,5 +218,10 @@ void VisualPlayPosition::setCallbackEntryToDacSecs(double secs, const Performanc
     // the time is valid only just NOW, so measure the time from NOW for
     // later correction
     m_timeInfoTime = time;
-    m_dCallbackEntryToDacSecs = secs;
+    m_dCallbackEntryToDacSecs = secs + s_outputDelaySecs.load(std::memory_order_relaxed);
+}
+
+//static
+void VisualPlayPosition::setOutputDelaySecs(double secs) {
+    s_outputDelaySecs.store(secs, std::memory_order_relaxed);
 }

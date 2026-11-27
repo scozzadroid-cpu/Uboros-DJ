@@ -42,6 +42,10 @@ class SoundSourceSTEM : public SoundSource {
 
     mixxx::audio::ChannelCount m_requestedChannelCount;
 
+    // Stems prepared with headroom (manifest "uboros": {"gain_db"}) are played
+    // back at the level of the original track
+    CSAMPLE m_gain = 1.0f;
+
   protected:
     OpenResult tryOpen(
             OpenMode mode,

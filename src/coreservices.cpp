@@ -66,6 +66,7 @@
 #endif
 #include "soundio/soundmanager.h"
 #include "sources/soundsourceproxy.h"
+#include "util/androidstorage.h"
 #include "util/clipboard.h"
 #include "util/db/dbconnectionpooled.h"
 #include "util/font.h"
@@ -825,6 +826,36 @@ void CoreServices::initialize(QApplication* pApp) {
 #endif
 
     bool musicDirAdded = false;
+    // false while the app waits for the permission to read the audio files
+    bool storageReady = true;
+#ifdef Q_OS_ANDROID
+    if (!mixxx::androidstorage::declaresAllFilesAccess()) {
+        // Google Play build: no all files access. The audio files of the shared
+        // storage are read through READ_MEDIA_AUDIO, a runtime permission. The
+        // library scan must not run before the answer (it would see an empty
+        // folder), so it is started when the permission arrives.
+        const QString audioPermission = QStringLiteral("android.permission.READ_MEDIA_AUDIO");
+        if (QtAndroidPrivate::checkPermission(audioPermission).result() !=
+                QtAndroidPrivate::Authorized) {
+            storageReady = false;
+            QtAndroidPrivate::requestPermission(audioPermission)
+                    .then(this, [this](QtAndroidPrivate::PermissionResult result) {
+                        if (result == QtAndroidPrivate::Authorized) {
+                            qInfo() << "READ_MEDIA_AUDIO granted: scanning the library";
+                            if (m_pTrackCollectionManager->internalCollection()
+                                            ->loadRootDirs()
+                                            .isEmpty()) {
+                                m_pLibrary->requestAddDir(
+                                        QStringLiteral("/storage/emulated/0/Music/"));
+                            }
+                            m_pTrackCollectionManager->startLibraryAutoScan();
+                        } else {
+                            qWarning() << "READ_MEDIA_AUDIO denied: the library stays empty";
+                        }
+                    });
+        }
+    }
+#endif
 
     if (m_pTrackCollectionManager->internalCollection()->loadRootDirs().isEmpty()) {
 #if defined(Q_OS_IOS) || defined(Q_OS_WASM)
@@ -849,7 +880,7 @@ void CoreServices::initialize(QApplication* pApp) {
         QString fd;
         jboolean value = QJniObject::callStaticMethod<jboolean>(
                 "android/os/Environment", "isExternalStorageManager");
-        if (value == false) {
+        if (value == false && mixxx::androidstorage::declaresAllFilesAccess()) {
             qDebug() << "requesting ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION";
             QJniObject ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION =
                     QJniObject::getStaticObjectField(
@@ -877,6 +908,10 @@ void CoreServices::initialize(QApplication* pApp) {
         QDir dir = fd;
         if (!dir.exists()) {
             dir.mkpath(".");
+        }
+        if (!storageReady) {
+            // Added when the permission arrives, an unreadable folder is refused
+            fd.clear();
         }
 #else
         // TODO(XXX) this needs to be smarter, we can't distinguish between an empty
@@ -950,7 +985,8 @@ void CoreServices::initialize(QApplication* pApp) {
             Qt::UniqueConnection);
     // Scan the library directory. Do this after the skinloader has
     // loaded a skin, see issue #6625
-    if (rescan || musicDirAdded || m_pSettingsManager->shouldRescanLibrary()) {
+    if (storageReady &&
+            (rescan || musicDirAdded || m_pSettingsManager->shouldRescanLibrary())) {
         m_pTrackCollectionManager->startLibraryAutoScan();
     }
 

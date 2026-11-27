@@ -124,7 +124,7 @@ Item {
                 anchors.fill: parent
                 verticalAlignment: Text.AlignBottom
                 text: parameter.label
-                font.bold: false
+                font.weight: Theme.weightBody
             }
 
             Skin.ControlMiniKnob {

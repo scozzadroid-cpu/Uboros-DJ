@@ -22,6 +22,7 @@
 #include "qml/qmllibrarytracklistmodel.h"
 #include "qmltrackproxy.h"
 #include "track/track.h"
+#include "util/androidstorage.h"
 #include "util/storagevolume.h"
 #include "util/assert.h"
 
@@ -115,7 +116,7 @@ int QmlLibraryProxy::analyzeTracksWithoutBpm() const {
 bool QmlLibraryProxy::importUsbDrives() const {
 #ifdef __ANDROID__
     // Same folder as the one searched by RekordboxFeature
-    const QString destRoot = QStringLiteral("/storage/emulated/0/RekordboxUSB");
+    const QString destRoot = mixxx::androidstorage::rekordboxImportRoot();
     QJniObject context = QNativeInterface::QAndroidApplication::context();
     QJniObject::callStaticMethod<void>("org/mixxx/UsbImporter",
             "start",

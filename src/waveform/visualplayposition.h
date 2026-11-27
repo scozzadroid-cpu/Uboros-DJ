@@ -83,6 +83,10 @@ class VisualPlayPosition : public QObject {
 
     // This is called by SoundDevicePortAudio just after the callback starts.
     static void setCallbackEntryToDacSecs(double secs, const PerformanceTimer& time);
+    // Extra delay of what is heard compared to the clock reference device, e.g.
+    // main on a Bluetooth speaker and headphones delayed like it: the waveforms
+    // show what is heard, not what the engine sends to the clock device
+    static void setOutputDelaySecs(double secs);
 
     void setInvalid() {
         m_valid.store(false);
@@ -102,6 +106,7 @@ class VisualPlayPosition : public QObject {
     static QMap<QString, QWeakPointer<VisualPlayPosition>> m_listVisualPlayPosition;
     // Time info from the Sound device, updated just after audio callback is called
     static double m_dCallbackEntryToDacSecs;
+    static std::atomic<double> s_outputDelaySecs;
     // Time stamp for m_timeInfo in main CPU time
     static PerformanceTimer m_timeInfoTime;
 };

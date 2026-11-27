@@ -134,7 +134,8 @@ Rectangle {
             color: Theme.textMutedColor
             font.family: Theme.fontFamily
             font.pixelSize: Theme.textFontPixelSize - 3
-            font.bold: true
+            font.letterSpacing: Theme.capsLetterSpacing
+            font.weight: Theme.weightLabel
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
@@ -161,7 +162,7 @@ Rectangle {
             color: "#4ee04e"
             font.family: Theme.fontFamily
             font.pixelSize: Theme.textFontPixelSize - 2
-            font.bold: true
+            font.weight: Theme.weightLabel
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {

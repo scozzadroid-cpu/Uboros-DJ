@@ -100,7 +100,7 @@ Rectangle {
             color: Theme.textMutedColor
             font.family: Theme.fontFamily
             font.pixelSize: Qt.platform.os === "android" ? 10 : 12
-            font.weight: Font.Medium
+            font.weight: Theme.weightBody
         }
     }
 
@@ -174,9 +174,9 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
                 font.family: Theme.fontFamily
                 font.capitalization: Font.AllUppercase
-                font.letterSpacing: 0.5
+                font.letterSpacing: Theme.capsLetterSpacing
                 font.pixelSize: 11
-                font.weight: Font.Bold
+                font.weight: horizontalHeader.sortingColumn == index ? Theme.weightStrong : Theme.weightLabel
                 // The sorted column is brighter
                 color: horizontalHeader.sortingColumn == index ? Theme.white : Theme.textMutedColor
             }
@@ -603,7 +603,7 @@ Rectangle {
             color: Theme.white
             font.family: Theme.fontFamily
             font.pixelSize: Theme.textFontPixelSize
-            font.bold: true
+            font.weight: Theme.weightLabel
         }
     }
 }

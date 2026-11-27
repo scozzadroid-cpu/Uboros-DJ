@@ -82,7 +82,7 @@ GridLayout {
                 Layout.fillWidth: true
                 color: Theme.white
                 elide: Text.ElideRight
-                font.bold: true
+                font.weight: Theme.weightLabel
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeBody
                 maximumLineCount: 2

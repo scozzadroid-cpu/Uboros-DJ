@@ -12,9 +12,13 @@
 // Plain C++ (no Qt) so that it can also be built as a command line test.
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "stems/separator.h"
@@ -107,6 +111,17 @@ class TrackSeparator : public Separator {
     explicit TrackSeparator(HtdemucsNet* pNet, double overlap = 0.25);
     TrackSeparator(SegmentNet* pNet, double overlap);
     ~TrackSeparator() override;
+    SegmentTimes lastSegmentTimes() const override {
+        SegmentTimes t = m_lastTimes;
+        t.postMs = m_lastPostMs.load(std::memory_order_relaxed); // of the last segment that finished
+        return t;
+    }
+    /// Finish the CPU part of a segment (de-normalization, iSTFT, overlap-add, output) on a
+    /// second thread while the next segment runs on the GPU. The result is the same as without.
+    void setPipelined(bool on) {
+        m_pipelined = on;
+    }
+    void flush() override;
 
     void setTrack(const float* interleaved, long frames) override;
 
@@ -119,9 +134,8 @@ class TrackSeparator : public Separator {
     long segmentOffset(int segment) const {
         return m_offsets[segment];
     }
-    bool isSegmentDone(int segment) const override {
-        return m_done[segment];
-    }
+    /// True when the segment is finished or already handed to processSegment()
+    bool isSegmentDone(int segment) const override;
     int doneCount() const override;
     int segmentAt(long frame) const override;
 
@@ -158,7 +172,13 @@ class TrackSeparator : public Separator {
     double m_mean = 0;
     double m_std = 1;
     std::vector<long> m_offsets;
-    std::vector<bool> m_done;
+    // m_done: finished (output emitted), set by the thread that finishes the segment;
+    // m_claimed: handed to processSegment(), may still be in flight
+    mutable std::mutex m_stateMutex;
+    std::vector<char> m_done;
+    std::vector<char> m_claimed;
+    SegmentTimes m_lastTimes;
+    std::atomic<double> m_lastPostMs{0};
     /// Output of each segment, [kStemCount][2][length], freed once all its
     /// frames are final
     std::vector<std::vector<float>> m_segmentOut;
@@ -168,7 +188,27 @@ class TrackSeparator : public Separator {
     struct Fft;
     std::unique_ptr<Fft> m_pFft;
     // Work buffers (one segment)
-    std::vector<float> m_mix, m_mag, m_x, m_xt, m_stem, m_emit;
+    std::vector<float> m_mix, m_mag, m_mixn, m_magn, m_xt, m_stem, m_emit;
+    // Network outputs of two segments (the CPU part of one reads a set while the next network
+    // run writes the other)
+    std::vector<float> m_xBuf[2], m_xtBuf[2];
+    int m_bufIndex = 0;
+    std::unique_ptr<Fft> m_pFftPost; // iSTFT context of the second thread (FFTW plans are not shared)
+
+    // CPU part of the segments in the background (one task at a time, in order)
+    bool m_pipelined = true;
+    std::thread m_postThread;
+    std::mutex m_postMutex;
+    std::condition_variable m_postCv;
+    std::function<void()> m_postTask;
+    bool m_postBusy = false;
+    std::atomic<bool> m_postQuit{false};
+    void submitPost(std::function<void()> task);
+    void waitPost();
+    bool allClaimed() const;
+    /// De-normalization, iSTFT and output of a segment whose network output is in buffer set b
+    bool postProcess(int segment, int b, long length, long trim, double magMean, double magStd,
+            double mixMean, double mixStd, const Output& output);
 };
 
 } // namespace stems

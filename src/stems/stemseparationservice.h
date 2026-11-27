@@ -17,6 +17,15 @@
 //   stem_progress   -1 no instant stems, 0..1 share of the track separated
 //   stems_ready     1 if the stems at the play position are usable (real
 //                   stem files and sidecars: always 1)
+//
+// [Stems] controls of the stems kept next to the tracks (StemStore):
+//   keep_stems       keep the stems separated on the phone next to the track
+//   orphan_stems     stem files left by tracks that are gone or changed
+//   orphan_analyses  the same for the analyses of the drives (MIXXX/ANLZ)
+//   orphan_bytes     their size
+//   orphan_busy      1 looking for them, 2 deleting them
+//   orphan_scan      set to 1: look for them again (at most every 5 minutes)
+//   orphan_cleanup   set to 1: delete them (waits for the decks to stop)
 
 #include <QList>
 #include <QObject>
@@ -47,6 +56,7 @@ class HtdemucsNet;
 class SpleeterNet;
 class ScnetNet;
 class TrackSeparator;
+class StemStore;
 
 /// Whether decks open tracks without stems as progressive stem tracks
 /// ([Stems],InstantStems, default on). Any thread.
@@ -73,7 +83,8 @@ class StemSeparationService : public QObject {
     void slotDeckLoaded(const QString& group,
             TrackPointer pTrack,
             std::shared_ptr<StemCache> pCache,
-            bool realStems);
+            bool realStems,
+            const QString& stemFile);
     void slotUpdateControls();
 
   private:
@@ -160,6 +171,15 @@ class StemSeparationService : public QObject {
     /// only): 0 nothing, 1 separating the track of a deck, 2 speed test,
     /// 3 best quality pass with the decks stopped
     ControlObject* m_pBusy = nullptr;
+    // The stems kept next to the tracks (see the controls on top)
+    std::unique_ptr<StemStore> m_pStore;
+    ControlObject* m_pKeepStems = nullptr;
+    ControlObject* m_pOrphanStems = nullptr;
+    ControlObject* m_pOrphanAnalyses = nullptr;
+    ControlObject* m_pOrphanBytes = nullptr;
+    ControlObject* m_pOrphanBusy = nullptr;
+    ControlObject* m_pOrphanScan = nullptr;
+    ControlObject* m_pOrphanCleanup = nullptr;
     // Set by the destructor: the speed test does not hold the exit up
     std::atomic<bool> m_quitting{false};
     // Measured speeds read by liveLevel() / bestLevel() (any thread)

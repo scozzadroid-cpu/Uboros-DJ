@@ -229,20 +229,42 @@ CommonStems.padPress = function(deck, padNumber) {
 
 // ------------------------------------------------------------ stem volumes
 
-/** Knob position (0..1) -> stem volume: right half = full, left half = down to silence */
+// The volume of a stem has three knob positions: left end = 0 (silent), middle =
+// 1 (normal volume), right end = maxGain (boosted). The deck shows it as a
+// percentage of the normal volume: 0 .. 100 .. 200.
+// maxGain must be the maximum of the control [ChannelN_StemK],volume (engine,
+// kStemMaxGain in enginedeck.cpp): 2.0 = +6 dB.
+CommonStems.maxGain = 2.0;
+// Knob travel around the middle (0..1) that counts as exactly the normal volume
+CommonStems.centerDeadZone = 0.02;
+
+/**
+ * Knob position (0..1) -> stem volume: left half = from silence (0) up to normal
+ * (1), a small dead zone around the middle = normal, right half = from normal up
+ * to maxGain (even steps in dB).
+ */
 CommonStems.volumeFromKnob = function(knob) {
-    if (knob >= 0.5) {
+    const dz = CommonStems.centerDeadZone;
+    const k = Math.min(Math.max(knob, 0), 1);
+    if (k < 0.5 - dz) {
+        return Math.pow(k / (0.5 - dz), 1.5);
+    }
+    if (k <= 0.5 + dz) {
         return 1;
     }
-    return Math.pow(Math.max(knob, 0) / 0.5, 1.5);
+    return Math.pow(CommonStems.maxGain, (k - 0.5 - dz) / (0.5 - dz));
 };
 
-/** Inverse of volumeFromKnob (the knob position of the left half) */
+/** Inverse of volumeFromKnob (the middle of the knob for the normal volume) */
 CommonStems.knobFromVolume = function(volume) {
-    if (volume >= 0.999) {
+    const dz = CommonStems.centerDeadZone;
+    if (Math.abs(volume - 1) < 0.001) {
         return 0.5;
     }
-    return 0.5 * Math.pow(Math.max(volume, 0), 1 / 1.5);
+    if (volume < 1) {
+        return (0.5 - dz) * Math.pow(Math.max(volume, 0), 1 / 1.5);
+    }
+    return 0.5 + dz + (0.5 - dz) * Math.log(Math.min(volume, CommonStems.maxGain)) / Math.log(CommonStems.maxGain);
 };
 
 CommonStems.pickups = {};
@@ -291,14 +313,11 @@ CommonStems.setVolumeFromKnob = function(deck, stems, knob, options) {
         if (!state.picked) {
             const volume = Number(engine.getValue(CommonStems.stemGroup(deck, valid[0]), "volume"));
             const target = CommonStems.knobFromVolume(volume);
-            const tol = CommonStems.pickupTolerance;
-            let reached;
-            if (volume >= 0.999) {
-                reached = knob >= 0.5 - tol;
-            } else {
-                reached = Math.abs(knob - target) <= tol ||
-                    (state.last !== undefined && (state.last - target) * (knob - target) <= 0);
-            }
+            // The whole middle of the knob is the normal volume
+            const tol = CommonStems.pickupTolerance +
+                (Math.abs(volume - 1) < 0.001 ? CommonStems.centerDeadZone : 0);
+            const reached = Math.abs(knob - target) <= tol ||
+                (state.last !== undefined && (state.last - target) * (knob - target) <= 0);
             state.last = knob;
             if (!reached) {
                 return false;

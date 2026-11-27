@@ -146,6 +146,53 @@ Rectangle {
         return root.italian ? it : en;
     }
 
+    // Silent notice: stems or analyses kept for tracks that are gone or
+    // changed (StemStore looks for them while no deck plays). Shown only when
+    // there are some; the Stems page proposes to delete them.
+    component OrphanNotice: Skin.DashboardAction {
+        readonly property bool italian: Qt.locale().name.startsWith("it")
+        readonly property int stems: Math.round(orphanStems.value)
+        readonly property int analyses: Math.round(orphanAnalyses.value)
+        readonly property real bytes: orphanBytes.value
+
+        subtitle: {
+            const size = bytes >= 1024 * 1024 * 1024 ? (bytes / (1024 * 1024 * 1024)).toFixed(1) + " GB" : Math.max(0.1, bytes / (1024 * 1024)).toFixed(1) + " MB";
+            if (italian)
+                return stems + " stem e " + analyses + " analisi di brani che non ci sono più o sono cambiati, " + size + ". Tocca per pulire";
+            return qsTr("%1 stem files and %2 analyses of tracks that are gone or changed, %3. Tap to clean up").arg(stems).arg(analyses).arg(size);
+        }
+        title: italian ? "File rimasti senza brano" : qsTr("Files left without their track")
+        visible: stems + analyses > 0
+
+        // At most every 5 minutes (the store ignores the others)
+        Component.onCompleted: orphanScan.value = 1
+
+        Mixxx.ControlProxy {
+            id: orphanStems
+
+            group: "[Stems]"
+            key: "orphan_stems"
+        }
+        Mixxx.ControlProxy {
+            id: orphanAnalyses
+
+            group: "[Stems]"
+            key: "orphan_analyses"
+        }
+        Mixxx.ControlProxy {
+            id: orphanBytes
+
+            group: "[Stems]"
+            key: "orphan_bytes"
+        }
+        Mixxx.ControlProxy {
+            id: orphanScan
+
+            group: "[Stems]"
+            key: "orphan_scan"
+        }
+    }
+
     Loader {
         id: narrowLoader
 
@@ -242,7 +289,7 @@ Rectangle {
                             Text {
                                 Layout.fillWidth: true
                                 color: Theme.white
-                                font.bold: true
+                                font.weight: Theme.weightLabel
                                 font.pixelSize: 16
                                 text: root.deviceCount > 0 ? (root.italian ? "Torna alla vista DJ" : qsTr("Back to the DJ view")) : (root.italian ? "Apri la vista DJ senza controller" : qsTr("Open the DJ view without a controller"))
                                 wrapMode: Text.WordWrap
@@ -460,7 +507,7 @@ Rectangle {
                                 Layout.fillWidth: true
                                 dot: Mixxx.AppUpdater.supported && (Mixxx.AppUpdater.state === "available" || Mixxx.AppUpdater.state === "ready" || Mixxx.AppUpdater.state === "downloading") ? Theme.yellow : "transparent"
                                 key: "updates"
-                                title: root.tr("Updates & help", "Aggiornamenti e aiuto")
+                                title: Mixxx.AppUpdater.supported ? root.tr("Updates & help", "Aggiornamenti e aiuto") : root.tr("Help", "Aiuto")
                             }
                         }
                     }
@@ -491,7 +538,7 @@ Rectangle {
                                 Layout.fillWidth: true
                                 color: Theme.white
                                 elide: Text.ElideRight
-                                font.bold: true
+                                font.weight: Theme.weightLabel
                                 font.pixelSize: 15
                                 text: root.deviceCount > 0 ? root.tr("Back to the DJ view", "Torna alla vista DJ") : root.tr("Open the DJ view", "Apri la vista DJ")
                             }
@@ -542,7 +589,7 @@ Rectangle {
 
                 Text {
                     color: Theme.accentColor
-                    font.bold: true
+                    font.weight: Theme.weightLabel
                     font.capitalization: Font.AllUppercase
                     font.letterSpacing: 1.2
                     font.pixelSize: 12
@@ -558,6 +605,11 @@ Rectangle {
                     knownDevices: root.knownDevices
                     openedByUser: root.openedByUser
                     unknownDevices: root.unknownDevices
+                }
+                OrphanNotice {
+                    Layout.fillWidth: true
+
+                    onClicked: root.openMaintenance(root.tr("Stems", "Stem"), "stems")
                 }
                 Repeater {
                     model: Mixxx.Plugins.dashboardSections
@@ -647,13 +699,18 @@ Rectangle {
                 openedByUser: root.openedByUser
                 unknownDevices: root.unknownDevices
             }
+            OrphanNotice {
+                Layout.fillWidth: true
+
+                onClicked: root.openMaintenance(root.tr("Stems", "Stem"), "stems")
+            }
 
                 // The settings that are changed most, one tap each (also in the DJ view:
                 // gear button / drag the toolbar down)
                 Text {
                     Layout.topMargin: 6
                     color: Theme.accentColor
-                    font.bold: true
+                    font.weight: Theme.weightLabel
                     font.capitalization: Font.AllUppercase
                     font.letterSpacing: 1.2
                     font.pixelSize: 12
@@ -666,7 +723,7 @@ Rectangle {
                 Text {
                     Layout.topMargin: 6
                     color: Theme.accentColor
-                    font.bold: true
+                    font.weight: Theme.weightLabel
                     font.capitalization: Font.AllUppercase
                     font.letterSpacing: 1.2
                     font.pixelSize: 12
@@ -753,8 +810,8 @@ Rectangle {
                         readonly property bool updateWaiting: Mixxx.AppUpdater.supported && (Mixxx.AppUpdater.state === "available" || Mixxx.AppUpdater.state === "ready" || Mixxx.AppUpdater.state === "downloading")
 
                         accent: updateWaiting ? Theme.yellow : Theme.accentColor
-                        subtitle: updateWaiting ? root.tr("Update %1 available", "Aggiornamento %1 disponibile").arg(Mixxx.AppUpdater.availableVersion) : root.tr("Tutorial, automatic updates", "Tutorial, aggiornamenti automatici")
-                        title: root.tr("Updates & help", "Aggiornamenti e aiuto")
+                        subtitle: updateWaiting ? root.tr("Update %1 available", "Aggiornamento %1 disponibile").arg(Mixxx.AppUpdater.availableVersion) : (Mixxx.AppUpdater.supported ? root.tr("Tutorial, automatic updates", "Tutorial, aggiornamenti automatici") : root.tr("Tutorial, maintenance", "Tutorial, manutenzione"))
+                        title: Mixxx.AppUpdater.supported ? root.tr("Updates & help", "Aggiornamenti e aiuto") : root.tr("Help", "Aiuto")
 
                         onClicked: root.openMaintenance(title, "updates")
                     }

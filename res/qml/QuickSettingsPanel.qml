@@ -33,7 +33,7 @@ Popup {
         Text {
             Layout.fillWidth: true
             color: Theme.accentColor
-            font.bold: true
+            font.weight: Theme.weightLabel
             font.capitalization: Font.AllUppercase
             font.letterSpacing: 1.2
             font.pixelSize: 12

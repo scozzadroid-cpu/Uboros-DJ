@@ -248,6 +248,10 @@ void QmlSoundManagerProxy::clearInputs() {
     m_config.clearInputs();
 }
 
+QString QmlSoundManagerProxy::bluetoothOutputName() const {
+    return m_pSoundManager->bluetoothOutputName();
+}
+
 bool QmlSoundManagerProxy::hasMicInputs() {
     return m_config.hasMicInputs();
 }

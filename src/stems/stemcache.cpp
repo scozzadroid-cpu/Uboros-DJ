@@ -45,6 +45,15 @@ QString cacheDir() {
 constexpr qint64 kMaxCacheBytes = qint64(3) << 30;
 constexpr qint64 kMinFreeBytes = qint64(2) << 30;
 
+QString cachePath(const QString& trackLocation) {
+    const QByteArray hash = QCryptographicHash::hash(
+            trackLocation.toUtf8(), QCryptographicHash::Sha1)
+                                    .toHex()
+                                    .left(24);
+    return cacheDir() + QChar('/') + QString::fromLatin1(hash) +
+            QStringLiteral(".stemcache");
+}
+
 QMutex s_openMutex;
 QHash<QString, int> s_openPaths; // caches mapped right now (per deck), never removed
 
@@ -104,12 +113,7 @@ std::shared_ptr<StemCache> StemCache::open(const QString& trackLocation,
         return nullptr;
     }
     QDir().mkpath(cacheDir());
-    const QByteArray hash = QCryptographicHash::hash(
-            trackLocation.toUtf8(), QCryptographicHash::Sha1)
-                                    .toHex()
-                                    .left(24);
-    const QString path = cacheDir() + QChar('/') + QString::fromLatin1(hash) +
-            QStringLiteral(".stemcache");
+    const QString path = cachePath(trackLocation);
     {
         QMutexLocker locker(&s_openMutex);
         ++s_openPaths[QFileInfo(path).absoluteFilePath()];
@@ -124,6 +128,11 @@ std::shared_ptr<StemCache> StemCache::open(const QString& trackLocation,
     // The modification time orders the caches by last use
     pCache->m_file.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
     return pCache;
+}
+
+// static
+bool StemCache::exists(const QString& trackLocation) {
+    return QFile::exists(cachePath(trackLocation));
 }
 
 bool StemCache::map(int sampleRate) {
@@ -253,6 +262,22 @@ void StemCache::write(long start, long count, const float* stems, Level level) {
     }
     if (changed) {
         m_generation.fetch_add(1, std::memory_order_acq_rel);
+    }
+}
+
+void StemCache::readDrumsVocals(long start, long count, int16_t* out4) const {
+    for (long i = 0; i < count; ++i) {
+        const long frame = start + i;
+        int16_t* o = out4 + i * 4;
+        if (frame < 0 || frame >= m_frames) {
+            o[0] = o[1] = o[2] = o[3] = 0;
+            continue;
+        }
+        const int16_t* s = m_pData + frame * kSlots;
+        o[0] = s[0];
+        o[1] = s[1];
+        o[2] = s[4];
+        o[3] = s[5];
     }
 }
 

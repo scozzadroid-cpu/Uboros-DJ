@@ -39,7 +39,8 @@ AbstractButton {
             verticalAlignment: Text.AlignVCenter
             font.family: Theme.fontFamily
             font.capitalization: Font.AllUppercase
-            font.bold: true
+            font.letterSpacing: Theme.capsLetterSpacing
+            font.weight: Theme.weightLabel
             font.pixelSize: Theme.buttonFontPixelSize
             color: Theme.white
         }

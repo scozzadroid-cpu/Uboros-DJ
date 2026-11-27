@@ -22,6 +22,10 @@ AbstractButton {
     // Height of the drawn button when the button itself is taller (a bigger
     // touch target in a bar, see main.qml); 0 = as tall as the button
     property real visualHeight: 0
+    // Icon and text together (Dashboard): the icon sits before the text and
+    // the two are centered as one; with only one of them it is centered
+    readonly property bool iconAndText: !!root.text && icon.source.toString() !== ""
+    readonly property real iconSpacing: 6
 
     implicitHeight: 26
     implicitWidth: Math.max(52, label.implicitWidth + 20)
@@ -59,11 +63,12 @@ AbstractButton {
         Label {
             id: label
             anchors.fill: parent
+            leftPadding: root.iconAndText ? icon.width + root.iconSpacing : 0
             color: root.foregroundColor
-            font.bold: true
+            font.weight: Theme.weightLabel
             font.capitalization: Font.AllUppercase
             font.family: Theme.fontFamily
-            font.letterSpacing: 0.5
+            font.letterSpacing: Theme.capsLetterSpacing
             font.pixelSize: Theme.buttonFontPixelSize
             horizontalAlignment: Text.AlignHCenter
             text: root.text
@@ -72,7 +77,10 @@ AbstractButton {
         }
         Image {
             id: image
-            anchors.centerIn: parent
+            anchors.centerIn: root.iconAndText ? undefined : parent
+            anchors.verticalCenter: root.iconAndText ? parent.verticalCenter : undefined
+            // Before the text, which is centered in the room after the icon
+            x: root.iconAndText ? Math.round((parent.width + label.leftPadding - label.contentWidth) / 2 - root.iconSpacing - width) : 0
             asynchronous: true
             fillMode: Image.PreserveAspectFit
             height: icon.height

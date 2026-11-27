@@ -39,6 +39,22 @@ class Separator {
     /// its neighbours are then not output either
     virtual void skipSegment(int /*segment*/) {
     }
+    /// Waits until the work of the segments already handed to processSegment() is finished
+    /// (a separator may finish the CPU part of a segment in the background while the next
+    /// segment runs on the GPU). Cheap when nothing is pending.
+    virtual void flush() {
+    }
+    /// Milliseconds of the last processSegment(): CPU before the network (copy, STFT,
+    /// normalization), the network, CPU after it (de-normalization, iSTFT, overlap-add,
+    /// output). All 0 when the separator does not measure them.
+    struct SegmentTimes {
+        double preMs = 0;
+        double netMs = 0;
+        double postMs = 0;
+    };
+    virtual SegmentTimes lastSegmentTimes() const {
+        return {};
+    }
 };
 
 } // namespace stems

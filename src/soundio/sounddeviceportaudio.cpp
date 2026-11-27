@@ -85,6 +85,28 @@ int paV19CallbackClkRef(const void *inputBuffer, void *outputBuffer,
             (const CSAMPLE*) inputBuffer, timeInfo, statusFlags);
 }
 
+int paV19CallbackBurst(const void* inputBuffer,
+        void* outputBuffer,
+        unsigned long framesPerBuffer,
+        const PaStreamCallbackTimeInfo* timeInfo,
+        PaStreamCallbackFlags statusFlags,
+        void* soundDevice) {
+    Q_UNUSED(inputBuffer);
+    Q_UNUSED(timeInfo);
+    return static_cast<SoundDevicePortAudio*>(soundDevice)->callbackProcessBurst(
+            static_cast<SINT>(framesPerBuffer),
+            static_cast<CSAMPLE*>(outputBuffer),
+            statusFlags);
+}
+
+// Burst mode: margin of the FIFO of a Bluetooth output that follows the clock
+// of another device. Android fills a Bluetooth stream in bursts (several
+// buffers back to back every 20-40 ms): the margin must hold a burst.
+constexpr double kBurstFifoMs = 60;
+// Running average of the FIFO fill: weight of a new callback (time constant
+// of ~1000 callbacks, a few seconds)
+constexpr double kBurstAverageWeight = 1.0 / 1024;
+
 const QRegularExpression kAlsaHwDeviceRegex("(.*) \\((plug)?(hw:(\\d)+(,(\\d)+))?\\)");
 
 const QString kAppGroup = QStringLiteral("[App]");
@@ -292,10 +314,49 @@ SoundDeviceStatus SoundDevicePortAudio::open(bool isClkRefDevice, int syncBuffer
 
     m_syncBuffers = syncBuffers;
 
+#ifdef __ANDROID__
+    // A Bluetooth output that follows the clock of another device (main on a
+    // Bluetooth speaker, headphones on the DJ controller) is called in bursts:
+    // the fill of its FIFO swings by tens of milliseconds. The drift correction
+    // below keeps a margin of one buffer and would correct (and crackle) all
+    // the time: keep a margin of kBurstFifoMs and correct only the slow drift
+    // between the two clocks (callbackProcessBurst).
+    const bool burst = !isClkRefDevice && m_outputParams.channelCount > 0 &&
+            m_inputParams.channelCount == 0 &&
+            framesPerBuffer != paFramesPerBufferUnspecified &&
+            SoundManager::isBluetoothOutput(m_deviceId.name);
+#else
+    const bool burst = false;
+#endif
+    m_burstTargetFill = 0;
+
     // Create the callback function pointer.
     PaStreamCallback* pCallback = nullptr;
     if (isClkRefDevice) {
         pCallback = paV19CallbackClkRef;
+    } else if (burst) {
+        pCallback = paV19CallbackBurst;
+        // Not 0: writeProcess() must not poll the stream
+        m_syncBuffers = 1;
+        const int targetFrames = std::max(static_cast<int>(framesPerBuffer) * 2,
+                static_cast<int>(m_sampleRate.toDouble() * kBurstFifoMs / 1000));
+        m_burstTargetFill = targetFrames * m_outputParams.channelCount;
+        m_burstAverageFill = m_burstTargetFill;
+        m_burstCooldown = 0;
+        m_outputFifo = std::make_unique<FIFO<CSAMPLE>>(m_burstTargetFill * 2 +
+                m_outputParams.channelCount * static_cast<int>(framesPerBuffer));
+        // Start with the margin full of silence
+        CSAMPLE* dataPtr1;
+        ring_buffer_size_t size1;
+        CSAMPLE* dataPtr2;
+        ring_buffer_size_t size2;
+        (void)m_outputFifo->aquireWriteRegions(
+                m_burstTargetFill, &dataPtr1, &size1, &dataPtr2, &size2);
+        SampleUtil::clear(dataPtr1, size1);
+        SampleUtil::clear(dataPtr2, size2);
+        m_outputFifo->releaseWriteRegions(m_burstTargetFill);
+        qInfo() << "Burst mode output (Bluetooth):" << m_deviceId.name << "margin"
+                << kBurstFifoMs << "ms";
     } else if (framesPerBuffer == paFramesPerBufferUnspecified) {
         m_syncBuffers = 1;
         // This happens in case of JACK, where PortAudio creates artificial
@@ -429,6 +490,15 @@ SoundDeviceStatus SoundDevicePortAudio::open(bool isClkRefDevice, int syncBuffer
     double currentLatencyMSec = streamDetails->outputLatency * 1000;
     qDebug() << "   Actual sample rate: " << m_sampleRate << "Hz, latency:"
              << currentLatencyMSec << "ms";
+#ifdef PA_USE_OBOE
+    if (m_deviceTypeId == PaHostApiTypeId::paOboe && m_outputParams.channelCount > 0) {
+        // The Android device the stream really plays on (with the real id
+        // registered, the configured one; 0 = chosen by Android)
+        qInfo() << "Output" << m_deviceId.name << "opened on Android device id"
+                << PaOboe_GetOutputDeviceId(pStream)
+                << (isClkRefDevice ? "(clock reference)" : "");
+    }
+#endif
 
     if (isClkRefDevice) {
         // Update the samplerate and latency ControlObjects, which allow the
@@ -922,6 +992,72 @@ int SoundDevicePortAudio::callbackProcessDrift(
         }
     }
     return m_callbackResult.load(std::memory_order_acquire);
+}
+
+int SoundDevicePortAudio::callbackProcessBurst(const SINT framesPerBuffer,
+        CSAMPLE* out,
+        PaStreamCallbackFlags statusFlags) {
+    if (statusFlags & paOutputUnderflow) {
+        m_pSoundManager->underflowHappened(7);
+    }
+    const int channels = m_outputParams.channelCount;
+    const int chunk = framesPerBuffer * channels;
+    const int readAvailable = m_outputFifo->readAvailable();
+
+    // The fill swings with the bursts: only its average tells the drift of
+    // the two clocks. One frame dropped or repeated, then a pause of 16
+    // callbacks (~15 frames per second with 4 ms buffers, ~300 ppm, far more
+    // than two crystals drift) or 4 while far from the target.
+    m_burstAverageFill += (readAvailable - m_burstAverageFill) * kBurstAverageWeight;
+    const double offset = m_burstAverageFill - m_burstTargetFill;
+    int correction = 0; // 1 = drop a frame, -1 = repeat a frame
+    if (m_burstCooldown > 0) {
+        --m_burstCooldown;
+    } else if (offset > 2 * chunk) {
+        correction = 1;
+    } else if (offset < -2 * chunk) {
+        correction = -1;
+    }
+    if (correction != 0) {
+        // Faster while far from the target (e.g. after the first burst)
+        m_burstCooldown = std::abs(offset) > 8 * chunk ? 4 : 16;
+        m_burstAverageFill -= correction * channels;
+    }
+
+    if (correction > 0 && readAvailable >= chunk + channels) {
+        m_outputFifo->read(out, chunk);
+        m_outputFifo->releaseReadRegions(channels);
+    } else if (correction < 0 && framesPerBuffer >= 2 && readAvailable >= chunk - channels) {
+        m_outputFifo->read(out, chunk - channels);
+        SampleUtil::copy(&out[chunk - channels], &out[chunk - 2 * channels], channels);
+    } else if (readAvailable >= chunk) {
+        m_outputFifo->read(out, chunk);
+    } else if (readAvailable > 0) {
+        m_outputFifo->read(out, readAvailable);
+        SampleUtil::clear(&out[readAvailable], chunk - readAvailable);
+        m_pSoundManager->underflowHappened(10);
+    } else {
+        SampleUtil::clear(out, chunk);
+        m_pSoundManager->underflowHappened(11);
+    }
+    return m_callbackResult.load(std::memory_order_acquire);
+}
+
+double SoundDevicePortAudio::measuredOutputLatencyMs() const {
+#ifdef PA_USE_OBOE
+    PaStream* pStream = m_pStream.load(std::memory_order_acquire);
+    if (pStream && m_deviceTypeId == PaHostApiTypeId::paOboe && m_outputParams.channelCount > 0) {
+        return PaOboe_GetOutputLatencyMs(pStream);
+    }
+#endif
+    return -1;
+}
+
+double SoundDevicePortAudio::fifoLatencyMs() const {
+    if (m_burstTargetFill <= 0 || m_outputParams.channelCount <= 0 || !m_sampleRate.isValid()) {
+        return 0;
+    }
+    return m_burstTargetFill / m_outputParams.channelCount / m_sampleRate.toDouble() * 1000;
 }
 
 int SoundDevicePortAudio::callbackProcess(const SINT framesPerBuffer,

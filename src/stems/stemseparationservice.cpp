@@ -22,6 +22,7 @@
 #include "stems/scnet.h"
 #include "stems/spleeter.h"
 #include "stems/stemcache.h"
+#include "stems/stemstore.h"
 #include "track/track.h"
 #include "util/logger.h"
 #include "soundio/audiocallbackstats.h"
@@ -39,6 +40,7 @@ const ConfigKey kInstantStemsKey(kStemsGroup, QStringLiteral("InstantStems"));
 const ConfigKey kQualityKey(kStemsGroup, QStringLiteral("Quality"));
 const ConfigKey kBestWhenIdleKey(kStemsGroup, QStringLiteral("BestWhenIdle"));
 const ConfigKey kLiveStemsKey(kStemsGroup, QStringLiteral("LiveStems"));
+const ConfigKey kKeepStemsKey(kStemsGroup, QStringLiteral("KeepStems"));
 // Speed test (multiple of real time, 0 = not measured) and the revision of the
 // test they come from: raised when models or kernels change, the test then runs again
 const ConfigKey kSpeedLightKey(kStemsGroup, QStringLiteral("SpeedLight"));
@@ -182,6 +184,50 @@ StemSeparationService::StemSeparationService(
     m_pBusy = new ControlObject(ConfigKey(kStemsGroup, QStringLiteral("busy")));
     m_pBusy->setParent(this);
     m_pBusy->setReadOnly();
+    // The stems kept next to the tracks; a restore that ends lets the
+    // separation of that track go on
+    m_pStore = std::make_unique<StemStore>([this]() {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_wake.notify_all();
+    });
+    m_pKeepStems = new ControlObject(ConfigKey(kStemsGroup, QStringLiteral("keep_stems")));
+    m_pKeepStems->setParent(this);
+    m_pKeepStems->set(m_pConfig->getValue(kKeepStemsKey, true) ? 1 : 0);
+    m_pStore->setKeepStems(m_pKeepStems->get() > 0);
+    connect(m_pKeepStems, &ControlObject::valueChanged, this, [this](double value) {
+        m_pConfig->setValue(kKeepStemsKey, value > 0 ? 1 : 0);
+        m_pConfig->save();
+        m_pStore->setKeepStems(value > 0);
+        kLogger.info() << "Keep the stems next to the tracks:" << (value > 0 ? "on" : "off");
+    });
+    const auto makeReadOnly = [this](const char* name) {
+        auto* pControl = new ControlObject(ConfigKey(kStemsGroup, QString::fromLatin1(name)));
+        pControl->setParent(this);
+        pControl->setReadOnly();
+        return pControl;
+    };
+    m_pOrphanStems = makeReadOnly("orphan_stems");
+    m_pOrphanAnalyses = makeReadOnly("orphan_analyses");
+    m_pOrphanBytes = makeReadOnly("orphan_bytes");
+    m_pOrphanBusy = makeReadOnly("orphan_busy");
+    // Buttons of the Dashboard (ControlProxy: valueChanged is emitted)
+    m_pOrphanScan = new ControlObject(ConfigKey(kStemsGroup, QStringLiteral("orphan_scan")));
+    m_pOrphanScan->setParent(this);
+    connect(m_pOrphanScan, &ControlObject::valueChanged, this, [this](double value) {
+        if (value > 0) {
+            m_pStore->requestScan(false);
+            m_pOrphanScan->set(0);
+        }
+    });
+    m_pOrphanCleanup = new ControlObject(ConfigKey(kStemsGroup, QStringLiteral("orphan_cleanup")));
+    m_pOrphanCleanup->setParent(this);
+    connect(m_pOrphanCleanup, &ControlObject::valueChanged, this, [this](double value) {
+        if (value > 0) {
+            kLogger.info() << "Deleting the files left behind (asked from the Dashboard)";
+            m_pStore->requestCleanup();
+            m_pOrphanCleanup->set(0);
+        }
+    });
     m_pSpeedTest = new ControlObject(ConfigKey(kStemsGroup, QStringLiteral("speed_test")));
     m_pSpeedTest->setParent(this);
     // From the Dashboard button (a ControlProxy). A set() on this object does not
@@ -243,6 +289,10 @@ StemSeparationService::~StemSeparationService() {
     if (m_thread.joinable()) {
         m_thread.join();
     }
+    // After the separation thread (it hands complete stems to the store);
+    // the store's thread may still call back (restore done): m_mutex and
+    // m_wake live until the end of this destructor
+    m_pStore.reset();
 }
 
 // static
@@ -254,11 +304,17 @@ void StemSeparationService::deckLoaded(const QString& group,
     if (!pService) {
         return;
     }
+    // Stems kept next to the track: looked for here, on the deck's reader
+    // thread, which is reading the drive anyway (not on the GUI thread)
+    QString stemFile;
+    if (pTrack && pCache && !realStems && !pCache->isComplete()) {
+        stemFile = StemStore::findStemFile(pTrack->getLocation());
+    }
     QMetaObject::invokeMethod(
             pService,
-            [pService, group, pTrack, pCache, realStems]() {
+            [pService, group, pTrack, pCache, realStems, stemFile]() {
                 if (pService) {
-                    pService->slotDeckLoaded(group, pTrack, pCache, realStems);
+                    pService->slotDeckLoaded(group, pTrack, pCache, realStems, stemFile);
                 }
             },
             Qt::QueuedConnection);
@@ -267,7 +323,8 @@ void StemSeparationService::deckLoaded(const QString& group,
 void StemSeparationService::slotDeckLoaded(const QString& group,
         TrackPointer pTrack,
         std::shared_ptr<StemCache> pCache,
-        bool realStems) {
+        bool realStems,
+        const QString& stemFile) {
     for (const auto& pDeck : m_decks) {
         if (pDeck->group != group) {
             continue;
@@ -283,6 +340,9 @@ void StemSeparationService::slotDeckLoaded(const QString& group,
         }
         pDeck->realStems = realStems;
         pDeck->starvedSeconds = 0;
+        // Before any separation is queued: the kept stems are copied in
+        // first (the cache waits as "restoring"), or a complete cache is kept
+        m_pStore->trackLoaded(group, pTrack, realStems ? nullptr : pCache, stemFile);
         if (pCache && pTrack) {
             auto pJob = std::make_shared<Job>();
             pJob->group = group;
@@ -387,7 +447,7 @@ void StemSeparationService::startIdleJobs() {
             continue;
         }
         const auto& pCache = pDeck->pJob->pCache;
-        if (pCache->minLevel(0, pCache->frames()) >= level) {
+        if (pCache->restoring() || pCache->minLevel(0, pCache->frames()) >= level) {
             continue;
         }
         auto pJob = std::make_shared<Job>();
@@ -420,6 +480,19 @@ void StemSeparationService::slotUpdateControls() {
                 ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("performance_mode")));
     }
     anyPlaying = anyPlaying || m_pPerformanceMode->toBool();
+    m_pStore->setPlaying(anyPlaying);
+    {
+        const StemStore::Orphans orphans = m_pStore->orphans();
+        const auto update = [](ControlObject* pControl, double value) {
+            if (pControl->get() != value) {
+                pControl->forceSet(value);
+            }
+        };
+        update(m_pOrphanStems, orphans.stems);
+        update(m_pOrphanAnalyses, orphans.analyses);
+        update(m_pOrphanBytes, static_cast<double>(orphans.bytes));
+        update(m_pOrphanBusy, orphans.busy);
+    }
     if (anyPlaying != m_anyPlaying.load(std::memory_order_relaxed)) {
         m_anyPlaying.store(anyPlaying, std::memory_order_relaxed);
         if (!anyPlaying) {
@@ -696,7 +769,11 @@ std::unique_ptr<Separator> StemSeparationService::makeSeparator(StemCache::Level
         return std::make_unique<TrackSeparator>(
                 static_cast<SegmentNet*>(m_pBestNet.get()), kOverlap);
     }
-    return std::make_unique<TrackSeparator>(m_pNet.get(), kOverlap);
+    auto pSeparator = std::make_unique<TrackSeparator>(m_pNet.get(), kOverlap);
+    // CPU part of a segment in the background while the GPU runs the next one; a file
+    // "no_pipeline" in the stems folder switches it off (comparisons, tests)
+    pSeparator->setPipelined(!QFile::exists(stemsDataDir() + QStringLiteral("/no_pipeline")));
+    return pSeparator;
 }
 
 namespace {
@@ -743,6 +820,7 @@ double StemSeparationService::measureSpeed(
         if (!pSeparator->processSegment(0, [](long, long, const float*) {})) {
             return 0;
         }
+        pSeparator->flush(); // one segment alone: count its CPU stage too
         const double seconds = std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - start)
                                        .count();
@@ -977,6 +1055,10 @@ std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* 
         if (pJob->idle != idle) {
             continue;
         }
+        if (pJob->pCache->restoring()) {
+            // Its kept stems are being copied in: then only what is missing
+            continue;
+        }
         if (!pJob->prepared) {
             m_nextJob = index + 1;
             *pSegment = -1;
@@ -1005,7 +1087,8 @@ bool StemSeparationService::hasRunnableJob() const {
     // Caller holds m_mutex
     const bool anyPlaying = m_anyPlaying.load(std::memory_order_relaxed);
     return std::any_of(m_jobs.begin(), m_jobs.end(), [anyPlaying](const auto& pJob) {
-        return pJob->cancelled.load() || !pJob->idle || !anyPlaying;
+        return pJob->cancelled.load() ||
+                (!pJob->pCache->restoring() && (!pJob->idle || !anyPlaying));
     });
 }
 
@@ -1020,6 +1103,7 @@ void StemSeparationService::workerLoop() {
     // must keep up with the play position.
     mixxx::demoteCurrentThreadToBackground(
             mixxx::kThreadNiceLowest, "StemSeparation");
+    std::shared_ptr<Job> pLastJob; // the job whose last segment may still be finishing on the CPU
     while (true) {
         std::shared_ptr<Job> pJob;
         int segment = -1;
@@ -1081,6 +1165,12 @@ void StemSeparationService::workerLoop() {
         const StemCache::Level level = pJob->level;
         // The audio dropout check is only about the separations that run
         // while decks may play
+        // Only one job writes into a deck's cache at a time: the background CPU stage of the
+        // previous job ends before a segment of another job starts
+        if (pLastJob && pLastJob != pJob && pLastJob->pSeparator) {
+            pLastJob->pSeparator->flush();
+        }
+        pLastJob = pJob;
         m_busy.store(!pJob->idle, std::memory_order_relaxed);
         const bool ok = pJob->pSeparator->processSegment(segment,
                 [pCache, level](long first, long count, const float* stems) {
@@ -1091,6 +1181,12 @@ void StemSeparationService::workerLoop() {
                 std::chrono::steady_clock::now() - start)
                                        .count();
         kLogger.debug() << pJob->group << "segment" << segment << "in" << seconds << "s";
+        if (const auto t = pJob->pSeparator->lastSegmentTimes(); t.netMs > 0 && pJob->pSeparator->doneCount() <= 6) {
+            // CPU before / network / CPU after, in ms (with the pipeline the CPU after runs in the background during the next segment)
+            kLogger.info() << pJob->group << "segment" << segment << "level" << int(level)
+                           << "pre" << int(t.preMs) << "ms, net" << int(t.netMs) << "ms, post (of the previous)"
+                           << int(t.postMs) << "ms, total" << int(seconds * 1000) << "ms";
+        }
         if (ok && seconds > 0 && !pJob->idle) {
             const double speed = pJob->pSeparator->segmentSeconds() / seconds;
             const double previous = m_speed.load(std::memory_order_relaxed);
@@ -1119,6 +1215,8 @@ void StemSeparationService::workerLoop() {
                 kLogger.info() << pJob->group << "Stems complete at level" << level
                                << (pJob->idle ? "(while no deck played)" : "")
                                << pJob->pTrack->getLocation();
+                // Next to the track, for the next time it is loaded
+                m_pStore->separationComplete(pJob->pTrack, pJob->pCache);
             }
             // The decoded track and the segments are not needed any more
             pJob->finished = true;

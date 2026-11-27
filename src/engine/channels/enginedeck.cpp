@@ -14,6 +14,15 @@
 #include "util/assert.h"
 #include "util/sample.h"
 
+namespace {
+#ifdef __STEM__
+// The volume of a stem goes from 0 (silent) through 1 (normal volume, the
+// middle of the knob) to this gain (the end of the knob): 2.0 = +6 dB, shown
+// as 200 on the deck
+constexpr double kStemMaxGain = 2.0;
+#endif
+} // namespace
+
 EngineDeck::EngineDeck(
         const ChannelHandleAndGroup& handleGroup,
         UserSettingsPointer pConfig,
@@ -69,11 +78,12 @@ EngineDeck::EngineDeck(
     m_stemGain.reserve(mixxx::kMaxSupportedStems);
     m_stemMute.reserve(mixxx::kMaxSupportedStems);
     for (int stemIdx = 0; stemIdx < mixxx::kMaxSupportedStems; stemIdx++) {
+        // Range 0..kStemMaxGain: the middle of a ControlPotmeter is its default
+        // value, so the middle of the knob is the normal volume (1.0)
         m_stemGain.emplace_back(std::make_unique<ControlPotmeter>(
-                ConfigKey(getGroupForStem(getGroup(), stemIdx), QStringLiteral("volume"))));
-        // The default value is ignored and override with the medium value by
-        // ControlPotmeter. This is likely a bug but fixing might have a
-        // disruptive impact, so setting the default explicitly
+                ConfigKey(getGroupForStem(getGroup(), stemIdx), QStringLiteral("volume")),
+                0.0,
+                kStemMaxGain));
         m_stemGain.back()->set(1.0);
         m_stemGain.back()->setDefaultValue(1.0);
         auto pMuteButton = std::make_unique<ControlPushButton>(

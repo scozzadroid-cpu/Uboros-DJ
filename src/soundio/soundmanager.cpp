@@ -6,12 +6,14 @@
 #include <portaudio.h>
 
 #include <QLibrary>
+#include <QSet>
 #include <QThread>
 #include <QtGlobal>
 #include <algorithm>
 #include <cstring> // for memcpy and strcmp
 
 #include "control/controlobject.h"
+#include "control/controlpushbutton.h"
 #include "engine/enginemixer.h"
 #include "engine/sidechain/enginenetworkstream.h"
 #include "moc_soundmanager.cpp"
@@ -26,6 +28,7 @@
 #include "util/sample.h"
 #include "util/versionstore.h"
 #include "vinylcontrol/defs_vinylcontrol.h"
+#include "waveform/visualplayposition.h"
 
 #ifdef Q_OS_IOS
 #include "soundio/soundmanagerios.h"
@@ -33,6 +36,8 @@
 #include <QtCore/private/qandroidextras_p.h>
 #include <jni.h>
 #include <pa_oboe.h>
+
+#include <sys/system_properties.h>
 
 #include <QJniEnvironment>
 #include <QJniObject>
@@ -49,6 +54,29 @@ typedef PaError (*SetJackClientName)(const char *name);
 namespace {
 
 const QString kAppGroup = QStringLiteral("[App]");
+const QString kSoundManagerGroup = QStringLiteral("[SoundManager]");
+
+#ifdef __ANDROID__
+// Names of the Bluetooth outputs registered by the last device scan
+QSet<QString>& bluetoothOutputNames() {
+    static QSet<QString> names;
+    return names;
+}
+
+// Test without a Bluetooth speaker: `adb shell setprop debug.uboros.fakebt 1`
+// (then restart the app) makes the built-in speaker count as a Bluetooth
+// output, opened on its own id (the earpiece is mono: no main on it)
+bool fakeBluetoothSpeaker() {
+    char value[PROP_VALUE_MAX] = {};
+    return __system_property_get("debug.uboros.fakebt", value) > 0 && value[0] == '1';
+}
+
+// AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, TYPE_BLE_HEADSET, TYPE_BLE_SPEAKER
+// (TYPE_BUILTIN_SPEAKER while testing, see fakeBluetoothSpeaker())
+bool isBluetoothOutputType(int type) {
+    return type == 8 || type == 26 || type == 27 || (type == 2 && fakeBluetoothSpeaker());
+}
+#endif
 
 #define CPU_OVERLOAD_DURATION 500 // in ms
 
@@ -82,7 +110,7 @@ int audioDeviceGeneration() {
     return generation;
 }
 
-// One "id|in|name" or "id|out|name" line per Android audio device
+// One "id|in|name|type" or "id|out|name|type" line per Android audio device
 QString audioDeviceList() {
     QJniObject context = QNativeInterface::QAndroidApplication::context();
     const QString list = QJniObject::callStaticObjectMethod(kAudioDeviceHelperClass,
@@ -100,7 +128,19 @@ QString audioDeviceList() {
 QStringList filterAudioDeviceList(const QString& list, const QSet<QString>& names) {
     QStringList lines;
     for (const QString& line : list.split(QChar('\n'), Qt::SkipEmptyParts)) {
-        if (names.contains(line.section(QChar('|'), 2))) {
+        if (names.contains(line.section(QChar('|'), 2, 2))) {
+            lines.append(line);
+        }
+    }
+    return lines;
+}
+
+// The lines of the Bluetooth outputs (speakers, headphones)
+QStringList bluetoothOutputLines(const QString& list) {
+    QStringList lines;
+    for (const QString& line : list.split(QChar('\n'), Qt::SkipEmptyParts)) {
+        if (line.section(QChar('|'), 1, 1) == QLatin1String("out") &&
+                isBluetoothOutputType(line.section(QChar('|'), 3, 3).toInt())) {
             lines.append(line);
         }
     }
@@ -176,6 +216,71 @@ SoundManager::SoundManager(UserSettingsPointer pConfig,
 
     m_pNetworkStream = QSharedPointer<EngineNetworkStream>(
             new EngineNetworkStream(2, 0));
+
+#ifdef __ANDROID__
+    // "Main on the Bluetooth speaker" (Dashboard > Audio), see effectiveConfig()
+    m_pBluetoothMain = std::make_unique<ControlPushButton>(
+            ConfigKey(kSoundManagerGroup, QStringLiteral("bluetooth_main")), true);
+    m_pBluetoothMain->setButtonMode(mixxx::control::ButtonMode::Toggle);
+    m_pBluetoothAvailable = std::make_unique<ControlObject>(
+            ConfigKey(kSoundManagerGroup, QStringLiteral("bluetooth_available")));
+    m_pBluetoothActive = std::make_unique<ControlObject>(
+            ConfigKey(kSoundManagerGroup, QStringLiteral("bluetooth_active")));
+    m_pBluetoothLatency = std::make_unique<ControlObject>(
+            ConfigKey(kSoundManagerGroup, QStringLiteral("bluetooth_latency_ms")),
+            true,
+            false,
+            false,
+            -1.0);
+    m_pBluetoothDelayAuto = std::make_unique<ControlPushButton>(
+            ConfigKey(kSoundManagerGroup, QStringLiteral("bluetooth_delay_auto")), true, 1.0);
+    m_pBluetoothDelayAuto->setButtonMode(mixxx::control::ButtonMode::Toggle);
+    // Typical A2DP delay until the first measurement
+    m_pBluetoothDelay = std::make_unique<ControlObject>(
+            ConfigKey(kSoundManagerGroup, QStringLiteral("bluetooth_delay_ms")),
+            true,
+            false,
+            true,
+            200.0);
+    m_pHeadDelayNormal = std::make_unique<ControlObject>(
+            ConfigKey(kSoundManagerGroup, QStringLiteral("head_delay_normal")),
+            true,
+            false,
+            true,
+            0.0);
+    m_pBluetoothDelayApplied = std::make_unique<ControlObject>(
+            ConfigKey(kSoundManagerGroup, QStringLiteral("bluetooth_delay_applied")),
+            true,
+            false,
+            true,
+            0.0);
+    m_pHeadDelay = std::make_unique<PollingControlProxy>(
+            ConfigKey(QStringLiteral("[Master]"), QStringLiteral("headDelay")));
+    connect(m_pBluetoothMain.get(),
+            &ControlObject::valueChanged,
+            this,
+            &SoundManager::slotBluetoothMainChanged);
+    // The user fine tunes the delay (+/- in the Dashboard): applied at once
+    connect(m_pBluetoothDelay.get(), &ControlObject::valueChanged, this, [this](double delay) {
+        if (m_pBluetoothActive->toBool()) {
+            m_pHeadDelay->set(delay);
+            VisualPlayPosition::setOutputDelaySecs(delay / 1000);
+        }
+        saveBluetoothSettings();
+    });
+    // "Measure again": the next measurement sets the delay
+    connect(m_pBluetoothDelayAuto.get(),
+            &ControlObject::valueChanged,
+            this,
+            [this](double automatic) {
+                if (automatic > 0 && m_pBluetoothActive->toBool()) {
+                    m_bluetoothMeasureCount = 0;
+                    m_bluetoothDelays.clear();
+                    measureBluetoothLatency();
+                }
+                saveBluetoothSettings();
+            });
+#endif
 
     queryDevices();
 
@@ -358,6 +463,8 @@ void SoundManager::clearDeviceList(bool sleepAfterClosing) {
     // Empty out the list of devices we currently have.
     m_devices.clear();
     m_pErrorDevice.clear();
+    m_pBluetoothMainDevice.clear();
+    m_pBluetoothClockDevice.clear();
 
     if (m_paInitialized) {
         Pa_Terminate();
@@ -386,6 +493,9 @@ void SoundManager::queryDevices() {
     qDebug() << "SoundManager::queryDevices()";
     queryDevicesPortaudio();
     queryDevicesMixxx();
+#ifdef __ANDROID__
+    m_pBluetoothAvailable->set(bluetoothOutputDevice(QString()) ? 1 : 0);
+#endif
 
     // now tell the prefs that we updated the device list -- bkgood
     emit devicesUpdated();
@@ -407,6 +517,7 @@ void SoundManager::queryDevicesPortaudio() {
         mixxx::initializeAVAudioSession();
 #elif defined(Q_OS_ANDROID)
         paOboe_registeredDeviceCount = 0;
+        bluetoothOutputNames().clear();
         // Runs on the calling (Qt) thread: AudioManager can be asked from any
         // thread. It used to be posted to the Android UI thread and waited for
         // without a limit: while the UI thread waited for the Qt thread (the
@@ -491,6 +602,10 @@ void SoundManager::queryDevicesPortaudio() {
                     QString name = device->callObjectMethod("getProductName",
                                                  "()Ljava/lang/CharSequence;")
                                            .toString();
+                    if (type == 2 && fakeBluetoothSpeaker()) {
+                        // The speaker has the name of the phone, like the earpiece
+                        name += QStringLiteral(" speaker");
+                    }
                     auto channelCounts = device->callMethod<QJniArray<jint>>("getChannelCounts");
                     // An empty list means "any channel count" (no
                     // max_element on an empty range: undefined behavior)
@@ -512,11 +627,24 @@ void SoundManager::queryDevicesPortaudio() {
                             }
                         }
                     }
+                    // The Android id: the stream of this device is opened on
+                    // it (without it Android chose the output by itself). The
+                    // built-in speaker keeps Android's choice (0): "the phone
+                    // output" follows wired or Bluetooth headphones when they
+                    // connect, as before.
+                    const jint id = type == 2 && !fakeBluetoothSpeaker() // TYPE_BUILTIN_SPEAKER
+                            ? 0
+                            : device->callMethod<jint>("getId");
                     qDebug() << "audioManager - Type:" << type
+                             << "- Id:" << id
                              << "- Name:" << name
                              << "- ChannelCount:" << channelCount
                              << "- SampleRate:" << sampleRate;
-                    PaOboe_RegisterDevice(name.toStdString().c_str(),
+                    if (direction == PaOboe_Direction::Output && isBluetoothOutputType(type)) {
+                        bluetoothOutputNames().insert(name);
+                    }
+                    PaOboe_RegisterDeviceWithId(name.toStdString().c_str(),
+                            id,
                             direction,
                             channelCount,
                             sampleRate);
@@ -626,6 +754,28 @@ void SoundManager::queryDevicesMixxx() {
 }
 
 SoundDeviceStatus SoundManager::setupDevices() {
+#ifdef __ANDROID__
+    bool bluetooth = false;
+    const SoundManagerConfig config = effectiveConfig(m_config, &bluetooth);
+    SoundDeviceStatus status = setupDevicesWith(config);
+    if (status != SoundDeviceStatus::Ok && bluetooth) {
+        // Never leave the DJ without sound because of the speaker: back to the
+        // configured outputs until the Bluetooth devices or the switch change
+        qWarning() << "Audio: the main output could not be opened on the Bluetooth"
+                   << "speaker - using the configured outputs";
+        m_bluetoothFailed = true;
+        status = setupDevicesWith(m_config);
+    }
+    if (!m_pBluetoothActive->toBool()) {
+        updateBluetoothDelay(false);
+    }
+    return status;
+#else
+    return setupDevicesWith(m_config);
+#endif
+}
+
+SoundDeviceStatus SoundManager::setupDevicesWith(const SoundManagerConfig& config) {
     // NOTE(rryan): Big warning: This function is concurrent with calls to
     // pushBuffer and onDeviceOutputCallback until closeDevices() below.
 
@@ -663,7 +813,7 @@ SoundDeviceStatus SoundManager::setupDevices() {
 
     // load with all configured devices.
     // all found devices are removed below
-    QSet<SoundDeviceId> devicesNotFound = m_config.getDevices();
+    QSet<SoundDeviceId> devicesNotFound = config.getDevices();
 
     // pair is isInput, isOutput
     QVector<DeviceMode> toOpen;
@@ -674,7 +824,7 @@ SoundDeviceStatus SoundManager::setupDevices() {
         pDevice->clearInputs();
         pDevice->clearOutputs();
         m_pErrorDevice = pDevice;
-        const auto inputs = m_config.getInputs().values(pDevice->getDeviceId());
+        const auto inputs = config.getInputs().values(pDevice->getDeviceId());
         for (const auto& in : inputs) {
             mode.isInput = true;
             // TODO(bkgood) look into allocating this with the frames per
@@ -698,7 +848,7 @@ SoundDeviceStatus SoundManager::setupDevices() {
             }
         }
         QList<AudioOutput> outputs =
-                m_config.getOutputs().values(pDevice->getDeviceId());
+                config.getOutputs().values(pDevice->getDeviceId());
 
         // Statically connect the Network Device to the Sidechain
         if (pDevice->getDeviceId().name == kNetworkDeviceInternalName) {
@@ -707,7 +857,7 @@ SoundDeviceStatus SoundManager::setupDevices() {
                     mixxx::audio::ChannelCount::stereo(),
                     0);
             outputs.append(out);
-            if (m_config.getForceNetworkClock() && !jackApiUsed()) {
+            if (config.getForceNetworkClock() && !jackApiUsed()) {
                 pNewMainClockRef = pDevice;
             }
         }
@@ -731,7 +881,7 @@ SoundDeviceStatus SoundManager::setupDevices() {
                 goto closeAndError;
             }
 
-            if (!m_config.getForceNetworkClock() || jackApiUsed()) {
+            if (!config.getForceNetworkClock() || jackApiUsed()) {
                 if (out.getType() == AudioPathType::Main) {
                     pNewMainClockRef = pDevice;
                 } else if ((out.getType() == AudioPathType::Deck ||
@@ -751,11 +901,27 @@ SoundDeviceStatus SoundManager::setupDevices() {
         }
 
         if (mode.isInput || mode.isOutput) {
-            pDevice->setSampleRate(m_config.getSampleRate());
-            pDevice->setConfigFramesPerBuffer(m_config.getFramesPerBuffer());
+            pDevice->setSampleRate(config.getSampleRate());
+            pDevice->setConfigFramesPerBuffer(config.getFramesPerBuffer());
             toOpen.append(mode);
         }
     }
+
+#ifdef __ANDROID__
+    // Main on a Bluetooth speaker: the engine follows the clock of the other
+    // output (the DJ controller with the headphones), not the bursts of the
+    // Bluetooth stream, which follows with its own FIFO (burst mode)
+    if (pNewMainClockRef && isBluetoothOutput(pNewMainClockRef->getDeviceId().name)) {
+        for (const auto& mode : std::as_const(toOpen)) {
+            const QString& name = mode.pDevice->getDeviceId().name;
+            if (mode.isOutput && mode.pDevice != pNewMainClockRef &&
+                    name != kNetworkDeviceInternalName && !isBluetoothOutput(name)) {
+                pNewMainClockRef = mode.pDevice;
+                break;
+            }
+        }
+    }
+#endif
 
     for (const auto& mode: toOpen) {
         SoundDevicePointer pDevice = mode.pDevice;
@@ -770,7 +936,7 @@ SoundDeviceStatus SoundManager::setupDevices() {
                        << pDevice->getDisplayName();
         }
 
-        int syncBuffers = m_config.getSyncBuffers();
+        int syncBuffers = config.getSyncBuffers();
         // If we are in safe mode and using experimental polling support, use
         // the default of 2 sync buffers instead.
         if (CmdlineArgs::Instance().getSafeMode() && syncBuffers == 0) {
@@ -788,6 +954,41 @@ SoundDeviceStatus SoundManager::setupDevices() {
             ++inputDevicesOpened;
         }
     }
+
+#ifdef __ANDROID__
+    {
+        // Is the main playing on a Bluetooth output?
+        SoundDevicePointer pBluetoothMain;
+        for (const auto& mode : std::as_const(toOpen)) {
+            if (!mode.isOutput || !isBluetoothOutput(mode.pDevice->getDeviceId().name)) {
+                continue;
+            }
+            const auto outputs = config.getOutputs().values(mode.pDevice->getDeviceId());
+            for (const auto& out : outputs) {
+                if (out.getType() == AudioPathType::Main) {
+                    pBluetoothMain = mode.pDevice;
+                }
+            }
+        }
+        m_pBluetoothMainDevice = pBluetoothMain;
+        m_pBluetoothClockDevice = pBluetoothMain && pNewMainClockRef != pBluetoothMain
+                ? pNewMainClockRef
+                : SoundDevicePointer();
+        m_pBluetoothActive->set(pBluetoothMain ? 1 : 0);
+        updateBluetoothDelay(!pBluetoothMain.isNull());
+        if (pBluetoothMain) {
+            qInfo() << "Main output on the Bluetooth speaker"
+                    << pBluetoothMain->getDisplayName() << "- headphones delayed by"
+                    << m_pBluetoothDelay->get() << "ms";
+            // The timestamps of a stream are valid once it has played a while
+            m_bluetoothMeasureCount = 0;
+            m_bluetoothDelays.clear();
+            QTimer::singleShot(std::chrono::seconds(3), this, [this]() {
+                measureBluetoothLatency();
+            });
+        }
+    }
+#endif
 
     if (pNewMainClockRef) {
         qDebug() << "Using" << pNewMainClockRef->getDisplayName()
@@ -818,6 +1019,11 @@ SoundDeviceStatus SoundManager::setupDevices() {
 closeAndError:
     const bool sleepAfterClosing = false;
     closeDevices(sleepAfterClosing);
+#ifdef __ANDROID__
+    m_pBluetoothMainDevice.clear();
+    m_pBluetoothClockDevice.clear();
+    m_pBluetoothActive->set(0);
+#endif
     return status;
 }
 
@@ -1003,6 +1209,180 @@ void SoundManager::reopenDevices() {
     m_wasOutputOpen = status == SoundDeviceStatus::Ok;
 }
 
+bool SoundManager::isBluetoothOutput(const QString& name) {
+#ifdef __ANDROID__
+    return bluetoothOutputNames().contains(name);
+#else
+    Q_UNUSED(name);
+    return false;
+#endif
+}
+
+QString SoundManager::bluetoothOutputName() const {
+#ifdef __ANDROID__
+    // From Android's list: also a speaker that connected after the last scan
+    const QStringList lines = bluetoothOutputLines(audioDeviceList());
+    if (!lines.isEmpty()) {
+        return lines.first().section(QChar('|'), 2, 2);
+    }
+#endif
+    return QString();
+}
+
+SoundDevicePointer SoundManager::bluetoothOutputDevice(const QString& api) const {
+#ifdef __ANDROID__
+    for (const auto& pDevice : m_devices) {
+        if ((api.isEmpty() || pDevice->getHostAPI() == api) &&
+                pDevice->getNumOutputChannels() >= 2 &&
+                isBluetoothOutput(pDevice->getDeviceId().name)) {
+            return pDevice;
+        }
+    }
+#else
+    Q_UNUSED(api);
+#endif
+    return SoundDevicePointer();
+}
+
+SoundManagerConfig SoundManager::effectiveConfig(
+        const SoundManagerConfig& config, bool* pBluetooth) const {
+    *pBluetooth = false;
+#ifdef __ANDROID__
+    if (!m_pBluetoothMain->toBool() || m_bluetoothFailed) {
+        return config;
+    }
+    const SoundDevicePointer pSpeaker = bluetoothOutputDevice(config.getAPI());
+    if (!pSpeaker) {
+        return config;
+    }
+    // The main goes to the speaker, everything else (headphones on the DJ
+    // controller, booth, ...) stays where it is; the speaker plays only the main
+    SoundManagerConfig result = config;
+    result.clearOutputs();
+    const auto outputs = config.getOutputs();
+    for (auto it = outputs.constBegin(); it != outputs.constEnd(); ++it) {
+        if (it.value().getType() == AudioPathType::Main || it.key() == pSpeaker->getDeviceId()) {
+            continue;
+        }
+        result.addOutput(it.key(), it.value());
+    }
+    result.addOutput(pSpeaker->getDeviceId(),
+            AudioOutput(AudioPathType::Main, 0, mixxx::audio::ChannelCount::stereo(), 0));
+    *pBluetooth = true;
+    return result;
+#else
+    return config;
+#endif
+}
+
+void SoundManager::updateBluetoothDelay(bool active) {
+#ifdef __ANDROID__
+    if (active) {
+        if (!m_pBluetoothDelayApplied->toBool()) {
+            m_pHeadDelayNormal->set(m_pHeadDelay->get());
+            m_pBluetoothDelayApplied->set(1);
+        }
+        m_pHeadDelay->set(m_pBluetoothDelay->get());
+        VisualPlayPosition::setOutputDelaySecs(m_pBluetoothDelay->get() / 1000);
+        saveBluetoothSettings();
+    } else {
+        if (m_pBluetoothDelayApplied->toBool()) {
+            m_pHeadDelay->set(m_pHeadDelayNormal->get());
+            m_pBluetoothDelayApplied->set(0);
+            saveBluetoothSettings();
+        }
+        VisualPlayPosition::setOutputDelaySecs(0);
+    }
+#else
+    Q_UNUSED(active);
+#endif
+}
+
+void SoundManager::measureBluetoothLatency() {
+#ifdef __ANDROID__
+    if (!m_pBluetoothMainDevice || !m_pBluetoothMainDevice->isOpen()) {
+        return;
+    }
+    ++m_bluetoothMeasureCount;
+    const double speaker = m_pBluetoothMainDevice->measuredOutputLatencyMs();
+    if (speaker < 0) {
+        if (m_bluetoothMeasureCount < 12) {
+            QTimer::singleShot(std::chrono::seconds(2), this, [this]() {
+                measureBluetoothLatency();
+            });
+        } else {
+            qWarning() << "Bluetooth speaker: no timestamps, headphone delay left at"
+                       << m_pBluetoothDelay->get() << "ms";
+        }
+        return;
+    }
+    double headphones = m_pBluetoothClockDevice && m_pBluetoothClockDevice->isOpen()
+            ? m_pBluetoothClockDevice->measuredOutputLatencyMs()
+            : 0;
+    if (headphones < 0) {
+        headphones = 0;
+    }
+    const double fifo = m_pBluetoothMainDevice->fifoLatencyMs();
+    // The timestamps jitter by tens of ms: the median of the measurements
+    m_bluetoothDelays.append(speaker + fifo - headphones);
+    QList<double> sorted = m_bluetoothDelays;
+    std::sort(sorted.begin(), sorted.end());
+    const double median = sorted.size() % 2
+            ? sorted[sorted.size() / 2]
+            : (sorted[sorted.size() / 2 - 1] + sorted[sorted.size() / 2]) / 2;
+    // The maximum of the headphone delay control is 500 ms
+    const double delay = std::round(std::clamp(median, 0.0, 500.0));
+    m_pBluetoothLatency->set(delay);
+    qInfo() << "Bluetooth speaker latency" << speaker << "ms + buffer" << fifo
+            << "ms, headphones" << headphones << "ms: the speaker is"
+            << speaker + fifo - headphones << "ms late, median of"
+            << m_bluetoothDelays.size() << delay << "ms"
+            << (m_pBluetoothDelayAuto->toBool() ? "(applied)" : "(manual delay kept)");
+    // Each change of the headphone delay jumps in the headphones: not for a
+    // few ms
+    if (m_pBluetoothDelayAuto->toBool() && std::abs(delay - m_pBluetoothDelay->get()) >= 5) {
+        m_pBluetoothDelay->set(delay);
+        m_pHeadDelay->set(delay);
+        VisualPlayPosition::setOutputDelaySecs(delay / 1000);
+        saveBluetoothSettings();
+    }
+    // Five measurements over ~40 s
+    if (m_bluetoothDelays.size() < 5) {
+        QTimer::singleShot(std::chrono::seconds(8), this, [this]() {
+            measureBluetoothLatency();
+        });
+    }
+#endif
+}
+
+void SoundManager::saveBluetoothSettings() {
+#ifdef __ANDROID__
+    const ControlObject* const controls[] = {m_pBluetoothMain.get(),
+            m_pBluetoothDelayAuto.get(),
+            m_pBluetoothDelay.get(),
+            m_pHeadDelayNormal.get(),
+            m_pBluetoothDelayApplied.get()};
+    for (const ControlObject* pControl : controls) {
+        m_pConfig->set(pControl->getKey(), ConfigValue(QString::number(pControl->get())));
+    }
+    m_pConfig->set(ConfigKey(QStringLiteral("[Master]"), QStringLiteral("headDelay")),
+            ConfigValue(QString::number(m_pHeadDelay->get())));
+    m_pConfig->save();
+#endif
+}
+
+void SoundManager::slotBluetoothMainChanged(double value) {
+#ifdef __ANDROID__
+    qInfo() << "Audio: main on the Bluetooth speaker" << (value > 0 ? "on" : "off");
+    saveBluetoothSettings();
+    m_bluetoothFailed = false;
+    m_reopenRetries = 0;
+    reopenDevices();
+#else
+    Q_UNUSED(value);
+#endif
+}
+
 void SoundManager::checkAudioDeviceChanges() {
 #ifdef __ANDROID__
     const int generation = audioDeviceGeneration();
@@ -1028,9 +1408,19 @@ void SoundManager::checkAudioDeviceChanges() {
         names.insert(id.name);
     }
     const QString list = audioDeviceList();
-    const bool changed = filterAudioDeviceList(list, names) !=
+    bool changed = filterAudioDeviceList(list, names) !=
             filterAudioDeviceList(m_audioDeviceList, names);
+    const QStringList bluetoothLines = bluetoothOutputLines(list);
+    const bool bluetoothChanged = bluetoothLines != bluetoothOutputLines(m_audioDeviceList);
     m_audioDeviceList = list;
+    m_pBluetoothAvailable->set(bluetoothLines.isEmpty() ? 0 : 1);
+    if (bluetoothChanged && m_pBluetoothMain->toBool()) {
+        // The main moves to the speaker that connected, or back
+        qInfo() << "Audio: Bluetooth output connected or disconnected"
+                << "with the main on the Bluetooth speaker";
+        m_bluetoothFailed = false;
+        changed = true;
+    }
     if (!changed) {
         return;
     }

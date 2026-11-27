@@ -11,6 +11,9 @@ extern "C" {
 
 } // extern "C"
 
+#include <cmath>
+
+#include "track/steminfoimporter.h"
 #include "util/assert.h"
 #include "util/logger.h"
 #include "util/sample.h"
@@ -522,6 +525,16 @@ SoundSource::OpenResult SoundSourceSTEM::tryOpen(
     initBitrateOnce(m_pFirstStream->getBitrate());
     initFrameIndexRangeOnce(m_pFirstStream->frameIndexRange());
 
+    // Stems whose peaks would clip at full scale are written lowered by
+    // gain_db (-3.7 dB, say): give the level back, as the original track
+    // (replaygain, loudness) is what the deck is set up for
+    const double gainDb = StemInfoImporter::importGainDb(getLocalFileName());
+    m_gain = gainDb == 0.0 ? 1.0f : static_cast<CSAMPLE>(std::pow(10.0, -gainDb / 20.0));
+    if (m_gain != 1.0f) {
+        kLogger.info() << "Playing the stems of" << getLocalFileName()
+                       << "with" << -gainDb << "dB to undo the headroom";
+    }
+
     return OpenResult::Succeeded;
 }
 
@@ -571,6 +584,9 @@ ReadableSampleFrames SoundSourceSTEM::readSampleFramesClamped(
 
     if (stemCount == 1) {
         m_pStereoStreams[0]->readSampleFrames(globalSampleFrames);
+        if (m_gain != 1.0f) {
+            SampleUtil::applyGain(pBuffer, m_gain, globalSampleFrames.writableLength());
+        }
         return read;
     }
 
@@ -610,6 +626,10 @@ ReadableSampleFrames SoundSourceSTEM::readSampleFramesClamped(
                 pBuffer[2 * i + 1] += m_buffer[2 * i + 1];
             }
         }
+    }
+
+    if (m_gain != 1.0f) {
+        SampleUtil::applyGain(pBuffer, m_gain, globalSampleFrames.writableLength());
     }
 
     return read;

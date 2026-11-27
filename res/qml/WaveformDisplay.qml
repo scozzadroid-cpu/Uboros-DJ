@@ -364,6 +364,122 @@ Item {
         }
     }
 
+    // Stem mode on (SMART CFX): the stem panel of the deck row covers the BPM
+    // and the remaining time, so they are shown small and see-through in the
+    // top left corner of the waveform (the part already played), like the
+    // readouts on the waveforms of rekordbox. Not with the Stack chips, which
+    // already show them
+    Mixxx.ControlProxy {
+        id: stemModeControl
+
+        group: "[Skin]"
+        key: "stem_mode"
+    }
+
+    Loader {
+        anchors.left: parent.left
+        anchors.leftMargin: 6
+        anchors.top: parent.top
+        anchors.topMargin: (root.overviewAbove ? root.overviewHeight : 0) + 4
+        active: stemModeControl.value > 0 && !(root.infoChips && root.overviewHeight > 0)
+        z: 5
+
+        sourceComponent: Rectangle {
+            id: readout
+
+            readonly property real displayBpm: fileBpmControl.value > 0 && !syncControl.value ? fileBpmControl.value * rateRatioControl.value : bpmControl.value
+            readonly property real remaining: Math.max(0, durationControl.value * (1 - positionControl.value))
+            readonly property bool ending: playControl.value > 0 && durationControl.value > 0 && remaining < 30
+
+            visible: loadedControl.value > 0
+            implicitWidth: readoutRow.implicitWidth + 10
+            implicitHeight: readoutRow.implicitHeight + 2
+            radius: Theme.radiusSmall
+            color: Qt.rgba(0, 0, 0, 0.45)
+
+            Row {
+                id: readoutRow
+
+                anchors.centerIn: parent
+                spacing: 7
+
+                // Deck color, so that the numbers are read with their deck
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: Theme.deckColor(root.group)
+                    opacity: 0.85
+                }
+                Text {
+                    text: readout.displayBpm > 0 ? readout.displayBpm.toFixed(2) : "-"
+                    color: Qt.alpha(Theme.white, 0.82)
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                    font.weight: Theme.weightLabel
+                    font.features: Theme.numericFeatures
+                }
+                Text {
+                    visible: durationControl.value > 0
+                    text: {
+                        const seconds = Math.floor(readout.remaining);
+                        const rest = seconds % 60;
+                        return "-" + Math.floor(seconds / 60) + ":" + (rest < 10 ? "0" : "") + rest;
+                    }
+                    color: readout.ending ? Qt.alpha("#ff3030", 0.9) : Qt.alpha(Theme.white, 0.82)
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                    font.weight: Theme.weightLabel
+                    font.features: Theme.numericFeatures
+                }
+            }
+
+            Mixxx.ControlProxy {
+                id: loadedControl
+
+                group: root.group
+                key: "track_loaded"
+            }
+            Mixxx.ControlProxy {
+                id: fileBpmControl
+
+                group: root.group
+                key: "file_bpm"
+            }
+            Mixxx.ControlProxy {
+                id: bpmControl
+
+                group: root.group
+                key: "bpm"
+            }
+            Mixxx.ControlProxy {
+                id: syncControl
+
+                group: root.group
+                key: "sync_enabled"
+            }
+            Mixxx.ControlProxy {
+                id: durationControl
+
+                group: root.group
+                key: "duration"
+            }
+            Mixxx.ControlProxy {
+                id: positionControl
+
+                group: root.group
+                key: "playposition"
+            }
+            Mixxx.ControlProxy {
+                id: playControl
+
+                group: root.group
+                key: "play"
+            }
+        }
+    }
+
     // Stack: the info of the deck over the waveform (no deck row in that view)
     Loader {
         anchors.fill: parent

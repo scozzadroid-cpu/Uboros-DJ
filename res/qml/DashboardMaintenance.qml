@@ -155,7 +155,7 @@ ColumnLayout {
     component SectionTitle: Text {
         Layout.topMargin: 10
         color: Theme.midGray
-        font.bold: true
+        font.weight: Theme.weightLabel
         font.capitalization: Font.AllUppercase
         font.letterSpacing: 1.2
         font.pixelSize: 12
@@ -164,7 +164,7 @@ ColumnLayout {
     component SubTitle: Text {
         Layout.topMargin: 8
         color: Theme.lightGray2
-        font.bold: true
+        font.weight: Theme.weightLabel
         font.pixelSize: 14
     }
     component Card: Rectangle {
@@ -233,7 +233,7 @@ ColumnLayout {
         Card {
             InfoLine {
                 color: Theme.white
-                font.bold: true
+                font.weight: Theme.weightLabel
                 font.pixelSize: 16
                 text: Mixxx.Analysis.active ? (Mixxx.Analysis.totalTracks > 0 ? qsTr("Analyzing track %1 of %2").arg(Mixxx.Analysis.currentTrack).arg(Mixxx.Analysis.totalTracks) : qsTr("Analyzing…")) : qsTr("No analysis running")
             }
@@ -555,6 +555,81 @@ ColumnLayout {
             subtitle: qsTr("Separating tracks into stems on the phone is in development")
             title: qsTr("Prepare stems for tracks")
         }
+        // Stems kept next to the tracks (StemStore) and the files left behind
+        Mixxx.ControlProxy {
+            id: keepStems
+
+            group: "[Stems]"
+            key: "keep_stems"
+        }
+        Mixxx.ControlProxy {
+            id: orphanStems
+
+            group: "[Stems]"
+            key: "orphan_stems"
+        }
+        Mixxx.ControlProxy {
+            id: orphanAnalyses
+
+            group: "[Stems]"
+            key: "orphan_analyses"
+        }
+        Mixxx.ControlProxy {
+            id: orphanBytes
+
+            group: "[Stems]"
+            key: "orphan_bytes"
+        }
+        Mixxx.ControlProxy {
+            id: orphanBusy
+
+            group: "[Stems]"
+            key: "orphan_busy"
+        }
+        Mixxx.ControlProxy {
+            id: orphanScan
+
+            group: "[Stems]"
+            key: "orphan_scan"
+        }
+        Mixxx.ControlProxy {
+            id: orphanCleanup
+
+            group: "[Stems]"
+            key: "orphan_cleanup"
+        }
+        // Opening the page looks for them again (at most every 5 minutes)
+        Component.onCompleted: orphanScan.value = 1
+        Skin.DashboardToggle {
+            Layout.fillWidth: true
+            on: keepStems.value > 0
+            subtitle: root.updIt ? "Quando un brano è separato tutto, gli stem si salvano accanto a lui (chiavetta o memoria del telefono, cartella MIXXX/STEMS; se non si può scrivere, nella memoria dell'app): la prossima volta che lo carichi sono già pronti. FLAC senza perdita, circa 10 MB al minuto. Se il brano cambia o non c'è più, gli stem non si usano e qui sotto compare la pulizia" : qsTr("When a track is fully separated its stems are saved next to it (USB drive or phone storage, folder MIXXX/STEMS; in the app's storage if that cannot be written): the next time you load it they are ready at once. Lossless FLAC, about 10 MB per minute. If the track changes or is gone the stems are not used and the cleanup appears below")
+            title: root.updIt ? "Salva gli stem accanto al brano" : qsTr("Keep the stems next to the track")
+
+            onSwitched: value => keepStems.value = value ? 1 : 0
+        }
+        Skin.DashboardAction {
+            readonly property int files: Math.round(orphanStems.value + orphanAnalyses.value)
+
+            Layout.fillWidth: true
+            enabled: orphanBusy.value === 0
+            subtitle: {
+                const it = root.updIt;
+                if (orphanBusy.value === 2)
+                    return it ? "Pulizia in corso…" : qsTr("Deleting…");
+                if (root.armedAction === "orphans")
+                    return it ? "Tocca di nuovo per confermare" : qsTr("Tap again to confirm");
+                const parts = (it ? "%1 stem e %2 analisi" : qsTr("%1 stem files and %2 analyses")).arg(Math.round(orphanStems.value)).arg(Math.round(orphanAnalyses.value));
+                return parts + (it ? " di brani che non ci sono più o sono cambiati (" : qsTr(" of tracks that are gone or changed (")) + root.formatBytes(orphanBytes.value) + (it ? "). Cancella solo questi file nelle cartelle MIXXX/STEMS e MIXXX/ANLZ, mai la musica. Non mentre un deck suona" : qsTr("). Deletes only these files in the MIXXX/STEMS and MIXXX/ANLZ folders, never music. Not while a deck is playing"));
+            }
+            title: root.updIt ? "Pulisci i file rimasti senza brano" : qsTr("Clean up the files left without their track")
+            visible: files > 0 || orphanBusy.value === 2
+
+            onClicked: {
+                if (root.confirm("orphans"))
+                    orphanCleanup.value = 1;
+            }
+        }
         Mixxx.ControlProxy {
             id: stemQuality
 
@@ -697,7 +772,7 @@ ColumnLayout {
 
             InfoLine {
                 color: Theme.white
-                font.bold: true
+                font.weight: Theme.weightLabel
                 font.pixelSize: 16
                 text: (root.updIt ? "Versione installata: " : qsTr("Installed version: ")) + Mixxx.AppUpdater.installedVersion
             }

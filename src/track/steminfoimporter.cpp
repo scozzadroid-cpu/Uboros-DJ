@@ -9,6 +9,7 @@
 #include <QString>
 #include <QtEndian>
 #include <QtGlobal>
+#include <cmath>
 
 #include "util/logger.h"
 
@@ -18,6 +19,8 @@ namespace {
 
 const mixxx::Logger kLogger("StemInfoImporter");
 constexpr int kSupportedStemVersion = 1;
+// Lowest "uboros.gain_db" accepted
+constexpr double kMinStemGainDb = -24.0;
 const QStringList kStemMimes = {"audio/mp4", "audio/m4a", "audio/x-m4a", "video/mp4"};
 // STEM file are usually detected by probing the specific stem atom contained in
 // file, in case the file's MIME is one of the above. In case the MIME detection
@@ -94,6 +97,38 @@ uint32_t seekTillAtom(QIODevice* reader,
     return 0;
 }
 
+/// Reads the JSON manifest of the stem atom (moov/udta/stem) of a file.
+/// Returns false when the file or the atom is missing or is not a JSON object.
+bool readManifest(const QString& filePath, QJsonObject* pManifest, bool warnWhenInvalid) {
+    auto file = QFile(filePath);
+    if (!file.open(QIODeviceBase::ReadOnly | QIODeviceBase::Unbuffered)) {
+        kLogger.warning()
+                << "Failed to open input file"
+                << filePath;
+        return false;
+    }
+
+    uint32_t manifestSize;
+    if (!(manifestSize = seekTillAtom(&file, kStemManifestAtomPath))) {
+        kLogger.debug()
+                << "No stem manifest found in the file"
+                << filePath;
+        return false;
+    }
+
+    const auto jsonData = QJsonDocument::fromJson(file.read(manifestSize));
+    if (!jsonData.isObject()) {
+        if (warnWhenInvalid) {
+            kLogger.warning()
+                    << "Failed to extract the manifest data"
+                    << filePath;
+        }
+        return false;
+    }
+    *pManifest = jsonData.object();
+    return true;
+}
+
 } // anonymous namespace
 
 // static
@@ -130,31 +165,10 @@ bool StemInfoImporter::maybeStemFile(
 QList<StemInfo> StemInfoImporter::importStemInfos(
         const QString& filePath) {
     // Fetch the STEM manifest which contain stream details
-    auto file = QFile(filePath);
-    if (!file.open(QIODeviceBase::ReadOnly | QIODeviceBase::Unbuffered)) {
-        kLogger.warning()
-                << "Failed to open input file"
-                << filePath;
+    QJsonObject json;
+    if (!readManifest(filePath, &json, true)) {
         return {};
     }
-
-    uint32_t manifestSize;
-    if (!(manifestSize = seekTillAtom(&file, kStemManifestAtomPath))) {
-        kLogger.debug()
-                << "No stem manifest found in the file"
-                << filePath;
-        return {};
-    }
-
-    auto jsonData = QJsonDocument::fromJson(file.read(manifestSize));
-    VERIFY_OR_DEBUG_ASSERT(jsonData.isObject()) {
-        kLogger.warning()
-                << "Failed to extract the manifest data"
-                << filePath;
-        return {};
-    };
-
-    auto json = jsonData.object();
 
     // Check the manifest version
     auto version = json.value("version").toInteger(-1);
@@ -207,9 +221,30 @@ QList<StemInfo> StemInfoImporter::importStemInfos(
                            "this isn't supported by Mixxx yet.";
     }
 
-    file.close();
-
     return stemsList;
+}
+
+// static
+double StemInfoImporter::importGainDb(const QString& filePath) {
+    QJsonObject json;
+    if (!readManifest(filePath, &json, false)) {
+        return 0.0;
+    }
+    const QJsonValue gain = json.value(QStringLiteral("uboros"))
+                                    .toObject()
+                                    .value(QStringLiteral("gain_db"));
+    if (!gain.isDouble()) {
+        return 0.0;
+    }
+    const double gainDb = gain.toDouble();
+    // Stems prepared for headroom are only ever lowered by a few dB; anything
+    // else is a damaged or foreign manifest
+    if (!std::isfinite(gainDb) || gainDb > 0.0 || gainDb < kMinStemGainDb) {
+        kLogger.warning()
+                << "Ignoring stem gain" << gainDb << "dB out of range in" << filePath;
+        return 0.0;
+    }
+    return gainDb;
 }
 
 } // namespace mixxx

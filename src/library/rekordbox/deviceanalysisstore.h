@@ -41,8 +41,10 @@ inline ConfigKey storeOnDeviceConfigKey() {
     return ConfigKey(QStringLiteral("[Library]"), QStringLiteral("DeviceAnalysisStore"));
 }
 
-/// The root of the removable device holding the file (the directory that
-/// contains PIONEER/), or an empty string when there is none.
+/// The root of the removable device holding the file: the directory that
+/// contains PIONEER/ (or MIXXX/ANLZ, MIXXX/STEMS), else the root of the
+/// removable volume (/storage/XXXX-XXXX, /media/<user>/<label>). Empty for
+/// the internal storage of the phone and other files.
 QString deviceRootForFile(const QString& location);
 
 /// Imports the analysis stored on the device into the track and into
@@ -73,6 +75,16 @@ enum class ExportResult {
     ReadOnly,
     Failed,
 };
+
+/// State of an analysis file of a drive, for the cleanup of the files left
+/// by tracks that are gone or changed. Any thread (reads only its header).
+enum class SidecarState {
+    Valid,        // describes its track (or a format of a newer version)
+    TrackMissing, // the track is not on the drive any more
+    TrackChanged, // the track is there but its size or time changed: ignored
+    Damaged,      // not readable
+};
+SidecarState sidecarState(const QString& root, const QString& sidecarFile);
 
 /// Writes (atomically) the analysis of the track to its device.
 ExportResult exportAnalysis(const TrackPointer& pTrack, AnalysisDao& analysisDao);

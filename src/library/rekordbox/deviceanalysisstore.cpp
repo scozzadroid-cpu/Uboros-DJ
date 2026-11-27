@@ -267,16 +267,75 @@ QByteArray assembleSidecar(QJsonObject header, const QList<SidecarBlob>& rawBlob
 } // namespace
 
 QString deviceRootForFile(const QString& location) {
+    const QString absolute = QFileInfo(location).absoluteFilePath();
+    // The internal storage of the phone may have MIXXX/STEMS (stems of its
+    // tracks, see stems/stemfile.h): that does not make it a drive
+    const bool internal = absolute.startsWith(QStringLiteral("/storage/emulated/"));
     QDir dir = QFileInfo(location).absoluteDir();
     for (int depth = 0; depth < kMaxRootSearchDepth; ++depth) {
-        if (QFileInfo(dir.filePath(QStringLiteral("PIONEER"))).isDir()) {
+        // A rekordbox drive (also a copy imported from USB), or a drive that
+        // has Mixxx's folders already (analyses or stems written by the app
+        // or by a PC)
+        if (QFileInfo(dir.filePath(QStringLiteral("PIONEER"))).isDir() ||
+                (!internal &&
+                        (QFileInfo(dir.filePath(kStoreDir)).isDir() ||
+                                QFileInfo(dir.filePath(QStringLiteral("MIXXX/STEMS"))).isDir()))) {
             return dir.absolutePath();
         }
         if (!dir.cdUp()) {
             break;
         }
     }
+    // Any other removable drive: its root. Not the internal storage of the
+    // phone (/storage/emulated): there the analyses stay in Mixxx's database,
+    // which is not a cache that the system clears.
+    const QStringList parts = absolute.split(QChar('/'), Qt::SkipEmptyParts);
+    if (parts.size() >= 3 && parts[0] == QStringLiteral("storage") &&
+            parts[1] != QStringLiteral("emulated") && parts[1] != QStringLiteral("self")) {
+        return QStringLiteral("/storage/") + parts[1];
+    }
+    if (parts.size() >= 4 && parts[0] == QStringLiteral("media")) {
+        return QStringLiteral("/media/") + parts[1] + QChar('/') + parts[2];
+    }
+    if (parts.size() >= 5 && parts[0] == QStringLiteral("run") && parts[1] == QStringLiteral("media")) {
+        return QStringLiteral("/run/media/") + parts[2] + QChar('/') + parts[3];
+    }
     return QString();
+}
+
+SidecarState sidecarState(const QString& root, const QString& sidecarFile) {
+    QFile file(sidecarFile);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return SidecarState::Damaged;
+    }
+    const QByteArray start = file.read(8);
+    if (start.size() < 8 || !start.startsWith(kMagic)) {
+        return SidecarState::Damaged;
+    }
+    const quint32 headerLength = qFromLittleEndian<quint32>(start.constData() + 4);
+    if (headerLength == 0 || headerLength > kMaxSidecarSize) {
+        return SidecarState::Damaged;
+    }
+    const QByteArray headerData = file.read(headerLength);
+    const QJsonDocument doc = QJsonDocument::fromJson(headerData);
+    if (headerData.size() != static_cast<qsizetype>(headerLength) || !doc.isObject()) {
+        return SidecarState::Damaged;
+    }
+    const QJsonObject header = doc.object();
+    if (header.value(QStringLiteral("format")).toInt() != kFormatVersion) {
+        // Written by another version of the app: not ours to judge
+        return SidecarState::Valid;
+    }
+    const QString relPath = header.value(QStringLiteral("path")).toString();
+    if (relPath.isEmpty()) {
+        return SidecarState::Damaged;
+    }
+    const QFileInfo trackInfo(root + QChar('/') + relPath);
+    if (!trackInfo.isFile()) {
+        return SidecarState::TrackMissing;
+    }
+    return matchesFile(header, relPath, trackInfo) ? SidecarState::Valid
+                                                   : SidecarState::TrackChanged;
 }
 
 QString sidecarStamp(const TrackPointer& pTrack) {
