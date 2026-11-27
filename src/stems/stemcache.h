@@ -87,6 +87,7 @@ class StemCache {
     /// Reader: the 8 channels (4 stereo slots) of [start, start + count).
     /// Ready frames get the stems (slot 3 silent), the others the mix in
     /// slot 2 (bass + melody) so that they sound like the plain track.
+    /// mixStereo may be null when every frame is ready.
     void readSlots(long start, long count, const float* mixStereo, float* out8) const;
 
   private:

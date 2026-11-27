@@ -102,4 +102,6 @@ class ControllerManager : public QObject {
     ControllerEnumerator* m_pAndroidMidiEnumerator = nullptr;
     QTimer* m_pHotplugTimer = nullptr;
     int m_midiDeviceGeneration = -1;
+    // Last try to reopen a MIDI controller that stopped answering
+    qint64 m_lastGoneRetryMs = 0;
 };

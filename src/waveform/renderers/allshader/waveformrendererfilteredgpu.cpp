@@ -48,6 +48,11 @@ class WaveformFilteredGpuMaterial : public Material {
         // The vertex shader computes the positions: the scene graph must not
         // merge this geometry with others, transforming it on the CPU
         setFlag(QSGMaterial::RequiresFullMatrix);
+        // Opaque (the shader writes alpha 1). A blended node goes into the
+        // scene graph's alpha batches, and any geometry change before it in
+        // the stack (a loop or intro range, the preroll, each frame while
+        // shown) made the renderer upload this whole geometry (~700 KB) again
+        setFlag(QSGMaterial::Blending, false);
     }
 
     static const AttributeSet& attributes() {

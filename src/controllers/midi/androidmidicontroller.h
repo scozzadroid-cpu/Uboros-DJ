@@ -116,6 +116,15 @@ class AndroidMidiController : public MidiController {
     /// the shutdown LEDs would otherwise fail one by one and flood the log.
     bool m_deviceGone;
     int m_sendFailures;
+
+  public:
+    /// The device stopped answering while Android still lists it: the
+    /// manager reopens it now and then (controller thread)
+    bool isDeviceGone() const {
+        return m_deviceGone;
+    }
+
+  private:
     /// Marks the device as gone and logs it once.
     void setDeviceGone(const char* pReason, qint64 result);
 

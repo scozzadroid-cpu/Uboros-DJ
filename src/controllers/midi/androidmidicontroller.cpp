@@ -248,7 +248,9 @@ void AndroidMidiController::releaseDevice() {
 }
 
 bool AndroidMidiController::poll() {
-    if (!m_pOutputPort) {
+    // A port that stopped answering is not asked again (hundreds of times a
+    // second) until the device is reopened
+    if (!m_pOutputPort || m_deviceGone) {
         return false;
     }
 

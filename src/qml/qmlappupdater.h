@@ -99,6 +99,8 @@ class QmlAppUpdater : public QObject {
     QString m_errorDetail;
     bool m_meteredBlocked = false;
     bool m_canInstall = true;
+    // A download stopped because a deck started: it goes on when they stop
+    bool m_downloadPaused = false;
     QString m_blockedBy;
     QString m_lastRaw;
     // The binder calls of status() are slow-polled while idle

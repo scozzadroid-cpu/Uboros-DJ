@@ -354,6 +354,14 @@ Item {
             }
             mouseStatus = WaveformDisplay.MouseStatus.Normal;
         }
+        // A touch taken by a system gesture or another handler ends here,
+        // without onReleased: the deck must not stay held by the scratch
+        onCanceled: {
+            wheelControl.parameter = 0.5;
+            scratchPositionEnableControl.value = 0;
+            scratchPositionControl.value = 0;
+            mouseStatus = WaveformDisplay.MouseStatus.Normal;
+        }
 
         onWheel: (mouse) => {
             if (mouse.angleDelta.y < 0 && zoomControl.value > 1) {

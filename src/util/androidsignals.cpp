@@ -210,6 +210,8 @@ char s_pathBuffer[1024];
 char s_pathRecheck[1024];
 char s_mapsChunk[8192];
 char s_mapsLine[1280];
+char s_recheckChunk[8192];
+char s_recheckLine[1280];
 int s_forcedFds[kMaxFds];
 MapRegion s_forcedMaps[kMaxMaps];
 
@@ -313,6 +315,43 @@ bool parseMapsLine(const char* line, MapRegion* pRegion, const char** ppPath) {
     }
     *ppPath = p;
     return true;
+}
+
+/// The region is still mapped from the same file, with the same bounds: the
+/// list was read a moment ago and the decks' release may have unmapped it
+/// meanwhile, its addresses taken by another mapping (heap, a decoder) that
+/// MAP_FIXED would wipe out
+bool stillMapped(const MapRegion& region) {
+    const int mapsFd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+    if (mapsFd < 0) {
+        return false;
+    }
+    bool found = false;
+    size_t lineLength = 0;
+    for (;;) {
+        const ssize_t bytes = read(mapsFd, s_recheckChunk, sizeof(s_recheckChunk));
+        if (bytes <= 0 || found) {
+            break;
+        }
+        for (ssize_t i = 0; i < bytes && !found; ++i) {
+            const char c = s_recheckChunk[i];
+            if (c != '\n') {
+                if (lineLength < sizeof(s_recheckLine) - 1) {
+                    s_recheckLine[lineLength++] = c;
+                }
+                continue;
+            }
+            s_recheckLine[lineLength] = '\0';
+            lineLength = 0;
+            MapRegion current;
+            const char* path = nullptr;
+            found = parseMapsLine(s_recheckLine, &current, &path) && path &&
+                    current.start == region.start && current.end == region.end &&
+                    std::strncmp(path, region.path, sizeof(region.path) - 1) == 0;
+        }
+    }
+    close(mapsFd);
+    return found;
 }
 
 struct ScanResult {
@@ -445,6 +484,11 @@ ScanResult scanRemovableFiles(bool force) {
         const MapRegion& region = s_forcedMaps[i];
         bool done = !force;
         int error = 0;
+        if (force && !stillMapped(region)) {
+            // Released meanwhile: nothing to replace (and the addresses may
+            // belong to something else now)
+            continue;
+        }
         if (force) {
             // Replace the mapping by zeros of the same size
             void* pMapped = mmap(reinterpret_cast<void*>(region.start),

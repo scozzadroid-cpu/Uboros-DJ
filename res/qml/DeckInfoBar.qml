@@ -256,15 +256,20 @@ Rectangle {
         // The marquee runs only while the title is shown (not with the DJ view
         // hidden or the screen asleep: an endless animation keeps the window
         // rendering every frame)
+        // and only while the deck plays: a stopped deck with a long title
+        // kept the window redrawing at 120 Hz for nothing
+        readonly property bool deckPlaying: playControl.value > 0
+
         function resetScroll() {
             titleScroll.stop();
             titleText.x = 0;
-            if (overflow > 0 && visible)
+            if (overflow > 0 && visible && deckPlaying)
                 titleScroll.restart();
         }
 
         onOverflowChanged: resetScroll()
         onVisibleChanged: resetScroll()
+        onDeckPlayingChanged: resetScroll()
 
         SequentialAnimation {
             id: titleScroll
@@ -387,6 +392,8 @@ Rectangle {
             active: progress >= 0
 
             TapHandler {
+                // The chip is 15 px high: the finger is not
+                margin: 12
                 onTapped: stemSeparateControl.value = 1
             }
         }

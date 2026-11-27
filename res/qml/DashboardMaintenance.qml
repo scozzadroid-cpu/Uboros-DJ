@@ -824,6 +824,7 @@ ColumnLayout {
                 visible: text.length > 0
             }
             ProgressBar {
+                id: updateProgress
                 Layout.fillWidth: true
                 from: 0
                 implicitHeight: 8
@@ -835,10 +836,15 @@ ColumnLayout {
                     color: Theme.darkGray3
                     radius: 4
                 }
-                contentItem: Rectangle {
-                    color: Theme.accentColor
-                    radius: 4
-                    width: parent.visualPosition * parent.width
+                // An Item: the bar sizes its contentItem to its whole width
+                // (the Rectangle showed full before the first progress)
+                contentItem: Item {
+                    Rectangle {
+                        color: Theme.accentColor
+                        height: parent.height
+                        radius: 4
+                        width: updateProgress.visualPosition * parent.width
+                    }
                 }
             }
             InfoLine {

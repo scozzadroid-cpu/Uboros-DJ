@@ -200,6 +200,19 @@ void QmlAppUpdater::poll() {
         }
     }
     bool dirty = blocked != m_blockedBy;
+    if (!blocked.isEmpty() && m_blockedBy.isEmpty() &&
+            m_state == QLatin1String("downloading")) {
+        // Network, storage and the checksum of the file must not compete
+        // with a set: the partial file stays and the download resumes later
+        kLogger.info() << "download paused:" << blocked;
+        cancel();
+        m_forceStatus = true;
+        m_downloadPaused = true;
+    } else if (blocked.isEmpty() && m_downloadPaused) {
+        m_downloadPaused = false;
+        kLogger.info() << "download resumed";
+        QTimer::singleShot(0, this, &QmlAppUpdater::download);
+    }
     m_blockedBy = blocked;
 
     // Binder calls only when something is going on (or every few seconds idle)

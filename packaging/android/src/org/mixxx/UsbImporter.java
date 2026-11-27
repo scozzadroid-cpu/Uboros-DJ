@@ -214,16 +214,25 @@ public class UsbImporter {
         List<Partition> partitions = device.getPartitions();
         Log.i(TAG, "Device " + device.getUsbDevice().getDeviceName() + ": "
                         + partitions.size() + " partition(s)");
+        String serial = null;
+        try {
+            serial = device.getUsbDevice().getSerialNumber();
+        } catch (Exception e) {
+            // No permission to read it: the label alone names the folder
+        }
+        int partitionIndex = 0;
         for (Partition partition : partitions) {
             if (sCancelled) {
                 return;
             }
+            partitionIndex++;
             FileSystem fs = partition.getFileSystem();
             UsbFile root = fs.getRootDirectory();
             UsbFile pdb = root.search("PIONEER/rekordbox/export.pdb");
             String label = sanitize(fs.getVolumeLabel());
             Log.i(TAG, "Partition '" + label + "': export.pdb " + (pdb != null ? "found" : "missing"));
-            File destDir = new File(destRoot, label);
+            File destDir = destDirFor(destRoot, label,
+                    serial == null || serial.isEmpty() ? null : serial + "-" + partitionIndex);
             List<FileToCopy> all = new ArrayList<>();
             if (pdb != null) {
                 // rekordbox export: its folders, as they are
@@ -410,6 +419,63 @@ public class UsbImporter {
             file.destination.setLastModified(modified);
         }
         return length;
+    }
+
+    /**
+     * The folder of a drive: its label. Two drives with the same label
+     * ("NO NAME", none) must not end up in one folder, where a file of one
+     * with the same name and size as a file of the other is taken as copied
+     * already: the folder records which drive it holds (.mixxx-source), and
+     * another drive gets "label (n)". A folder from before this record is
+     * taken by the first drive imported into it.
+     */
+    private static File destDirFor(String destRoot, String label, String id) {
+        if (id == null) {
+            return new File(destRoot, label);
+        }
+        for (int n = 1; n < 100; n++) {
+            File dir = new File(destRoot, n == 1 ? label : label + " (" + n + ")");
+            File mark = new File(dir, ".mixxx-source");
+            if (!dir.exists()) {
+                writeMark(dir, mark, id);
+                return dir;
+            }
+            String owner = readMark(mark);
+            if (owner == null) {
+                writeMark(dir, mark, id);
+                return dir;
+            }
+            if (owner.equals(id)) {
+                return dir;
+            }
+        }
+        return new File(destRoot, label);
+    }
+
+    private static String readMark(File mark) {
+        if (!mark.isFile()) {
+            return null;
+        }
+        try {
+            byte[] data = java.nio.file.Files.readAllBytes(mark.toPath());
+            String text = new String(data, java.nio.charset.StandardCharsets.UTF_8).trim();
+            return text.isEmpty() ? null : text;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static void writeMark(File dir, File mark, String id) {
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                return;
+            }
+            try (FileOutputStream out = new FileOutputStream(mark)) {
+                out.write(id.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "Cannot record the drive of " + dir, e);
+        }
     }
 
     private static String sanitize(String label) {

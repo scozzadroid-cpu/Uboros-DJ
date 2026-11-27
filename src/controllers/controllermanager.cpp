@@ -1,5 +1,6 @@
 #include "controllers/controllermanager.h"
 
+#include <QDateTime>
 #include <QSet>
 #include <QThread>
 
@@ -50,6 +51,8 @@ const mixxx::Duration ControllerManager::kPollInterval = mixxx::Duration::fromMi
 #endif
 
 namespace {
+// A MIDI controller that stopped answering is reopened at most this often
+constexpr qint64 kGoneRetryMs = 10000;
 #ifdef __ANDROID__
 // Poll interval while no MIDI message arrived for kPollIdleAfter
 constexpr int kIdlePollIntervalMs = 4;
@@ -418,6 +421,30 @@ void ControllerManager::slotCheckMidiHotplug() {
     }
     const int generation = AndroidMidiEnumerator::deviceGeneration();
     if (generation == m_midiDeviceGeneration) {
+        // A controller whose port stopped answering (a hub that dropped for
+        // a moment) while Android kept the device: no new device comes, so
+        // reopen it, every few seconds at most
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (nowMs - m_lastGoneRetryMs < kGoneRetryMs) {
+            return;
+        }
+        auto goneLocker = lockMutex(&m_mutex);
+        const QList<Controller*> controllers = m_controllers;
+        goneLocker.unlock();
+        bool reopened = false;
+        for (Controller* pController : controllers) {
+            auto* pMidi = qobject_cast<AndroidMidiController*>(pController);
+            if (pMidi && pMidi->isOpen() && pMidi->isDeviceGone()) {
+                m_lastGoneRetryMs = nowMs;
+                qInfo() << "Reopening the controller that stopped answering" << pMidi->getName();
+                pController->close(); // public in Controller
+                setUpController(pMidi, getMappingPaths(m_pConfig));
+                reopened = true;
+            }
+        }
+        if (reopened) {
+            pollIfAnyControllersOpen();
+        }
         return;
     }
     m_midiDeviceGeneration = generation;

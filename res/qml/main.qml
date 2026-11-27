@@ -93,6 +93,12 @@ ApplicationWindow {
         // explicitly chose the DJ view without a controller
         else if (isAndroid && !dashboardMode && !dashboardDismissed && controllerCount === 0 && startupCheck.done)
             enterDashboard();
+        // Dashboard kept open by the user: landscape in the dock with a
+        // controller, portrait without, as when it is opened
+        else if (dashboardMode) {
+            beginOrientationChange();
+            Mixxx.Config.setScreenOrientation(dashboardOrientation());
+        }
     }
 
     // Controllers are enumerated (and hot-plugged on Android) shortly after
@@ -995,7 +1001,12 @@ ApplicationWindow {
         id: tutorial
 
         onPrepareView: view => root.tutorialView(view)
-        onRestoreView: root.tutorialRestore()
+        onRestoreView: {
+            root.tutorialRestore();
+            // Opened from the Dashboard: the back key goes to it again
+            if (root.dashboardMode)
+                dashboard.forceActiveFocus();
+        }
         targets: ({
                 toolbar: toolbar,
                 show4DecksButton: show4DecksButton,
