@@ -1,0 +1,78 @@
+name: 📱 Device report (testers)
+description: Tried Ubøros DJ on your phone, tablet or computer? Tell us how it went, even if everything worked.
+title: "[Device] <phone or tablet model> + <controller>"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! Ubøros DJ has been tested on very few devices so far, so a report that says "everything works" is as useful as a bug report.
+  - type: input
+    id: version
+    attributes:
+      label: Ubøros DJ version
+      placeholder: "1.16"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device model
+      description: Phone or tablet model (or computer and OS for the desktop builds).
+      placeholder: Xiaomi Mi 11 Ultra, Samsung Galaxy Tab S8, Windows 11 laptop, ...
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: Android 14
+  - type: input
+    id: controller
+    attributes:
+      label: Controller (exact model)
+      description: Write "none" if you only used the touch screen.
+      placeholder: Pioneer DDJ-FLX4, Numark Party Mix II, ...
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How is the controller connected?
+      options:
+        - USB-C hub with a charger (Power Delivery)
+        - OTG cable or adapter, no hub
+        - Directly with a USB-C cable
+        - Bluetooth MIDI
+        - No controller
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked
+      description: Tick what you tried and that worked.
+      options:
+        - label: The app starts and plays a track
+        - label: The controller is recognized
+        - label: Play, cue and sync
+        - label: Jog wheels
+        - label: EQ, filter, volume faders and crossfader
+        - label: Pads (hot cues, loops, sampler)
+        - label: A USB stick prepared with rekordbox (playlists, cues)
+        - label: A USB stick with plain music folders
+        - label: Stem separation
+        - label: Key matching
+        - label: Recording a set
+  - type: textarea
+    id: problems
+    attributes:
+      label: What did not work
+      description: What you did, what happened and what you expected.
+  - type: textarea
+    id: stems
+    attributes:
+      label: Stems (optional)
+      description: How long did the first separation of a track take? Was the phone hot or slow while you mixed?
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
+      description: Screenshots, a log, ideas.

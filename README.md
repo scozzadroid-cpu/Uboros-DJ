@@ -2,6 +2,8 @@
 
 # Ubøros DJ
 
+*Also written Uboros DJ.*
+
 A touch-first DJ app for Android phones, built on an open-source DJ engine and its QML interface (see [NOTICE.md](NOTICE.md)),
 designed around a 2-channel USB DJ controller and USB drives prepared with common DJ software, with a club-player-style deck display.
 
@@ -12,6 +14,12 @@ designed around a 2-channel USB DJ controller and USB drives prepared with commo
 
 Preview builds (unsigned) are on the [Releases page](../../releases): Android arm64 APK, Windows x64 MSI, macOS (Apple Silicon) DMG, Linux DEB.
 Website: https://uroboros-web-nine.vercel.app
+
+## Help test it
+
+So far Ubøros DJ has been tested on very few phones. If you try it on your phone, tablet or computer, with or without a controller,
+please send a short [device report](../../issues/new?template=device-report.yaml), even if everything works:
+the device model, the Android version and the controller are what helps most.
 
 ## Screenshots
 

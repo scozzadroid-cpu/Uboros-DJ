@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
-  - name: 🤔 Question
-    url: https://mixxx.org/forums
-    about: Please use our forums for questions
+  - name: 📖 FAQ and installation help
+    url: https://uroboros-web-nine.vercel.app/#faq
+    about: Common questions about Ubøros DJ and how to install it. Ubøros DJ is not an official Mixxx project, so please ask about it here, not on the Mixxx forums.

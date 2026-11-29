@@ -1,28 +1,35 @@
-name: 🐛 Bug Report
-description: |
-  Describe your problem here.
-type: "bug"
+name: 🐛 Bug report
+description: Something does not work in Ubøros DJ.
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to fill out this bug report!
+        Thanks for taking the time to report a bug! The device and the controller are the most useful details.
   - type: textarea
     id: description
     attributes:
-      label: Bug Description
-      description: Tell us what happens and what should happen instead.
+      label: Bug description
+      description: What you did, what happened and what should happen instead.
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Version
-      description: What version of Mixxx are you running?
-      placeholder: 2.3.4, 2.4.0, ...
+      label: Ubøros DJ version
+      placeholder: "1.16"
+    validations:
+      required: true
   - type: input
-    id: os
+    id: device
     attributes:
-      label: OS
-      description: What operating system (and distribution if you're on Linux) are you running?
-      placeholder: Windows 11, macOS Big Sur, Ubuntu 22.04, ...
+      label: Device and system
+      description: Phone or tablet model and Android version (or computer and OS for the desktop builds).
+      placeholder: Samsung Galaxy Tab S8, Android 14
+    validations:
+      required: true
+  - type: input
+    id: controller
+    attributes:
+      label: Controller (exact model) and mapping
+      description: The controller and the mapping chosen in Settings → Controllers. Write "none" if you use the touch screen only.
+      placeholder: Numark Party Mix II, mapping "Numark Party Mix MKII"
