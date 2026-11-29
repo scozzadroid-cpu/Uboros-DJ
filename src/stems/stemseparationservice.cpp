@@ -477,6 +477,11 @@ void StemSeparationService::startIdleJobs() {
             continue;
         }
         const auto& pCache = pDeck->pJob->pCache;
+        // Only tracks whose stems were asked for: now, or before (some are
+        // already there, kept next to the track)
+        if (!pDeck->pJob->requested && pCache->readyChunkCount() == 0) {
+            continue;
+        }
         if (pCache->restoring() || pCache->minLevel(0, pCache->frames()) >= level) {
             continue;
         }

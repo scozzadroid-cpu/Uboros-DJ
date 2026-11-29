@@ -24,6 +24,7 @@
 #include <QCryptographicHash>
 #include <QScopeGuard>
 #include <QMessageBox>
+#include <QSet>
 #include <QSettings>
 #include <QStorageInfo>
 #include <QString>
@@ -674,62 +675,70 @@ struct PlainTrack {
     QString folder; // relative to the drive, "" for its root, "A/B" below
 };
 
-// Worker thread. Lists every audio file of a drive without rekordbox export
-// (all folders, the skipped ones above excepted), with its tags. A track that
-// is already in the Mixxx library (prepared or played before) takes the data
-// of the library instead, with its BPM and key, without reading the file.
-// The tracks are listed in one playlist for the drive (named like its path)
-// and one per folder holding audio files (with those of its subfolders), whose
-// items are appended below deviceItem.
-QString scanPlainDevice(QSqlDatabase& database,
-        TreeItem* deviceItem,
-        const QString& device,
-        const QString& devicePath) {
-    QElapsedTimer timer;
-    timer.start();
+/// What the list shows of a file without rekordbox data
+struct PlainRow {
+    QString artist, title, album, year, genre, comment, trackNumber, key;
+    double bpm = 0;
+    int bitrate = 0;
+    int duration = 0;
+    int rating = 0;
+    QVariant color;
+};
+
+// Lists the audio files below devicePath/startFolder ("" = the whole drive), in
+// all its folders, the skipped ones above excepted. False: the drive is gone.
+bool listAudioFiles(const QString& devicePath,
+        const QString& startFolder,
+        QList<PlainTrack>* pTracks,
+        int* pDirsRead) {
     // Big drives: stop somewhere, the list must come
     constexpr int kMaxTracks = 30000;
     constexpr int kMaxDepth = 16;
-    QList<PlainTrack> tracks;
-    {
-        QList<std::pair<QString, int>> pending{{QString(), 0}};
-        int dirsRead = 0;
-        while (!pending.isEmpty() && tracks.size() < kMaxTracks) {
-            const auto [folder, depth] = pending.takeLast();
-            // Unplugged while reading: give up
-            if ((++dirsRead % 50) == 0 && !QFileInfo::exists(devicePath)) {
-                qWarning() << "Plain drive" << devicePath << "gone while reading it";
-                return QString();
+    QList<std::pair<QString, int>> pending{{startFolder, 0}};
+    int dirsRead = 0;
+    while (!pending.isEmpty() && pTracks->size() < kMaxTracks) {
+        const auto [folder, depth] = pending.takeLast();
+        // Unplugged while reading: give up
+        if ((++dirsRead % 50) == 0 && !QFileInfo::exists(devicePath)) {
+            qWarning() << "Drive" << devicePath << "gone while reading it";
+            return false;
+        }
+        const QDir dir(folder.isEmpty() ? devicePath : devicePath + QChar('/') + folder);
+        const QFileInfoList entries = dir.entryInfoList(
+                QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::NoSymLinks,
+                QDir::Name | QDir::IgnoreCase | QDir::DirsLast);
+        QStringList subfolders;
+        for (const QFileInfo& entry : entries) {
+            const QString name = entry.fileName();
+            if (name.startsWith(QChar('.'))) {
+                continue;
             }
-            const QDir dir(folder.isEmpty() ? devicePath : devicePath + QChar('/') + folder);
-            const QFileInfoList entries = dir.entryInfoList(
-                    QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::NoSymLinks,
-                    QDir::Name | QDir::IgnoreCase | QDir::DirsLast);
-            QStringList subfolders;
-            for (const QFileInfo& entry : entries) {
-                const QString name = entry.fileName();
-                if (name.startsWith(QChar('.'))) {
-                    continue;
+            if (entry.isDir()) {
+                if (depth < kMaxDepth && !isSkippedPlainFolder(name)) {
+                    subfolders << (folder.isEmpty() ? name : folder + QChar('/') + name);
                 }
-                if (entry.isDir()) {
-                    if (depth < kMaxDepth && !isSkippedPlainFolder(name)) {
-                        subfolders << (folder.isEmpty() ? name : folder + QChar('/') + name);
-                    }
-                } else if (SoundSourceProxy::isFileNameSupported(name)) {
-                    tracks.append({entry.absoluteFilePath(), folder});
-                }
-            }
-            // Depth first, in name order
-            for (auto it = subfolders.crbegin(); it != subfolders.crend(); ++it) {
-                pending.append({*it, depth + 1});
+            } else if (SoundSourceProxy::isFileNameSupported(name)) {
+                pTracks->append({entry.absoluteFilePath(), folder});
             }
         }
-        qInfo() << "Plain drive" << device << ":" << tracks.size() << "audio file(s) in"
-                << dirsRead << "folder(s)," << timer.elapsed() << "ms";
+        // Depth first, in name order
+        for (auto it = subfolders.crbegin(); it != subfolders.crend(); ++it) {
+            pending.append({*it, depth + 1});
+        }
     }
+    if (pDirsRead) {
+        *pDirsRead = dirsRead;
+    }
+    return true;
+}
 
-    // The data of each file, read before writing anything: the database stays
-    // free for the interface while the files are read
+// The data of each file, from the Mixxx library when the track is already
+// there, else from its tags. False: the drive is gone.
+bool readPlainRows(QSqlDatabase& database,
+        const QString& devicePath,
+        const QList<PlainTrack>& tracks,
+        QList<PlainRow>* pRows,
+        int* pTagsRead) {
     QSqlQuery fromLibrary(database);
     fromLibrary.prepare(QStringLiteral(
             "SELECT library.artist, library.title, library.album, library.year,"
@@ -738,23 +747,13 @@ QString scanPlainDevice(QSqlDatabase& database,
             " library.color FROM library JOIN track_locations"
             " ON library.location=track_locations.id"
             " WHERE track_locations.location=:location AND library.mixxx_deleted=0"));
-    struct Row {
-        QString artist, title, album, year, genre, comment, trackNumber, key;
-        double bpm = 0;
-        int bitrate = 0;
-        int duration = 0;
-        int rating = 0;
-        QVariant color;
-    };
-    QList<Row> rows;
-    rows.reserve(tracks.size());
-    int tagsRead = 0;
+    pRows->reserve(tracks.size());
     for (const PlainTrack& track : std::as_const(tracks)) {
-        if ((rows.size() % 100) == 99 && !QFileInfo::exists(devicePath)) {
-            qWarning() << "Plain drive" << devicePath << "gone while reading it";
-            return QString();
+        if ((pRows->size() % 100) == 99 && !QFileInfo::exists(devicePath)) {
+            qWarning() << "Drive" << devicePath << "gone while reading it";
+            return false;
         }
-        Row row;
+        PlainRow row;
         fromLibrary.bindValue(":location", track.location);
         if (fromLibrary.exec() && fromLibrary.next()) {
             row.artist = fromLibrary.value(0).toString();
@@ -780,7 +779,7 @@ QString scanPlainDevice(QSqlDatabase& database,
                     &metadata,
                     nullptr,
                     false);
-            tagsRead++;
+            (*pTagsRead)++;
             const mixxx::TrackInfo& info = metadata.getTrackInfo();
             row.artist = info.getArtist();
             row.title = info.getTitle();
@@ -810,9 +809,156 @@ QString scanPlainDevice(QSqlDatabase& database,
                 row.title = fileInfo.completeBaseName();
             }
         }
-        rows.append(std::move(row));
+        pRows->append(std::move(row));
     }
     fromLibrary.finish();
+
+    return true;
+}
+
+void preparePlainTrackQueries(QSqlQuery& insertTrack, QSqlQuery& findByLocation) {
+    insertTrack.prepare("INSERT INTO " + kRekordboxLibraryTable +
+            " (rb_id, artist, title, album, year, genre, comment, tracknumber, bpm,"
+            " bitrate, duration, location, rating, key, analyze_path, device, color)"
+            " VALUES (:rb_id, :artist, :title, :album, :year, :genre, :comment,"
+            " :tracknumber, :bpm, :bitrate, :duration, :location, :rating, :key,"
+            " '', :device, :color)");
+    findByLocation.prepare("SELECT id FROM " + kRekordboxLibraryTable +
+            " WHERE location=:location");
+}
+
+// A file without rekordbox data (empty analyze_path: loaded like an ordinary
+// track, see getTrack()). Returns its row id, -1 on failure.
+int insertPlainTrack(QSqlQuery& insertTrack,
+        QSqlQuery& findByLocation,
+        const PlainRow& row,
+        const QString& location,
+        int rbId,
+        const QString& device) {
+    insertTrack.bindValue(":rb_id", rbId);
+    insertTrack.bindValue(":artist", row.artist);
+    insertTrack.bindValue(":title", row.title);
+    insertTrack.bindValue(":album", row.album);
+    insertTrack.bindValue(":year", row.year);
+    insertTrack.bindValue(":genre", row.genre);
+    insertTrack.bindValue(":comment", row.comment);
+    insertTrack.bindValue(":tracknumber", row.trackNumber);
+    insertTrack.bindValue(":bpm", row.bpm);
+    insertTrack.bindValue(":bitrate", row.bitrate);
+    insertTrack.bindValue(":duration", row.duration);
+    insertTrack.bindValue(":location", location);
+    insertTrack.bindValue(":rating", row.rating);
+    insertTrack.bindValue(":key", row.key);
+    insertTrack.bindValue(":device", device);
+    insertTrack.bindValue(":color", row.color);
+    if (insertTrack.exec()) {
+        return insertTrack.lastInsertId().toInt();
+    }
+    // Already listed (an earlier load of the same drive): use that row
+    findByLocation.bindValue(":location", location);
+    if (findByLocation.exec() && findByLocation.next()) {
+        return findByLocation.value(0).toInt();
+    }
+    qWarning() << "Drive: track" << location << "not listed";
+    return -1;
+}
+
+// To compare a file of the drive with the paths of export.pdb: FAT and exFAT do
+// not tell upper from lower case, and accents may be composed or not
+QString pathKey(const QString& path) {
+    return QDir::cleanPath(path)
+            .normalized(QString::NormalizationForm_C)
+            .toCaseFolded();
+}
+
+// Worker thread. Audio files copied by hand into Contents/ of a rekordbox drive
+// are not in export.pdb: they are added at the end of the "All" list of the
+// drive (no playlist), like the files of a plain drive. export.pdb is never
+// written.
+void appendHandCopiedTracks(QSqlDatabase& database,
+        const QString& devicePath,
+        const QString& device,
+        int allPlaylistId,
+        int position,
+        const QSet<QString>& exportedPaths) {
+    if (allPlaylistId == kInvalidPlaylistId) {
+        return;
+    }
+    QElapsedTimer timer;
+    timer.start();
+    QList<PlainTrack> tracks;
+    if (!listAudioFiles(devicePath, QStringLiteral("Contents"), &tracks, nullptr)) {
+        return;
+    }
+    tracks.removeIf([&exportedPaths](const PlainTrack& track) {
+        return exportedPaths.contains(pathKey(track.location));
+    });
+    QList<PlainRow> rows;
+    int tagsRead = 0;
+    if (!tracks.isEmpty() &&
+            !readPlainRows(database, devicePath, tracks, &rows, &tagsRead)) {
+        return;
+    }
+    if (!tracks.isEmpty()) {
+        ScopedTransaction transaction(database);
+        QSqlQuery insertTrack(database);
+        QSqlQuery findByLocation(database);
+        preparePlainTrackQueries(insertTrack, findByLocation);
+        QSqlQuery insertPlaylistTrack(database);
+        insertPlaylistTrack.prepare("INSERT INTO " + kRekordboxPlaylistTracksTable +
+                " (playlist_id, track_id, position)"
+                " VALUES (:playlist_id, :track_id, :position)");
+        insertPlaylistTrack.bindValue(":playlist_id", allPlaylistId);
+        for (int i = 0; i < tracks.size(); ++i) {
+            // Negative ids: never those of the export, which its playlists use
+            const int trackId = insertPlainTrack(insertTrack,
+                    findByLocation,
+                    rows.at(i),
+                    tracks.at(i).location,
+                    -1 - i,
+                    device);
+            if (trackId < 0) {
+                continue;
+            }
+            insertPlaylistTrack.bindValue(":track_id", trackId);
+            insertPlaylistTrack.bindValue(":position", position++);
+            if (!insertPlaylistTrack.exec()) {
+                LOG_FAILED_QUERY(insertPlaylistTrack);
+            }
+        }
+        transaction.commit();
+    }
+    qInfo() << "Rekordbox device" << device << ":" << tracks.size()
+            << "file(s) in Contents/ that are not in export.pdb," << timer.elapsed() << "ms";
+}
+
+// Worker thread. Lists every audio file of a drive without rekordbox export
+// (all folders, the skipped ones above excepted), with its tags. A track that
+// is already in the Mixxx library (prepared or played before) takes the data
+// of the library instead, with its BPM and key, without reading the file.
+// The tracks are listed in one playlist for the drive (named like its path)
+// and one per folder holding audio files (with those of its subfolders), whose
+// items are appended below deviceItem.
+QString scanPlainDevice(QSqlDatabase& database,
+        TreeItem* deviceItem,
+        const QString& device,
+        const QString& devicePath) {
+    QElapsedTimer timer;
+    timer.start();
+    QList<PlainTrack> tracks;
+    QList<PlainRow> rows;
+    int dirsRead = 0;
+    if (!listAudioFiles(devicePath, QString(), &tracks, &dirsRead)) {
+        return QString();
+    }
+    qInfo() << "Plain drive" << device << ":" << tracks.size() << "audio file(s) in"
+            << dirsRead << "folder(s)," << timer.elapsed() << "ms";
+    // The data of each file, read before writing anything: the database stays
+    // free for the interface while the files are read
+    int tagsRead = 0;
+    if (!readPlainRows(database, devicePath, tracks, &rows, &tagsRead)) {
+        return QString();
+    }
 
     ScopedTransaction transaction(database);
     removeDevicePlaylists(database, devicePath);
@@ -822,15 +968,8 @@ QString scanPlainDevice(QSqlDatabase& database,
     insertPlaylistTrack.prepare("INSERT INTO " + kRekordboxPlaylistTracksTable +
             " (playlist_id, track_id, position) VALUES (:playlist_id, :track_id, :position)");
     QSqlQuery insertTrack(database);
-    insertTrack.prepare("INSERT INTO " + kRekordboxLibraryTable +
-            " (rb_id, artist, title, album, year, genre, comment, tracknumber, bpm,"
-            " bitrate, duration, location, rating, key, analyze_path, device, color)"
-            " VALUES (:rb_id, :artist, :title, :album, :year, :genre, :comment,"
-            " :tracknumber, :bpm, :bitrate, :duration, :location, :rating, :key,"
-            " '', :device, :color)");
     QSqlQuery findByLocation(database);
-    findByLocation.prepare("SELECT id FROM " + kRekordboxLibraryTable +
-            " WHERE location=:location");
+    preparePlainTrackQueries(insertTrack, findByLocation);
 
     // Folder ("A/B") -> playlist id and its next position; the sidebar items
     QHash<QString, std::pair<int, int>> folderPlaylists;
@@ -866,35 +1005,9 @@ QString scanPlainDevice(QSqlDatabase& database,
     int count = 0;
     for (int i = 0; i < tracks.size(); ++i) {
         const PlainTrack& track = tracks.at(i);
-        const Row& row = rows.at(i);
-        insertTrack.bindValue(":rb_id", i);
-        insertTrack.bindValue(":artist", row.artist);
-        insertTrack.bindValue(":title", row.title);
-        insertTrack.bindValue(":album", row.album);
-        insertTrack.bindValue(":year", row.year);
-        insertTrack.bindValue(":genre", row.genre);
-        insertTrack.bindValue(":comment", row.comment);
-        insertTrack.bindValue(":tracknumber", row.trackNumber);
-        insertTrack.bindValue(":bpm", row.bpm);
-        insertTrack.bindValue(":bitrate", row.bitrate);
-        insertTrack.bindValue(":duration", row.duration);
-        insertTrack.bindValue(":location", track.location);
-        insertTrack.bindValue(":rating", row.rating);
-        insertTrack.bindValue(":key", row.key);
-        insertTrack.bindValue(":device", device);
-        insertTrack.bindValue(":color", row.color);
-        int trackId = -1;
-        if (insertTrack.exec()) {
-            trackId = insertTrack.lastInsertId().toInt();
-        } else {
-            // Already listed (an earlier load of the same drive): use that row
-            findByLocation.bindValue(":location", track.location);
-            if (findByLocation.exec() && findByLocation.next()) {
-                trackId = findByLocation.value(0).toInt();
-            }
-        }
+        const int trackId = insertPlainTrack(
+                insertTrack, findByLocation, rows.at(i), track.location, i, device);
         if (trackId < 0) {
-            qWarning() << "Plain drive: track" << track.location << "not listed";
             continue;
         }
         addToPlaylist(devicePlaylistId, trackId, count);
@@ -1018,6 +1131,8 @@ QString parseDeviceDB(mixxx::DbConnectionPoolPtr dbConnectionPool,
     QMap<uint32_t, bool> playlistIsFolderMap;
     QMap<uint32_t, QMap<uint32_t, uint32_t>> playlistTreeMap;
     QMap<uint32_t, QMap<uint32_t, uint32_t>> playlistTrackMap;
+    // pathKey() of every file the export lists
+    QSet<QString> exportedPaths;
 
     bool folderOrPlaylistFound = false;
 
@@ -1070,9 +1185,13 @@ QString parseDeviceDB(mixxx::DbConnectionPoolPtr dbConnectionPool,
                                                                 ->track_id();
                                     } break;
                                     case rekordbox_pdb_t::PAGE_TYPE_TRACKS: {
+                                        auto* track =
+                                                static_cast<rekordbox_pdb_t::track_row_t*>(
+                                                        rowRef->body());
+                                        exportedPaths.insert(pathKey(devicePath +
+                                                getText(track->file_path())));
                                         if (insertTrack(database,
-                                                    static_cast<rekordbox_pdb_t::track_row_t*>(
-                                                            rowRef->body()),
+                                                    track,
                                                     query,
                                                     queryInsertIntoDevicePlaylistTracks,
                                                     artistsMap,
@@ -1139,6 +1258,13 @@ QString parseDeviceDB(mixxx::DbConnectionPoolPtr dbConnectionPool,
     qDebug() << "Found: " << audioFilesCount << " audio files in Rekordbox device " << device;
 
     transaction.commit();
+
+    appendHandCopiedTracks(database,
+            devicePath,
+            device,
+            playlistID,
+            audioFilesCount,
+            exportedPaths);
 
     return devicePath;
 }

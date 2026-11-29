@@ -250,8 +250,7 @@ void QmlAutoMix::setActive(bool active) {
     } else {
         m_timer.stop();
         if (m_state == State::Mixing) {
-            // Leave the incoming track playing at full volume
-            finishTransition();
+            releaseTransition();
         }
         for (const auto& pDeck : m_decks) {
             if (!pDeck->isPlaying()) {
@@ -488,6 +487,12 @@ void QmlAutoMix::tick() {
             startPlaybackIfIdle();
             return;
         }
+        // Both decks play (the DJ's own mix, or Auto Mix switched off and on
+        // during a transition): nothing is loaded over a playing track
+        if (otherDeck(pPlaying)->isPlaying()) {
+            setStatus(tr("Auto Mix: waiting for a free deck"));
+            return;
+        }
         if (tryLoadNext(pPlaying, otherDeck(pPlaying))) {
             m_state = State::WaitingForNext;
         }
@@ -674,6 +679,22 @@ void QmlAutoMix::applyTransition(double t) {
     if (t >= kEchoOutBeat + 1 && a->play.toBool()) {
         a->play.set(0);
     }
+}
+
+void QmlAutoMix::releaseTransition() {
+    // Auto Mix switched off in the middle of a mix: both tracks keep playing
+    // and the DJ takes over from where the mix is (nothing jumps)
+    if (m_pFrom && !m_pFrom->play.toBool()) {
+        // The outgoing track has already stopped (echo tail): the mix is over
+        finishTransition();
+        return;
+    }
+    if (m_pFrom) {
+        // An echo left on over a playing track would not stop by itself
+        m_pFrom->echo.set(0);
+    }
+    m_pFrom = nullptr;
+    m_pTo = nullptr;
 }
 
 void QmlAutoMix::finishTransition() {

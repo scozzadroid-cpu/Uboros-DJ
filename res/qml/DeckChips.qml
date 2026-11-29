@@ -149,6 +149,15 @@ Item {
                 active: keylockStateControl.value > 0
             }
 
+            // Stems in use and the EQ not flat
+            Skin.StatusChip {
+                anchors.verticalCenter: parent.verticalCenter
+                text: eqWarning.text
+                tint: "#ff9a3c"
+                active: eqWarning.text !== ""
+                opacity: eqWarning.lit ? 1 : 0.25
+            }
+
             Text {
                 id: bpmText
 
@@ -267,6 +276,8 @@ Item {
         // Real stems, or instant stems already computed at the play position
         readonly property bool hasStems: stemCountControl.value > 0 && stemsReadyControl.value > 0
         readonly property bool separating: stemProgressControl.value >= 0 && stemProgressControl.value < 1
+        // This overlay covers the chip with the EQ warning: said here, first
+        readonly property string eqPrefix: eqWarning.text !== "" ? "<b><font color=\"" + (eqWarning.lit ? "#ff9a3c" : "#6a4a30") + "\">" + eqWarning.text + "</font></b>   " : ""
 
         visible: stemModeControl.value > 0 && root.loaded
         z: 20
@@ -302,11 +313,17 @@ Item {
             minimumPixelSize: 8
             // The weight on the volumes (bold, colored), the names quiet
             textFormat: Text.StyledText
-            text: stemModeOverlay.hasStems ? "<b>" + (stemLockControl.value > 0 ? qsTr("STEMS LOCKED") : qsTr("STEMS")) + "</b>   " + stemLevels.styledText : (stemModeOverlay.separating ? qsTr("<b>SEPARATING %1%</b> · knobs = EQ until ready").arg(Math.floor(Math.max(0, stemProgressControl.value) * 100)) : qsTr("<b>NO STEMS</b> · knobs = EQ"))
+            text: stemModeOverlay.eqPrefix + (stemModeOverlay.hasStems ? "<b>" + (stemLockControl.value > 0 ? qsTr("STEMS LOCKED") : qsTr("STEMS")) + "</b>   " + stemLevels.styledText : (stemModeOverlay.separating ? qsTr("<b>SEPARATING %1%</b> · knobs = EQ until ready").arg(Math.floor(Math.max(0, stemProgressControl.value) * 100)) : qsTr("<b>NO STEMS</b> · knobs = EQ")))
             font.family: Theme.fontFamily
             font.pixelSize: 11
             color: stemModeOverlay.hasStems ? "#9fe6ff" : "#ffd27a"
         }
+    }
+
+    Skin.EqWarning {
+        id: eqWarning
+
+        group: root.group
     }
 
     Mixxx.ControlProxy {

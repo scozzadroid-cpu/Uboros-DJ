@@ -756,7 +756,7 @@ ColumnLayout {
         Skin.DashboardToggle {
             Layout.fillWidth: true
             on: stemBestWhenIdle.value > 0
-            subtitle: qsTr("While no deck is playing, the stems of the loaded tracks are separated again at the best quality. It stops as soon as a deck plays") + (powerWarning.value === 1 ? (root.updIt ? ". Attenzione: ora il telefono è caldo" : qsTr(". Note: the phone is hot now")) : (powerWarning.value === 2 ? (root.updIt ? ". Attenzione: batteria sotto il 30 % e non in carica" : qsTr(". Note: battery under 30 % and not charging")) : ""))
+            subtitle: qsTr("While no deck is playing, the loaded tracks whose stems you asked for are separated again at the best quality. It stops as soon as a deck plays") + (powerWarning.value === 1 ? (root.updIt ? ". Attenzione: ora il telefono è caldo" : qsTr(". Note: the phone is hot now")) : (powerWarning.value === 2 ? (root.updIt ? ". Attenzione: batteria sotto il 30 % e non in carica" : qsTr(". Note: battery under 30 % and not charging")) : ""))
             title: qsTr("Best quality while not playing")
 
             onSwitched: value => stemBestWhenIdle.value = value ? 1 : 0

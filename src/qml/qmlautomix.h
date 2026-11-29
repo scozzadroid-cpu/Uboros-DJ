@@ -75,6 +75,8 @@ class QmlAutoMix : public QObject {
     void startTransition(Deck* pPlaying, Deck* pNext);
     void applyTransition(double beats);
     void finishTransition();
+    /// Switched off while mixing
+    void releaseTransition();
     void resetDeckMix(Deck* pDeck);
     void setStatus(const QString& status);
     Deck* playingDeck() const;

@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QQmlApplicationEngine>
+#include <vector>
 
 #include "coreservices.h"
 #include "soundio/soundmanagerconfig.h"
@@ -67,6 +68,11 @@ class QmlApplication : public QObject {
     std::unique_ptr<RemovableDriveGuard> m_pRemovableDriveGuard;
     // Recording of the main mix: defaults, adb control, clock in the log
     std::unique_ptr<AndroidRecordingRemote> m_pRecordingRemote;
+    // Do Not Disturb (DoNotDisturb.java) stays while a deck plays
+    void watchDecksForDnd(int decks);
+    void tellDndPlaying();
+    std::vector<std::unique_ptr<ControlProxy>> m_deckPlayProxies;
+    bool m_anyDeckPlaying = false;
 #endif
     // Mixxx.DeckPrefs: the deck preferences saved in the config, applied to the decks at start-up
     std::unique_ptr<QmlDeckPrefsProxy> m_pDeckPrefs;

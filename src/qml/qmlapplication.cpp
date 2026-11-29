@@ -888,6 +888,14 @@ QmlApplication::QmlApplication(
                 "(Landroid/app/Activity;)V",
                 activity.object());
     }
+    if (dndEnabled) {
+        // Do Not Disturb stays while a deck plays, also with the screen off
+        watchDecksForDnd(static_cast<int>(PlayerManager::numDecks()));
+        connect(m_pCoreServices->getPlayerManager().get(),
+                &PlayerManager::numberOfDecksChanged,
+                this,
+                &QmlApplication::watchDecksForDnd);
+    }
 #endif
 
     m_pCoreServices->getControllerManager()->setUpDevices();
@@ -916,6 +924,37 @@ QmlApplication::QmlApplication(
                 loadQml(m_mainFilePath);
             });
 }
+
+#ifdef __ANDROID__
+void QmlApplication::watchDecksForDnd(int decks) {
+    for (int i = static_cast<int>(m_deckPlayProxies.size()); i < decks; ++i) {
+        auto pPlay = std::make_unique<ControlProxy>(
+                ConfigKey(PlayerManager::groupForDeck(i), QStringLiteral("play")), this);
+        pPlay->connectValueChanged(this, [this](double) { tellDndPlaying(); });
+        m_deckPlayProxies.push_back(std::move(pPlay));
+    }
+    tellDndPlaying();
+}
+
+void QmlApplication::tellDndPlaying() {
+    bool playing = false;
+    for (const auto& pPlay : m_deckPlayProxies) {
+        playing = playing || pPlay->toBool();
+    }
+    if (playing == m_anyDeckPlaying) {
+        return;
+    }
+    m_anyDeckPlaying = playing;
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (context.isValid()) {
+        QJniObject::callStaticMethod<void>("org/mixxx/DoNotDisturb",
+                "setPlaying",
+                "(Landroid/content/Context;Z)V",
+                context.object(),
+                static_cast<jboolean>(playing));
+    }
+}
+#endif
 
 bool QmlApplication::eventFilter(QObject* pObj, QEvent* pEvent) {
     const QEvent::Type type = pEvent->type();
@@ -954,6 +993,10 @@ QmlApplication::~QmlApplication() {
     }
 #endif
     QCoreApplication::instance()->removeEventFilter(this);
+#ifdef __ANDROID__
+    // Before CoreServices goes away: the proxies watch controls of the decks
+    m_deckPlayProxies.clear();
+#endif
 #ifdef __ANDROID__
     QJniObject context = QNativeInterface::QAndroidApplication::context();
     if (context.isValid()) {

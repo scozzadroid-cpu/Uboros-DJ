@@ -148,7 +148,7 @@ class StemSeparationService : public QObject {
     // sets it back to 0 when the user answers
     ControlObject* m_pSlowDetected = nullptr;
     // [Stems],best_when_idle: separate again at the best quality while no
-    // deck plays
+    // deck plays (only the tracks whose stems were asked for)
     ControlObject* m_pBestWhenIdle = nullptr;
     // [Stems],live_stems: separate the tracks without stems as soon as they
     // are loaded (toolbar button "Live Stems")

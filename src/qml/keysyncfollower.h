@@ -30,6 +30,9 @@ namespace qml {
 /// deck that holds the switch follows it at once, also while it plays. That deck
 /// is "in key sync": it stays on the key of the one the user is changing. A new
 /// track loaded on the other deck still does not move a playing deck.
+/// A shift made by hand on the deck that holds the switch (key shift, reset key,
+/// sync_key: a pitch_adjust change that is neither this follower's own, a track
+/// load nor a keylock switch) switches Key Sync off: the shift stays as chosen.
 /// Auto Mix (QmlAutoMix) picks and shifts its own incoming track, also only the
 /// incoming one: while it runs ([AutoMix],active) this follower stays out of the
 /// way (two writers of the same shift), and Auto Mix only shifts a track when the
@@ -66,9 +69,18 @@ class KeySyncFollower : public QObject {
         std::unique_ptr<ControlProxy> fileKey;      // [ChannelN],file_key
         std::unique_ptr<ControlProxy> key;          // [ChannelN],key
         std::unique_ptr<ControlProxy> loaded;       // [ChannelN],track_loaded
-        /// Time since the track of this deck was loaded or ejected (file key or
-        /// track_loaded changed): a `key` change right after it comes with the
-        /// load, a later one is a shift made on purpose
+        std::unique_ptr<ControlProxy> trackSamples; // [ChannelN],track_samples
+        std::unique_ptr<ControlProxy> pitchAdjust;  // [ChannelN],pitch_adjust
+        std::unique_ptr<ControlProxy> keylock;      // [ChannelN],keylock
+        /// pitch_adjust as the follower left it (or saw it when armed): another
+        /// value on the armed deck is a shift by hand
+        double knownAdjust = 0;
+        /// Time since keylock was switched (the engine then moves pitch_adjust)
+        QElapsedTimer sinceKeylockChange;
+        /// Time since the track of this deck was loaded or ejected (file key,
+        /// track_loaded or track_samples changed: the last one also when another
+        /// track of the same key replaces a loaded one): a `key` change right
+        /// after it comes with the load, a later one is a shift made on purpose
         QElapsedTimer sinceLoadChange;
         /// Time since this follower shifted the deck itself (its `key` change that
         /// follows is not a shift made on purpose)
@@ -87,6 +99,9 @@ class KeySyncFollower : public QObject {
     void refuse(int deck, int reason);
     /// The `key` of a deck changed (shift, reset, or a track load)
     void onKeyChanged(int deck);
+    void rememberAdjust(int deck);
+    /// True if the armed deck was shifted by hand: Key Sync is then switched off
+    bool endedByHand(int armed);
     void schedule();
     /// Looks at the decks and shifts the incoming one if it has to
     void reconcile(bool shiftArmedNow = false);

@@ -1,8 +1,10 @@
 package org.mixxx;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
@@ -22,6 +24,8 @@ import android.util.Log;
  */
 public class PlaybackGuard {
     private static final String TAG = "MixxxGuard";
+    // Far from the request codes Qt hands out for its own permission requests
+    private static final int REQUEST_NOTIFICATIONS = 47120;
     private static AudioFocusRequest sFocus = null;
     private static AudioDeviceCallback sDeviceCallback = null;
 
@@ -51,8 +55,23 @@ public class PlaybackGuard {
         app.stopService(new Intent(app, KeepAliveService.class));
     }
 
+    /**
+     * Android 13+: the notification of the keep-alive service is only shown
+     * with this permission. Android stops asking by itself after two refusals.
+     */
+    private static void askForNotifications(Activity activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            activity.requestPermissions(
+                    new String[] {Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_NOTIFICATIONS);
+        }
+    }
+
     private static void install(Activity activity) {
         final Context app = activity.getApplicationContext();
+        askForNotifications(activity);
         try {
             Intent intent = new Intent(app, KeepAliveService.class);
             app.startForegroundService(intent);

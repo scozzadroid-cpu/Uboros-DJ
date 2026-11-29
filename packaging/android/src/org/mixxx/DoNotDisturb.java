@@ -7,14 +7,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
 import android.widget.Toast;
 
 /**
- * Turns "Do Not Disturb" on while Mixxx is in the foreground, so that
- * notifications and their sounds do not end up in the mix, and restores the
- * previous state when Mixxx goes to the background or is closed.
+ * Turns "Do Not Disturb" on while Mixxx is in the foreground or a deck plays,
+ * so that notifications and their sounds do not end up in the mix, and restores
+ * the previous state when Mixxx is in the background (also screen locked) with
+ * no deck playing, or is closed.
  *
  * - Uses the normal DND mode (INTERRUPTION_FILTER_PRIORITY): the exceptions the
  *   user configured (alarms, starred contacts...) still get through.
@@ -22,7 +25,8 @@ import android.widget.Toast;
  * - If the user changes DND while Mixxx runs, it is not restored on exit.
  * - If Mixxx is killed before restoring, the next start restores it.
  *   (MIUI kills apps swiped away from the recents without callbacks: that is
- *   why DND is restored as soon as Mixxx goes to the background.)
+ *   why DND is restored as soon as Mixxx is in the background and silent. Killed
+ *   while a deck plays there, DND stays on until the next start.)
  * - Needs the "Do Not Disturb access" granted by the user in the system
  *   settings: the settings page is opened once, with an explanation.
  */
@@ -37,6 +41,9 @@ public class DoNotDisturb {
     private static final String KEY_ASKED = "asked";
 
     private static boolean sInstalled = false;
+    // Main thread only
+    private static boolean sStopped = false;
+    private static boolean sPlaying = false;
 
     /** Called once from native code at startup. */
     public static void start(final Activity activity, final boolean enabled) {
@@ -80,6 +87,7 @@ public class DoNotDisturb {
                     public void onActivityResumed(Activity a) {
                         // Also after coming back from the access settings page
                         if (a == activity) {
+                            sStopped = false;
                             enable(context);
                         }
                     }
@@ -87,10 +95,14 @@ public class DoNotDisturb {
                     @Override
                     public void onActivityStopped(Activity a) {
                         // In the background (home, recent apps, screen locked):
+                        // restored at once unless a deck plays (setPlaying()).
                         // MIUI kills swiped-away apps without any callback, so
                         // restoring later could leave DND on after Mixxx is gone.
                         if (a == activity && !a.isChangingConfigurations()) {
-                            restore(context);
+                            sStopped = true;
+                            if (!sPlaying) {
+                                restore(context);
+                            }
                         }
                     }
 
@@ -113,6 +125,26 @@ public class DoNotDisturb {
                     @Override
                     public void onActivitySaveInstanceState(Activity a, Bundle b) {}
                 });
+    }
+
+    /** Called from native code: whether any deck plays now. */
+    public static void setPlaying(final Context context, final boolean playing) {
+        if (context == null) {
+            return;
+        }
+        final Context app = context.getApplicationContext();
+        new Handler(Looper.getMainLooper()).post(() -> {
+            sPlaying = playing;
+            if (!sInstalled || !sStopped) {
+                return;
+            }
+            // In the background or screen locked
+            if (playing) {
+                enable(app);
+            } else {
+                restore(app);
+            }
+        });
     }
 
     /** Called from native code when Mixxx shuts down. */

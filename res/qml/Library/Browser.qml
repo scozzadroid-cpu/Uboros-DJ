@@ -62,6 +62,10 @@ Rectangle {
     // Only in the Club profile (Matching: tracks that fit the deck, like the
     // related tracks of rekordbox)
     readonly property string clubOnlyLabel: qsTr("Matching")
+    // USB drives (rekordbox or plain, plugged in or imported): listed only when
+    // there is one. Android only, where they are looked for every few seconds;
+    // elsewhere the search starts when the entry is opened.
+    readonly property string usbLabel: qsTr("USB / rekordbox")
 
     function isRowHidden(row) {
         if (row < 0 || row >= featureView.rows)
@@ -75,6 +79,8 @@ Rectangle {
             return true;
         if (label === root.clubOnlyLabel)
             return !Theme.isClub;
+        if (label === root.usbLabel)
+            return Qt.platform.os === "android" && !root.model.hasChildren(index);
         return root.hideWhenEmpty.indexOf(label) >= 0 && !root.model.hasChildren(index);
     }
 

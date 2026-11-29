@@ -438,6 +438,15 @@ Rectangle {
             opacity: keyRefusedControl.value > 0 && !refuseTimer.blinkOn ? 0.25 : 1
         }
 
+        // Stems in use and the EQ not flat
+        Skin.StatusChip {
+            text: eqWarning.text
+            tint: "#ff9a3c"
+            // With the stem volumes shown, the overlay says it
+            active: eqWarning.text !== "" && !(stemModeOverlay.visible && stemModeOverlay.hasStems)
+            opacity: eqWarning.lit ? 1 : 0.25
+        }
+
         Mixxx.ControlProxy {
             id: keyRefusedControl
 
@@ -825,6 +834,12 @@ Rectangle {
         key: "stem_separate"
     }
 
+    Skin.EqWarning {
+        id: eqWarning
+
+        group: root.group
+    }
+
     // DDJ-FLX4 stem mode: the title and the artist stay readable, the overlay only takes the place
     // of the key / time and BPM columns (a deck that is not in stem mode shows them again)
     Rectangle {
@@ -895,6 +910,20 @@ Rectangle {
                     font.pixelSize: 9
                     font.bold: stemModeOverlay.locked
                     color: stemModeOverlay.locked ? "#ffd27a" : "#6f8fa0"
+                }
+                // Stems in use and the EQ not flat
+                Text {
+                    width: parent.width
+                    visible: eqWarning.text !== ""
+                    opacity: eqWarning.lit ? 1 : 0.25
+                    text: eqWarning.text
+                    horizontalAlignment: Text.AlignHCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 6
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 9
+                    font.bold: true
+                    color: "#ff9a3c"
                 }
             }
 

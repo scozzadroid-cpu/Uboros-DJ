@@ -19,6 +19,9 @@ constexpr int kGatherMs = 150;
 constexpr qint64 kLoadWindowMs = 600;
 // How long the interface flashes red after a refused Key Sync
 constexpr int kRefusedMs = 2500;
+// A pitch_adjust further than this (semitones) from the known one is a shift
+// by hand; below it, rounding of the engine
+constexpr double kHandShift = 0.05;
 } // namespace
 
 KeySyncFollower::KeySyncFollower(QObject* parent)
@@ -32,6 +35,10 @@ KeySyncFollower::KeySyncFollower(QObject* parent)
             ConfigKey(QStringLiteral("[AutoMix]"), QStringLiteral("active")));
     // The state shown changes when Auto Mix starts or stops
     connect(m_pAutoMixActive.get(), &ControlObject::valueChanged, this, [this]() {
+        // What Auto Mix did to the shift is not a shift by hand
+        if (const int armed = armedDeck(); armed >= 0) {
+            rememberAdjust(armed);
+        }
         schedule();
     });
     for (int deck = 0; deck < kDecks; ++deck) {
@@ -83,6 +90,12 @@ void KeySyncFollower::watchDeck(int deck) {
             ConfigKey(group, QStringLiteral("key")), this);
     d.loaded = std::make_unique<ControlProxy>(
             ConfigKey(group, QStringLiteral("track_loaded")), this);
+    d.trackSamples = std::make_unique<ControlProxy>(
+            ConfigKey(group, QStringLiteral("track_samples")), this);
+    d.pitchAdjust = std::make_unique<ControlProxy>(
+            ConfigKey(group, QStringLiteral("pitch_adjust")), this);
+    d.keylock = std::make_unique<ControlProxy>(
+            ConfigKey(group, QStringLiteral("keylock")), this);
     // A track loaded on (or ejected from) any deck, or a key that changed: the
     // incoming track may have to follow. Changes of play do not matter: a track
     // that starts to play keeps the shift it has. A key that another deck
@@ -94,7 +107,40 @@ void KeySyncFollower::watchDeck(int deck) {
     };
     d.fileKey->connectValueChanged(this, loadChanged);
     d.loaded->connectValueChanged(this, loadChanged);
+    d.trackSamples->connectValueChanged(this, loadChanged);
     d.key->connectValueChanged(this, [this, deck](double) { onKeyChanged(deck); });
+    // Looked at in reconcile(), when the changes that came with it have arrived
+    d.pitchAdjust->connectValueChanged(this, [this](double) { schedule(); });
+    d.keylock->connectValueChanged(this, [this, deck](double) {
+        m_decks[deck].sinceKeylockChange.restart();
+        schedule();
+    });
+}
+
+void KeySyncFollower::rememberAdjust(int deck) {
+    Deck& d = m_decks[deck];
+    if (d.pitchAdjust) {
+        d.knownAdjust = d.pitchAdjust->get();
+    }
+}
+
+bool KeySyncFollower::endedByHand(int armed) {
+    Deck& d = m_decks[armed];
+    if (!d.pitchAdjust || std::abs(d.pitchAdjust->get() - d.knownAdjust) <= kHandShift) {
+        return false;
+    }
+    const auto recent = [](const QElapsedTimer& timer) {
+        return timer.isValid() && timer.elapsed() < kLoadWindowMs;
+    };
+    if (recent(d.sinceLoadChange) || recent(d.sinceKeylockChange)) {
+        rememberAdjust(armed);
+        return false;
+    }
+    kLogger.info() << "deck" << (armed + 1) << "key shifted by hand: Key Sync switched off";
+    // set() from this object does not call onEnabledChanged() back
+    d.enabled->set(0);
+    setStatus(armed, 0);
+    return true;
 }
 
 void KeySyncFollower::onKeyChanged(int deck) {
@@ -160,6 +206,7 @@ void KeySyncFollower::onEnabledChanged(int deck, double value) {
     }
     // Switched on by hand (pill, pad 8): this deck follows now, also when it
     // is already playing, like KEY SYNC of rekordbox
+    rememberAdjust(deck);
     reconcile(true);
 }
 
@@ -237,7 +284,11 @@ void KeySyncFollower::reconcile(bool shiftArmedNow) {
     const unsigned keyChanged = std::exchange(m_keyChangedMask, 0u);
     if (m_pAutoMixActive->toBool()) {
         // Auto Mix chooses and shifts its incoming track itself
+        rememberAdjust(armed);
         setStatus(armed, 4);
+        return;
+    }
+    if (!shiftArmedNow && endedByHand(armed)) {
         return;
     }
     const int decks = std::min(kDecks, static_cast<int>(m_pNumDecks->get()));
@@ -298,6 +349,8 @@ void KeySyncFollower::reconcile(bool shiftArmedNow) {
         if (std::abs(d.pitch->get() - pitch) > 1e-6) {
             m_decks[incoming].sinceOwnShift.restart();
             d.pitch->set(pitch);
+            // The engine has moved pitch_adjust by now: the follower's own
+            rememberAdjust(incoming);
             kLogger.info() << (playing ? "playing deck" : "incoming deck") << (incoming + 1)
                            << (followLive ? "follows the key change of deck" : "follows deck")
                            << (reference + 1) << "key" << KeyUtils::keyToString(targetKey)
