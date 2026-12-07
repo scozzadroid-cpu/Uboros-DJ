@@ -20,11 +20,13 @@
 // *   SHIFT + BEAT SYNC    Tempo Range (6 / 10 / 16 / 25 %); keylock is not on
 // *                        the controller in this layout
 // *   SHIFT + CUE          jump to the track start and stop (start_stop, XML)
-// *   SHIFT + channel CUE  Tap BPM (bpm_tap, XML)
 // *   LOAD pressed twice   Instant Doubles
 // *   BROWSE press         move the cursor between sources and track list (XML)
 // *   SHIFT + BROWSE press same as the press (the table has no SHIFT function)
 // *   SHIFT + LOAD 1 / 2   library full screen / show-hide the library (XML)
+// *
+// * SHIFT + channel CUE is the Tap BPM of the table, as in the default mapping:
+// * tap tempo on the pitch (not the beat grid), hold = quantize.
 // *
 // * Kept as in the default mapping (user decision): the stems. SMART CFX held +
 // * EQ knobs = stem volumes (double press = all stems back to full) and the

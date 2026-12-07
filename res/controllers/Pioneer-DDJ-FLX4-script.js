@@ -27,7 +27,7 @@
 //                SHIFT + ON/OFF disables all three effect slots.
 //
 //      * 32 beat jump forward & back (Shift + </> CUE/LOOP CALL arrows)
-//      * Toggle quantize (Shift + channel cue)
+//      * Tap tempo (Shift + channel cue); hold it to toggle quantize
 //      * Stems selection using PADs (using controller's Keyboard mode)
 //      * Pad mode shown on the screen: [ChannelN],pad_mode (see padModeBridge)
 //
@@ -1396,10 +1396,185 @@ PioneerDDJFLX4.stopSamplerBlink = function(channel, control) {
 };
 
 
-PioneerDDJFLX4.toggleQuantize = function(_channel, _control, value, _status, group) {
-    if (value) {
-        script.toggleControl(group, "quantize");
+//
+// Tap tempo: SHIFT + channel CUE ("Tap BPM" in the DDJ-FLX4 table for rekordbox)
+//
+// Short presses in time with an external record or player set the tempo (pitch)
+// of the deck, never its beat grid; the phase is then aligned by hand with the
+// jog wheel. A press held for tapHoldMs toggles quantize instead.
+// Same limits as the tap filter of the engine ([ChannelN],tempo_tap): the 5th
+// tap sets the first value, a pause of 2 s starts again. The BPM is worked out
+// here and not by tempo_tap because that one applies half or double time at
+// once, before a script can correct it.
+//
+PioneerDDJFLX4.tapMaxGapMs = 2000;
+PioneerDDJFLX4.tapMinIntervals = 4;
+PioneerDDJFLX4.tapMaxTaps = 33;
+PioneerDDJFLX4.tapHoldMs = 500;
+// "TAP 124.0 BPM" on the deck and the CUE LED blinking, after the last tap
+PioneerDDJFLX4.tapNoticeMs = 3000;
+// Per deck: times of the taps, time of the button press, timers
+PioneerDDJFLX4.tapState = {};
+
+PioneerDDJFLX4.tapOrQuantize = function(_channel, _control, value, _status, group) {
+    if (!PioneerDDJFLX4.tapState[group]) {
+        // ranges and factors: per target deck, for the current run of taps
+        PioneerDDJFLX4.tapState[group] =
+                {times: [], ranges: {}, factors: {}, pressTime: 0, blinkTimer: 0, noticeTimer: 0};
     }
+    const state = PioneerDDJFLX4.tapState[group];
+    const now = Date.now();
+    if (value === 0) {
+        if (state.pressTime > 0 && now - state.pressTime >= PioneerDDJFLX4.tapHoldMs) {
+            // a held button is not a tap
+            state.times.pop();
+            script.toggleControl(group, "quantize");
+        }
+        state.pressTime = 0;
+        return;
+    }
+    // A tap counts at the press, in time with the beat
+    state.pressTime = now;
+    if (state.times.length > 0 && now - state.times[state.times.length - 1] > PioneerDDJFLX4.tapMaxGapMs) {
+        state.times = [];
+        state.ranges = {};
+        state.factors = {};
+    }
+    state.times.push(now);
+    if (state.times.length > PioneerDDJFLX4.tapMaxTaps) {
+        state.times.shift();
+    }
+    const bpm = PioneerDDJFLX4.tappedBpm(state.times);
+    if (bpm > 0) {
+        PioneerDDJFLX4.applyTappedBpm(group, bpm);
+    }
+};
+
+// Whole BPM when that close (as the engine does), else one decimal
+PioneerDDJFLX4.roundBpm = function(bpm) {
+    return Math.abs(bpm - Math.round(bpm)) <= 1 / 12 ? Math.round(bpm) : Math.round(bpm * 10) / 10;
+};
+
+// BPM of the taps (not rounded), 0 until there are enough regular intervals.
+// Intervals far from the median (a missed or a doubled tap) are left out.
+PioneerDDJFLX4.tappedBpm = function(times) {
+    const intervals = times.slice(1).map((time, i) => time - times[i]);
+    if (intervals.length < PioneerDDJFLX4.tapMinIntervals) {
+        return 0;
+    }
+    const sorted = intervals.slice().sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    const regular = intervals.filter(ms => Math.abs(ms - median) <= median / 4);
+    if (regular.length < PioneerDDJFLX4.tapMinIntervals - 1) {
+        return 0;
+    }
+    return 60000 * regular.length / regular.reduce((sum, ms) => sum + ms, 0);
+};
+
+// Tempo range of a deck wide enough for `needed` pitch, counting from the range it
+// had when this run of taps began: a rough first estimate must not leave it wider
+// than the tempo the run ends on.
+PioneerDDJFLX4.fitRange = function(group, needed, state) {
+    if (state.ranges[group] === undefined) {
+        state.ranges[group] = engine.getValue(group, "rateRange");
+    }
+    const pitch = needed - 0.000001;
+    const range = pitch <= state.ranges[group] ? state.ranges[group]
+        : PioneerDDJFLX4.tempoRanges.find(r => r >= pitch) || Math.ceil(pitch * 10) / 10;
+    if (range !== engine.getValue(group, "rateRange")) {
+        engine.setValue(group, "rateRange", range);
+    }
+};
+
+// Tempo of the deck to the tapped BPM, or to half / double of it when that needs
+// less pitch. Returns the BPM set, 0 if the deck has no track BPM to start from.
+PioneerDDJFLX4.setTempoBpm = function(group, tapped, state) {
+    const base = engine.getValue(group, "local_bpm") || engine.getValue(group, "file_bpm");
+    if (!(base > 0)) {
+        return 0;
+    }
+    const pitch = factor => Math.abs(tapped * factor / base - 1);
+    let factor = [0.5, 2].reduce((best, f) => pitch(f) < pitch(best) ? f : best, 1);
+    // Half way between two of them (e.g. 128 tapped over a 96 track) every tap
+    // would flip: keep the one of the tap before unless it is clearly worse
+    const previous = state.factors[group];
+    if (previous && pitch(previous) - pitch(factor) < 0.1) {
+        factor = previous;
+    }
+    state.factors[group] = factor;
+    // rounded after halving or doubling, so that it stays a clean number
+    const bpm = PioneerDDJFLX4.roundBpm(tapped * factor);
+    PioneerDDJFLX4.fitRange(group, Math.abs(bpm / base - 1), state);
+    engine.setValue(group, "bpm", bpm);
+    return bpm;
+};
+
+PioneerDDJFLX4.applyTappedBpm = function(group, tapped) {
+    const state = PioneerDDJFLX4.tapState[group];
+    const bpm = PioneerDDJFLX4.setTempoBpm(group, tapped, state);
+    // SYNC: a synced deck takes the other synced ones along by itself (leader or
+    // follower, the engine does), so they only need a tempo range wide enough.
+    // With SYNC only on other decks, one of them gets the tapped tempo here and
+    // takes the rest along.
+    let moved = bpm > 0 && engine.getValue(group, "sync_enabled") > 0;
+    for (let deck = 1; bpm > 0 && deck <= engine.getValue("[App]", "num_decks"); deck++) {
+        const other = "[Channel" + deck + "]";
+        if (other === group || !engine.getValue(other, "sync_enabled")) {
+            continue;
+        }
+        if (moved) {
+            PioneerDDJFLX4.fitRange(other, Math.abs(engine.getValue(other, "rate_ratio") - 1), state);
+        } else {
+            moved = PioneerDDJFLX4.setTempoBpm(other, tapped, state) > 0;
+        }
+    }
+    // negative = the deck has no BPM to move: the notice says so
+    PioneerDDJFLX4.showTapped(group, bpm > 0 ? bpm : -PioneerDDJFLX4.roundBpm(tapped));
+};
+
+// LED of the channel CUE: the plain note and the one with SHIFT held
+PioneerDDJFLX4.setCueLed = function(group, on) {
+    const status = group === "[Channel1]" ? 0x90 : 0x91;
+    midi.sendShortMsg(status, 0x54, on ? 0x7F : 0x00);
+    midi.sendShortMsg(status, 0x68, on ? 0x7F : 0x00);
+};
+
+PioneerDDJFLX4.stopTapTimers = function(state) {
+    if (state.blinkTimer) {
+        engine.stopTimer(state.blinkTimer);
+        state.blinkTimer = 0;
+    }
+    if (state.noticeTimer) {
+        engine.stopTimer(state.noticeTimer);
+        state.noticeTimer = 0;
+    }
+};
+
+// Notice on the deck ([ChannelN],tap_tempo_bpm, a control of the QML interface;
+// negative = shown as "no BPM") and CUE LED blinking at the tempo. The timers
+// exist only after a tap.
+PioneerDDJFLX4.showTapped = function(group, bpm) {
+    const state = PioneerDDJFLX4.tapState[group];
+    PioneerDDJFLX4.stopTapTimers(state);
+    engine.setValue(group, "tap_tempo_bpm", bpm);
+    // on now (the tap), off half a beat later, and so on
+    let on = true;
+    PioneerDDJFLX4.setCueLed(group, on);
+    state.blinkTimer = engine.beginTimer(Math.round(30000 / Math.abs(bpm)), function() {
+        on = !on;
+        PioneerDDJFLX4.setCueLed(group, on);
+    });
+    state.noticeTimer = engine.beginTimer(PioneerDDJFLX4.tapNoticeMs, function() {
+        state.noticeTimer = 0;
+        PioneerDDJFLX4.endTapDisplay(group);
+    }, true);
+};
+
+PioneerDDJFLX4.endTapDisplay = function(group) {
+    PioneerDDJFLX4.stopTapTimers(PioneerDDJFLX4.tapState[group]);
+    engine.setValue(group, "tap_tempo_bpm", 0);
+    PioneerDDJFLX4.setCueLed(group, engine.getValue(group, "pfl") > 0);
 };
 
 PioneerDDJFLX4.quickJumpForward = function(_channel, _control, value, _status, group) {
@@ -1739,6 +1914,8 @@ PioneerDDJFLX4.smartFaderPress = function(_channel, _control, value) {
 //
 
 PioneerDDJFLX4.shutdown = function() {
+    // no tap tempo notice or blinking CUE LED left behind
+    Object.keys(PioneerDDJFLX4.tapState).forEach(PioneerDDJFLX4.endTapDisplay);
     // a latched stem mode must not outlive the controller (overlay of the decks)
     engine.setValue("[Skin]", "stem_mode", 0);
     // the pad panels of the screen go away with the controller

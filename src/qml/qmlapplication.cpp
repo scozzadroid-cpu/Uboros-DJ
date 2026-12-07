@@ -749,6 +749,8 @@ QmlApplication::QmlApplication(
                 false,
                 false,
                 -1.0);
+        m_pTapTempoBpm[deck] = std::make_unique<ControlObject>(
+                ConfigKey(PlayerManager::groupForDeck(deck), QStringLiteral("tap_tempo_bpm")));
     }
     m_pPadBeatjumpUnit = std::make_unique<ControlObject>(
             ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("pad_beatjump_unit")),

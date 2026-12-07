@@ -418,7 +418,7 @@ Rectangle {
         }
 
         Skin.StatusChip {
-            // Quantize (FLX4: SHIFT + channel CUE)
+            // Quantize (FLX4: hold SHIFT + channel CUE)
             text: "Q"
             tint: "#7be0a0"
             active: quantizeControl.value > 0

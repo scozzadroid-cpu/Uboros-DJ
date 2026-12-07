@@ -326,6 +326,16 @@ Item {
         group: root.group
     }
 
+    // Tempo tapped on the controller: top centre, the beat at the play marker stays visible
+    Skin.DeckTapNotice {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: 4
+        group: root.group
+        // over the stem overlay (z 20), which sits in the same place
+        z: 25
+    }
+
     Mixxx.ControlProxy {
         id: trackLoadedControl
 

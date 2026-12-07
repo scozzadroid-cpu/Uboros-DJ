@@ -60,6 +60,9 @@ class QmlApplication : public QObject {
     // 6 pad fx 2, 7 keyboard/stems). [Skin],pad_beatjump_unit: beats of the
     // smallest BEAT JUMP pad. A script cannot create controls, so they are here.
     std::unique_ptr<ControlObject> m_pPadMode[4];
+    // [ChannelN],tap_tempo_bpm: the BPM being tapped on the controller, 0 = none
+    // (DeckTapNotice.qml; the controller script sets and clears it)
+    std::unique_ptr<ControlObject> m_pTapTempoBpm[4];
     std::unique_ptr<ControlObject> m_pPadBeatjumpUnit;
     // [ChannelN],key_sync_enabled: Key Sync as a switch (KEY SYNC of rekordbox)
     std::unique_ptr<KeySyncFollower> m_pKeySyncFollower;

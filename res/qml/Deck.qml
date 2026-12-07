@@ -65,6 +65,13 @@ Item {
         z: 5
     }
 
+    // Tempo tapped on the controller: the BPM, over the info bar
+    Skin.DeckTapNotice {
+        anchors.centerIn: infoBar
+        group: root.group
+        z: 4
+    }
+
     // Club (minimized deck, overview on the waveform): what the pads of the
     // controller do now, on a strip under the info bar. Nothing is created and
     // no height is taken until the controller reports its pad mode.

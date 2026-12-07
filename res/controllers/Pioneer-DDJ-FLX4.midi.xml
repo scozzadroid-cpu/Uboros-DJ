@@ -724,9 +724,9 @@
             </control>
 
             <control>
-                <description>Shift + Left CUE - Toggle quantize on/off (Deck1)</description>
+                <description>Shift + Left CUE - Tap tempo (pitch, not the beat grid); hold: quantize on/off (Deck1)</description>
                 <group>[Channel1]</group>
-                <key>PioneerDDJFLX4.toggleQuantize</key>
+                <key>PioneerDDJFLX4.tapOrQuantize</key>
                 <status>0x90</status>
                 <midino>0x68</midino>
                 <options>
@@ -734,9 +734,9 @@
                 </options>
             </control>
             <control>
-                <description>Shift + Right CUE - Toggle quantize on/off (Deck2)</description>
+                <description>Shift + Right CUE - Tap tempo (pitch, not the beat grid); hold: quantize on/off (Deck2)</description>
                 <group>[Channel2]</group>
-                <key>PioneerDDJFLX4.toggleQuantize</key>
+                <key>PioneerDDJFLX4.tapOrQuantize</key>
                 <status>0x91</status>
                 <midino>0x68</midino>
                 <options>
