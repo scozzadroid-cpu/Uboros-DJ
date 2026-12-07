@@ -1,12 +1,17 @@
 #include "library/trackavailability.h"
 
+#include <QDir>
 #include <QFileInfo>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QStringList>
 #include <QThread>
 #include <QVector>
 #include <QtConcurrentRun>
 #include <QtDebug>
+#include <algorithm>
 
 #include "library/queryutil.h"
 #include "moc_trackavailability.cpp"
@@ -17,6 +22,15 @@
 namespace {
 
 const mixxx::Logger kLogger("TrackAvailability");
+
+// Placeholder folders: declared at start-up, read by the worker thread
+QMutex s_placeholderMutex;
+QStringList s_placeholderRoots; // each one ends with '/'
+
+QStringList placeholderRoots() {
+    const QMutexLocker locker(&s_placeholderMutex);
+    return s_placeholderRoots;
+}
 
 /// Returns the number of flags changed, -1 when the database could not be used
 int verifyFiles(mixxx::DbConnectionPoolPtr pDbConnectionPool) {
@@ -32,10 +46,15 @@ int verifyFiles(mixxx::DbConnectionPoolPtr pDbConnectionPool) {
         int fsDeleted;
     };
     QVector<Change> changes;
+    const QStringList roots = placeholderRoots();
     {
         QSqlQuery query(database);
         query.setForwardOnly(true);
-        if (!query.exec(QStringLiteral("SELECT id, location, fs_deleted FROM track_locations"))) {
+        if (!query.exec(QStringLiteral(
+                    "SELECT track_locations.id, track_locations.location, "
+                    "track_locations.fs_deleted, library.mixxx_deleted "
+                    "FROM track_locations "
+                    "LEFT JOIN library ON library.location = track_locations.id"))) {
             LOG_FAILED_QUERY(query);
             return -1;
         }
@@ -44,7 +63,13 @@ int verifyFiles(mixxx::DbConnectionPoolPtr pDbConnectionPool) {
             if (location.isEmpty()) {
                 continue;
             }
-            const int want = QFileInfo::exists(location) ? 0 : 1;
+            // A hidden track in a placeholder folder is listed before its file
+            // exists: not missing (and one marked before is put right)
+            const bool placeholder = query.value(3).toInt() > 0 &&
+                    std::any_of(roots.cbegin(), roots.cend(), [&location](const QString& root) {
+                        return location.startsWith(root);
+                    });
+            const int want = placeholder || QFileInfo::exists(location) ? 0 : 1;
             if (want != query.value(2).toInt()) {
                 changes.append({query.value(0).toInt(), want});
             }
@@ -82,6 +107,18 @@ TrackAvailability::~TrackAvailability() {
         s_pInstance = nullptr;
     }
     m_future.waitForFinished();
+}
+
+// static
+void TrackAvailability::addPlaceholderRoot(const QString& path) {
+    if (path.isEmpty()) {
+        return;
+    }
+    const QString root = QDir::cleanPath(path) + QLatin1Char('/');
+    const QMutexLocker locker(&s_placeholderMutex);
+    if (!s_placeholderRoots.contains(root)) {
+        s_placeholderRoots.append(root);
+    }
 }
 
 void TrackAvailability::verify() {

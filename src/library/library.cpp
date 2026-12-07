@@ -211,6 +211,12 @@ Library::Library(
     {
         auto* pAvailability = new TrackAvailability(m_pDbConnectionPool, this);
         QTimer::singleShot(100, pAvailability, &TrackAvailability::verify);
+        // The library scanner marks missing files on its own: checked again after
+        // it, so that placeholder rows (see TrackAvailability) come back
+        connect(m_pTrackCollectionManager,
+                &TrackCollectionManager::libraryScanFinished,
+                pAvailability,
+                &TrackAvailability::verify);
     }
 
     // TODO(XXX) Rekordbox feature added persistently as the only way to enable it to

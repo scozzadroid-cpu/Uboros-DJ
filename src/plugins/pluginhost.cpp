@@ -1,5 +1,6 @@
 #include "plugins/pluginhost.h"
 
+#include "library/trackavailability.h"
 #include "moc_pluginhost.cpp"
 #include "util/logger.h"
 
@@ -54,6 +55,10 @@ void PluginHost::setLabelHidden(const QString& label, bool hidden) {
         m_hiddenLabels.removeAll(label);
     }
     emit hiddenLabelsChanged();
+}
+
+void PluginHost::addPlaceholderRoot(const QString& path) {
+    TrackAvailability::addPlaceholderRoot(path);
 }
 
 bool PluginHost::prepareTrack(const QString& group,

@@ -3,6 +3,7 @@
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QObject>
+#include <QString>
 
 #include "util/db/dbconnectionpool.h"
 
@@ -27,6 +28,11 @@ class TrackAvailability : public QObject {
     static TrackAvailability* instance() {
         return s_pInstance;
     }
+
+    /// A folder that may hold placeholder rows: hidden tracks listed before their
+    /// file is on the device (a plugin of a streaming service, see PLUGINS.md). A
+    /// hidden track under one of them is never missing. Any thread, any time.
+    static void addPlaceholderRoot(const QString& path);
 
     void verify();
     /// True once the first pass is over (the lists are right from then on)

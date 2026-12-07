@@ -101,6 +101,12 @@ class PluginHost : public QObject {
     }
     void setLabelHidden(const QString& label, bool hidden);
 
+    /// A folder where the plugin lists placeholder tracks: hidden tracks of the
+    /// library whose file is not on the device yet. They are never treated as
+    /// missing files (without this the start-up check takes them out of the
+    /// lists). Declare it in Plugin::init(), and any new folder when it is chosen.
+    void addPlaceholderRoot(const QString& path);
+
     /// See Plugin::prepareTrack(): true when a plugin took over the load
     bool prepareTrack(const QString& group,
             const TrackPointer& pTrack,
