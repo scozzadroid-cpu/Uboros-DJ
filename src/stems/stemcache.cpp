@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
+#include "stems/separator.h"
 #include "util/logger.h"
 
 namespace mixxx {
@@ -29,7 +30,7 @@ constexpr char kMagic[8] = {'M', 'X', 'S', 'T', 'E', 'M', 'C', '2'};
 constexpr char kMagicV1[8] = {'M', 'X', 'S', 'T', 'E', 'M', 'C', '1'};
 constexpr int kHeaderSize = 64;
 constexpr int kSlots = 6;               // 3 stereo stems
-constexpr float kScale = 16384.0f;      // int16 with 2x headroom (stems can exceed the mix)
+constexpr float kScale = kStemSteps;    // int16 with 2x headroom (stems can exceed the mix)
 
 struct Header {
     char magic[8];

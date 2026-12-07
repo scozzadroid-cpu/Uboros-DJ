@@ -15,6 +15,7 @@
 
 #include "library/rekordbox/deviceanalysisstore.h"
 #include "sources/soundsourceproxy.h"
+#include "stems/separator.h"
 #include "stems/stemcache.h"
 #include "stems/stemfile.h"
 #include "track/track.h"
@@ -25,6 +26,9 @@ namespace mixxx {
 namespace stems {
 
 namespace {
+
+// The kept drums and vocals come back into the cache as they were
+static_assert(kStemFileScale == kStemSteps);
 
 const Logger kLogger("StemStore");
 
@@ -494,11 +498,10 @@ void StemStore::restore(const Task& task) {
                     float* pOut = stems.data() + 6 * i;
                     pOut[0] = drumsL;
                     pOut[1] = drumsR;
-                    // Bass + melody: the rest of the track
-                    pOut[2] = mix[2 * i] - drumsL - vocalsL;
-                    pOut[3] = mix[2 * i + 1] - drumsR - vocalsR;
                     pOut[4] = vocalsL;
                     pOut[5] = vocalsR;
+                    // Bass + melody: the rest of the track, as the separation writes it
+                    setBassMelodyToRest(pOut, mix[2 * i], mix[2 * i + 1]);
                 }
                 if (shortRead) {
                     // Written at the end, if nothing readable follows

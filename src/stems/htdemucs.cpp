@@ -480,6 +480,9 @@ bool TrackSeparator::postProcess(int segment, int b, long length, long trim, dou
         if (m_postQuit.load(std::memory_order_relaxed)) {
             return false; // the separator is being destroyed
         }
+        if (s == kBassMelodyStem) {
+            continue; // the rest of the track, see emitFinal()
+        }
         float* x = m_xBuf[b].data() + long(s) * kMagSize;
         for (long i = 0; i < kMagSize; ++i) {
             x[i] = static_cast<float>(x[i] * magStd + kSlotMeanFactor[s] * magMean);
@@ -576,6 +579,10 @@ void TrackSeparator::emitFinal(long start, long end, const Output& output) {
                             kSlotMeanFactor[s] * m_mean);
                 }
             }
+            const float* track = m_track.data() + (blockStart + i) * 2;
+            setBassMelodyToRest(dst,
+                    static_cast<float>(track[0] * m_std + m_mean),
+                    static_cast<float>(track[1] * m_std + m_mean));
         }
         output(blockStart, count, m_emit.data());
     }

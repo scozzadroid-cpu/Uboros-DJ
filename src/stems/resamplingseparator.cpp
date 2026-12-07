@@ -6,15 +6,6 @@
 namespace mixxx {
 namespace stems {
 
-namespace {
-// The scale of the stem cache and of the kept stems: int16 with 6 dB of headroom
-constexpr float kScale = 16384.0f;
-
-int16_t toInt16(float value) {
-    return static_cast<int16_t>(std::clamp(std::lrint(value * kScale), -32768L, 32767L));
-}
-} // namespace
-
 ResamplingSeparator::ResamplingSeparator(std::unique_ptr<Separator> pInner, int sampleRate)
         : m_rate(sampleRate),
           m_down(sampleRate, kNetworkRate),
@@ -52,7 +43,8 @@ void ResamplingSeparator::append(const float* interleaved, long count) {
         return;
     }
     for (long i = 0; i < count * 2; ++i) {
-        m_original[static_cast<size_t>(m_appended) * 2 + i] = toInt16(interleaved[i]);
+        m_original[static_cast<size_t>(m_appended) * 2 + i] =
+                static_cast<int16_t>(toStemSteps(interleaved[i]));
     }
     m_pending.insert(m_pending.end(), interleaved, interleaved + count * 2);
     m_appended += count;
@@ -203,16 +195,13 @@ void ResamplingSeparator::emitBlock(long block, const Output& output) {
     m_up.process<4>(m_window.data(), first, end - first, start, length, m_upsampled.data());
     m_out.resize(static_cast<size_t>(length) * 6);
     for (long i = 0; i < length; ++i) {
+        float* frame = m_out.data() + i * 6;
         for (int c = 0; c < 2; ++c) {
-            const int drums = toInt16(m_upsampled[i * 4 + c]);
-            const int vocals = toInt16(m_upsampled[i * 4 + 2 + c]);
-            const int mix = m_original[static_cast<size_t>(start + i) * 2 + c];
-            const int rest = std::clamp(mix - drums - vocals, -32768, 32767);
-            // Multiples of 1/16384: the cache stores exactly these numbers
-            m_out[i * 6 + c] = drums / kScale;
-            m_out[i * 6 + 2 + c] = rest / kScale;
-            m_out[i * 6 + 4 + c] = vocals / kScale;
+            frame[c] = m_upsampled[i * 4 + c];
+            frame[4 + c] = m_upsampled[i * 4 + 2 + c];
         }
+        const int16_t* track = m_original.data() + static_cast<size_t>(start + i) * 2;
+        setBassMelodyToRest(frame, track[0] / kStemSteps, track[1] / kStemSteps);
     }
     m_blockDone[static_cast<size_t>(block)] = true;
     releasePages(first, end);

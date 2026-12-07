@@ -1,10 +1,37 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <vector>
 
 namespace mixxx {
 namespace stems {
+
+/// Steps per full scale of the int16 stems of the cache and of the kept .mxflac (6 dB of
+/// headroom, a stem can exceed the mix)
+constexpr float kStemSteps = 16384.0f;
+/// The stem that is not computed: see setBassMelodyToRest()
+constexpr int kBassMelodyStem = 1;
+
+inline int toStemSteps(float value) {
+    return static_cast<int>(std::clamp(std::lrint(value * kStemSteps), -32768L, 32767L));
+}
+
+/// Bass + melody of a frame (drums L R, bass + melody L R, vocals L R) is what drums and vocals
+/// leave of the track: with all the stems at 100 % the deck plays the track, at any quality, and
+/// the stems are the same before and after they were restored from a file that only keeps drums
+/// and vocals. The three become multiples of 1/16384, which the cache stores exactly.
+inline void setBassMelodyToRest(float* frame, float trackLeft, float trackRight) {
+    const int track[2] = {toStemSteps(trackLeft), toStemSteps(trackRight)};
+    for (int c = 0; c < 2; ++c) {
+        const int drums = toStemSteps(frame[c]);
+        const int vocals = toStemSteps(frame[4 + c]);
+        frame[c] = drums / kStemSteps;
+        frame[2 + c] = std::clamp(track[c] - drums - vocals, -32768, 32767) / kStemSteps;
+        frame[4 + c] = vocals / kStemSteps;
+    }
+}
 
 /// Separates one track into 3 stereo stems (drums, bass + melody, vocals),
 /// one segment at a time, in any order (the play position first).
@@ -12,7 +39,7 @@ namespace stems {
 class Separator {
   public:
     /// Final stems of frames [start, start + count): 6 floats per frame
-    /// (drums L R, bass + melody L R, vocals L R)
+    /// (drums L R, bass + melody L R, vocals L R), bass + melody as setBassMelodyToRest()
     using Output = std::function<void(long start, long count, const float* stems)>;
 
     virtual ~Separator() = default;

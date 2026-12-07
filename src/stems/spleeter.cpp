@@ -201,12 +201,15 @@ void SpleeterSeparator::emitStems(const float* planar,
     m_emit.resize(kChunk * kStems * 2);
     while (first < last) {
         const long n = std::min(kChunk, last - first);
+        const long start = paddedStart + first - kLeadIn; // in the track
         for (long i = 0; i < n; ++i) {
+            float* frame = m_emit.data() + i * kStems * 2;
             for (int sc = 0; sc < kStems * 2; ++sc) {
-                m_emit[i * kStems * 2 + sc] = planar[sc * stride + first + i];
+                frame[sc] = planar[sc * stride + first + i];
             }
+            setBassMelodyToRest(frame, m_track[(start + i) * 2], m_track[(start + i) * 2 + 1]);
         }
-        output(paddedStart + first - kLeadIn, n, m_emit.data());
+        output(start, n, m_emit.data());
         first += n;
     }
 }
@@ -269,6 +272,9 @@ bool SpleeterSeparator::processSegment(int segment, const Output& output) {
     const long length = long(frames) * kStftHop + kShared;
     std::fill(m_out.begin(), m_out.end(), 0.0f);
     for (int s = 0; s < kStems; ++s) {
+        if (s == kBassMelodyStem) {
+            continue; // the rest of the track, see emitStems()
+        }
         for (int c = 0; c < 2; ++c) {
             float* out = m_out.data() + (long(s) * 2 + c) * length;
             for (int t = 0; t < frames; ++t) {

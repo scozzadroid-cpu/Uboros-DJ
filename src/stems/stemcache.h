@@ -15,7 +15,8 @@ namespace stems {
 /// (decoding) and checked by the engine (which chunks became ready).
 ///
 /// Layout: header, one ready flag per reader chunk (kChunkFrames frames),
-/// then frames × 6 int16 (drums L R, bass + melody L R, vocals L R).
+/// then frames × 6 int16 (drums L R, bass + melody L R, vocals L R). Bass + melody is the
+/// track minus the other two (setBassMelodyToRest()): the three are always the track.
 class StemCache {
   public:
     /// Frames per ready flag = CachingReaderChunk::kFrames, so that a chunk
