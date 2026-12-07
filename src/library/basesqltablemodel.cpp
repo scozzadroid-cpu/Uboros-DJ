@@ -829,7 +829,9 @@ void BaseSqlTableModel::tracksChanged(const QSet<TrackId>& trackIds) {
         for (int row : rows) {
             //qDebug() << "Row in this result set was updated. Signalling update. track:" << trackId << "row:" << row;
             QModelIndex topLeft = index(row, 0);
-            QModelIndex bottomRight = index(row, numColumns);
+            // The last column: past it the index is invalid, and a QML view ignores the
+            // change (e.g. BPM and key would not show up after the analysis)
+            QModelIndex bottomRight = index(row, numColumns - 1);
             emit dataChanged(topLeft, bottomRight);
         }
     }
