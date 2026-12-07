@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <linux/falloc.h>
 #include <sys/stat.h>
 
 #include "stems/separator.h"
@@ -63,6 +64,10 @@ QHash<QString, int> s_openPaths; // caches mapped right now (per deck), never re
 // The cache of a track that is open now: the decks that load the same track
 // share it (one count of the frames written, one generation)
 QHash<QString, std::weak_ptr<StemCache>> s_openCaches;
+
+bool isNoRoom(int error) {
+    return error == ENOSPC || error == EFBIG || error == EDQUOT;
+}
 
 /// Disk space a file takes (a long track's cache is only given its length at first)
 qint64 allocatedBytes(const QString& path) {
@@ -136,9 +141,9 @@ std::shared_ptr<StemCache> StemCache::open(const QString& trackLocation,
     if (frames <= 0 || sampleRate <= 0) {
         return nullptr;
     }
-    if (frames / sampleRate > kMaxSeconds) {
-        kLogger.info() << "Longer than" << kMaxSeconds / 60
-                       << "minutes, no instant stems:" << trackLocation;
+    if (isTooLong(frames, sampleRate)) {
+        kLogger.info() << "Too long for instant stems:" << trackLocation << frames << "frames at"
+                       << sampleRate << "Hz";
         return nullptr;
     }
     QDir().mkpath(cacheDir());
@@ -153,12 +158,16 @@ std::shared_ptr<StemCache> StemCache::open(const QString& trackLocation,
         ++s_openPaths[absolutePath];
     }
     std::shared_ptr<StemCache> pCache(new StemCache(path, frames));
+    // Old caches go before the new one is created: on a full phone even its header would fail
+    if (isAutoLength(frames, sampleRate) && !QFile::exists(path)) {
+        pruneCache(kHeaderSize + qint64(frames) * kSlots * qint64(sizeof(int16_t)), absolutePath);
+    }
     if (!pCache->map(sampleRate)) {
         return nullptr;
     }
     // A track separated by itself takes its room now; a longer one only when its stems are
     // asked for: only loading it must not push the others out of the cache
-    if (frames / sampleRate <= kMaxAutoSeconds && !pCache->reserve()) {
+    if (isAutoLength(frames, sampleRate) && !pCache->reserve()) {
         pCache->m_file.remove();
         return nullptr;
     }
@@ -179,16 +188,35 @@ bool StemCache::exists(const QString& trackLocation) {
 bool StemCache::reserve() {
     const qint64 size = m_file.size();
     const QString path = QFileInfo(m_file.fileName()).absoluteFilePath();
-    if (allocatedBytes(path) >= size) {
+    const qint64 allocated = allocatedBytes(path);
+    if (allocated >= size) {
         return true;
     }
     pruneCache(size, path);
+    // A failed allocation keeps the blocks it got: only start with the room there
+    const qint64 available = QStorageInfo(cacheDir()).bytesAvailable();
+    const qint64 keepFree = isAutoLength(m_frames, m_sampleRate) ? 0 : kMinFreeBytes;
+    if (available >= 0 && available - (size - allocated) < keepFree) {
+        kLogger.warning() << "No room for the stems of this track (" << size / (1 << 20) << "MB,"
+                          << available / (1 << 20) << "MB free )";
+        return false;
+    }
     // A file only given its length gets its blocks when the separation writes through the
     // mapping: on a phone that filled up meanwhile that write ends the app (SIGBUS)
     const int error = ::posix_fallocate(m_file.handle(), 0, size);
-    if (error == ENOSPC || error == EFBIG || error == EDQUOT) {
+    if (isNoRoom(error)) {
         kLogger.warning() << "No room for the stems of this track (" << size / (1 << 20)
                           << "MB ):" << std::strerror(error);
+#ifdef FALLOC_FL_PUNCH_HOLE
+        // Filled up meanwhile: what was just taken goes back (the file stays mapped)
+        if (readyChunkCount() == 0) {
+            const qint64 head = kHeaderSize + chunkCount();
+            ::fallocate(m_file.handle(),
+                    FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                    head,
+                    size - head);
+        }
+#endif
         return false;
     }
     return true;
@@ -216,6 +244,14 @@ bool StemCache::map(int sampleRate) {
         // New (or stale) cache: header, all chunks not ready
         if (!m_file.resize(0) || !m_file.resize(size)) {
             kLogger.warning() << "Cannot allocate" << size << "bytes for" << m_file.fileName();
+            return false;
+        }
+        // The header and the flags are written right away: a write into a file with no
+        // blocks on a full phone ends the app (SIGBUS)
+        const int error = ::posix_fallocate(m_file.handle(), 0, kHeaderSize + chunkCount());
+        if (isNoRoom(error)) {
+            kLogger.warning() << "No room for the stems:" << std::strerror(error);
+            m_file.remove();
             return false;
         }
         std::memset(&header, 0, sizeof(header));

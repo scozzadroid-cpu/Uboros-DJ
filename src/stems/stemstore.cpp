@@ -30,6 +30,9 @@ namespace {
 // The kept drums and vocals come back into the cache as they were
 static_assert(kStemFileScale == kStemSteps);
 
+// Restore: how much of a track may be unreadable and still be its end
+constexpr qint64 kMaxHeldSeconds = 30;
+
 const Logger kLogger("StemStore");
 
 using Clock = std::chrono::steady_clock;
@@ -469,6 +472,7 @@ void StemStore::restore(const Task& task) {
         std::vector<float> stems;
     };
     std::vector<Held> held;
+    qint64 heldFrames = 0;
     const bool ok = decodeStemFile(task.stemFile,
             [&](qint64 start, qint64 count, const int16_t* pIn) {
                 if (task.pCancel->load(std::memory_order_relaxed)) {
@@ -504,7 +508,16 @@ void StemStore::restore(const Task& task) {
                     setBassMelodyToRest(pOut, mix[2 * i], mix[2 * i + 1]);
                 }
                 if (shortRead) {
-                    // Written at the end, if nothing readable follows
+                    // Written at the end, if nothing readable follows. A file a few seconds
+                    // shorter than it says is its end; much more is a drive gone (an hour of
+                    // held stems would not fit in memory)
+                    heldFrames += count;
+                    if (heldFrames > kMaxHeldSeconds * cache.sampleRate()) {
+                        held.clear();
+                        kLogger.warning() << "Cannot read" << location
+                                          << ": its stems are not copied from here on";
+                        return false;
+                    }
                     held.push_back({start, count, stems});
                     return true;
                 }

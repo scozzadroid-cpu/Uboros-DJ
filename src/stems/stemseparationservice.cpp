@@ -369,11 +369,21 @@ void StemSeparationService::slotDeckLoaded(const QString& group,
             pDeck->pIdleJob->cancelled = true;
             pDeck->pIdleJob.reset();
         }
+        {
+            // The worker lets the decoded track of a cancelled job go, even with nothing
+            // new to separate
+            std::lock_guard<std::mutex> lock(m_mutex);
+        }
+        m_wake.notify_all();
         pDeck->realStems = realStems;
         pDeck->starvedSeconds = 0;
         // No cache for it: a request answers with a message
-        pDeck->tooLong = pTrack && !realStems && !pCache &&
-                pTrack->getDuration() > StemCache::kMaxSeconds;
+        pDeck->tooLong = false;
+        if (pTrack && !realStems && !pCache) {
+            const int rate = pTrack->getSampleRate().value();
+            pDeck->tooLong = StemCache::isTooLong(
+                    static_cast<long>(pTrack->getDuration() * rate), rate);
+        }
         ++pDeck->tooLongSerial;
         pDeck->pTooLong->forceSet(0);
         // Before any separation is queued: the kept stems are copied in
@@ -413,7 +423,7 @@ void StemSeparationService::slotDeckLoaded(const QString& group,
 
 // static
 bool StemSeparationService::isAutoLength(const StemCache& cache) {
-    return cache.frames() <= StemCache::kMaxAutoSeconds * cache.sampleRate();
+    return StemCache::isAutoLength(cache.frames(), cache.sampleRate());
 }
 
 bool StemSeparationService::stemMode() {
@@ -1296,6 +1306,12 @@ void StemSeparationService::workerLoop() {
             mixxx::kThreadNiceLowest, "StemSeparation");
     std::shared_ptr<Job> pLastJob; // the job whose last segment may still be finishing on the CPU
     while (true) {
+        // A job whose deck has another track now still holds the decoded one (an hour of it is
+        // ~2 GB): free it. Only this thread uses the separators.
+        if (pLastJob && pLastJob->cancelled) {
+            pLastJob->pSeparator.reset();
+            pLastJob.reset();
+        }
         std::shared_ptr<Job> pJob;
         int segment = -1;
         {

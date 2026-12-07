@@ -2,6 +2,7 @@
 
 #include <QFile>
 #include <QString>
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -28,6 +29,16 @@ class StemCache {
     /// Longest track that gets stems at all, when asked for: 60 minutes at 48 kHz are 2 GB of
     /// cache and about 2 GB of memory while separating
     static constexpr long kMaxSeconds = 60 * 60;
+    /// Above this rate the two limits are counted in frames of this rate (a 96 kHz track:
+    /// half the time), as the cache and the memory grow with the frames
+    static constexpr long kLimitRate = 48000;
+
+    static constexpr bool isAutoLength(long frames, int sampleRate) {
+        return frames <= kMaxAutoSeconds * std::min<long>(sampleRate, kLimitRate);
+    }
+    static constexpr bool isTooLong(long frames, int sampleRate) {
+        return frames > kMaxSeconds * std::min<long>(sampleRate, kLimitRate);
+    }
 
     /// Sample rates a track can have to get stems (the networks work at 44.1 kHz, the other
     /// rates are resampled by the separation, see ResamplingSeparator)
@@ -51,8 +62,8 @@ class StemCache {
         return m_sampleRate;
     }
     /// Takes the room on disk for the whole cache (old caches over the limit are removed):
-    /// before writing into it. False when there is none. open() does it for the tracks up to
-    /// kMaxAutoSeconds
+    /// before writing into it. False when there is none (a long track must also leave the
+    /// phone with 2 GB free). open() does it for the tracks of isAutoLength()
     bool reserve();
     long chunkCount() const {
         return (m_frames + kChunkFrames - 1) / kChunkFrames;
