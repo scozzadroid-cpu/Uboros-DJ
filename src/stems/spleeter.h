@@ -48,7 +48,7 @@ class SpleeterSeparator : public Separator {
     explicit SpleeterSeparator(SpleeterNet* pNet);
     ~SpleeterSeparator() override;
 
-    void setTrack(const float* interleaved, long frames) override;
+    void setTrack(std::vector<float> interleaved) override;
     long frames() const override {
         return m_frames;
     }

@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QDir>
 #include <algorithm>
 #include <chrono>
@@ -20,6 +21,7 @@
 #include "moc_stemseparationservice.cpp"
 #include "sources/soundsourceproxy.h"
 #include "stems/htdemucs.h"
+#include "stems/resamplingseparator.h"
 #include "stems/scnet.h"
 #include "stems/spleeter.h"
 #include "stems/stemcache.h"
@@ -56,6 +58,8 @@ const ConfigKey kSpeedRevisionKey(kStemsGroup, QStringLiteral("SpeedRevision"));
 constexpr int kSpeedRevision = 2; // 2: the automatic start of revision 1 never reached the worker
 // The test of a new revision starts this long after the start, if no deck plays
 constexpr double kSpeedTestDelaySeconds = 45.0;
+// "Stems: track too long" on the deck
+constexpr int kTooLongShownMs = 4000;
 // The automatic quality is the balanced one (htdemucs) unless the test measured
 // less than this: a phone below it cannot keep ahead of two playing decks
 // (each needs kMinSpeed). Measured on the POCO F4 GT: 2.0x without kernel
@@ -162,9 +166,9 @@ StemSeparationService::StemSeparationService(
         m_pConfig->save();
         kLogger.info() << "Live stems" << (value > 0 ? "on" : "off");
         if (value > 0) {
-            // The tracks already loaded too
+            // The tracks already loaded too (the long ones wait to be asked)
             for (const auto& pDeck : m_decks) {
-                if (!pDeck->realStems) {
+                if (!pDeck->realStems && pDeck->pJob && isAutoLength(*pDeck->pJob->pCache)) {
                     requestSeparation(pDeck.get());
                 }
             }
@@ -274,6 +278,10 @@ StemSeparationService::StemSeparationService(
                 ConfigKey(pDeck->group, QStringLiteral("stems_ready")));
         pDeck->pReady->setParent(this);
         pDeck->pReady->setReadOnly();
+        pDeck->pTooLong = new ControlObject(
+                ConfigKey(pDeck->group, QStringLiteral("stems_too_long")));
+        pDeck->pTooLong->setParent(this);
+        pDeck->pTooLong->setReadOnly();
         pDeck->pPlayPosition = ControlObject::getControl(
                 ConfigKey(pDeck->group, QStringLiteral("playposition")));
         pDeck->pPlay = ControlObject::getControl(
@@ -363,6 +371,11 @@ void StemSeparationService::slotDeckLoaded(const QString& group,
         }
         pDeck->realStems = realStems;
         pDeck->starvedSeconds = 0;
+        // No cache for it: a request answers with a message
+        pDeck->tooLong = pTrack && !realStems && !pCache &&
+                pTrack->getDuration() > StemCache::kMaxSeconds;
+        ++pDeck->tooLongSerial;
+        pDeck->pTooLong->forceSet(0);
         // Before any separation is queued: the kept stems are copied in
         // first (the cache waits as "restoring"), or a complete cache is kept
         m_pStore->trackLoaded(group, pTrack, realStems ? nullptr : pCache, stemFile);
@@ -386,20 +399,47 @@ void StemSeparationService::slotDeckLoaded(const QString& group,
             // stem mode is on ([Skin],stem_mode, e.g. SMART CFX locked): the
             // knobs of the deck are stem volumes already, its track must
             // not wait for another press.
-            if (!m_pStemMode) {
-                m_pStemMode = std::make_unique<ControlProxy>(
-                        ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("stem_mode")));
-            }
-            if (!realStems && (m_pLiveStems->get() > 0 || m_pStemMode->toBool())) {
+            if (!realStems &&
+                    ((m_pLiveStems->get() > 0 && isAutoLength(*pCache)) || stemMode())) {
                 requestSeparation(pDeck.get());
             }
+        } else if (pDeck->tooLong && (m_pLiveStems->get() > 0 || stemMode())) {
+            showTooLong(pDeck.get()); // why there are no stems, where they were expected
         }
         slotUpdateControls();
         return;
     }
 }
 
+// static
+bool StemSeparationService::isAutoLength(const StemCache& cache) {
+    return cache.frames() <= StemCache::kMaxAutoSeconds * cache.sampleRate();
+}
+
+bool StemSeparationService::stemMode() {
+    if (!m_pStemMode) {
+        m_pStemMode = std::make_unique<ControlProxy>(
+                ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("stem_mode")));
+    }
+    return m_pStemMode->toBool();
+}
+
+void StemSeparationService::showTooLong(Deck* pDeck) {
+    kLogger.info() << pDeck->group << "Stems: track too long";
+    pDeck->pTooLong->forceSet(1);
+    const int serial = ++pDeck->tooLongSerial;
+    QTimer::singleShot(kTooLongShownMs, this, [pDeck, serial]() {
+        if (pDeck->tooLongSerial == serial) {
+            pDeck->pTooLong->forceSet(0);
+        }
+    });
+}
+
 void StemSeparationService::requestSeparation(Deck* pDeck) {
+    if (pDeck->tooLong) {
+        showTooLong(pDeck);
+        return;
+    }
     const auto& pJob = pDeck->pJob;
     if (!pJob || pJob->finished ||
             pJob->pCache->readyChunkCount() == pJob->pCache->chunkCount()) {
@@ -477,6 +517,9 @@ void StemSeparationService::startIdleJobs() {
             continue;
         }
         const auto& pCache = pDeck->pJob->pCache;
+        if (!isAutoLength(*pCache)) {
+            continue; // hours at the best quality: not by itself
+        }
         // Only tracks whose stems were asked for: now, or before (some are
         // already there, kept next to the track)
         if (!pDeck->pJob->requested && pCache->readyChunkCount() == 0) {
@@ -862,7 +905,7 @@ double StemSeparationService::measureSpeed(
         if (!pSeparator) {
             return 0;
         }
-        pSeparator->setTrack(audio.data(), kFrames);
+        pSeparator->setTrack(audio);
         const auto start = std::chrono::steady_clock::now();
         if (!pSeparator->processSegment(0, [](long, long, const float*) {})) {
             return 0;
@@ -895,7 +938,7 @@ bool StemSeparationService::tuneKernels() {
     }
     const std::vector<float> audio = syntheticAudio(kSegmentFrames);
     TrackSeparator separator(&net, kOverlap);
-    separator.setTrack(audio.data(), kSegmentFrames);
+    separator.setTrack(audio);
     // The cache file is written after the first run
     if (!separator.processSegment(0, [](long, long, const float*) {})) {
         return false;
@@ -1031,16 +1074,30 @@ bool StemSeparationService::prepareJob(Job* pJob) {
         kLogger.warning() << pJob->group << "Cannot decode" << pJob->pTrack->getLocation();
         return false;
     }
-    if (pSource->getSignalInfo().getSampleRate().value() != kSampleRate) {
-        // TODO: resample (htdemucs works at 44.1 kHz)
-        kLogger.warning() << pJob->group << "Not 44.1 kHz, no instant stems:"
-                          << pSource->getSignalInfo().getSampleRate().value();
+    const int rate = pSource->getSignalInfo().getSampleRate().value();
+    if (rate != pJob->pCache->sampleRate()) {
+        kLogger.warning() << pJob->group << "Another sample rate than the stems:" << rate;
+        return false;
+    }
+    // The room for the stems of a long track is taken only now
+    if (!pJob->pCache->reserve()) {
         return false;
     }
     const IndexRange range = pSource->frameIndexRange();
     const long frames = pJob->pCache->frames();
-    std::vector<float> audio(size_t(frames) * 2, 0.0f);
+    // At the rate of the networks the whole track is kept for the separator; at another rate
+    // it is resampled as it is read (see ResamplingSeparator)
     constexpr SINT kBlock = 65536;
+    std::vector<float> audio;
+    std::vector<float> block;
+    std::unique_ptr<ResamplingSeparator> pResampling;
+    if (rate == kSampleRate) {
+        audio.assign(size_t(frames) * 2, 0.0f);
+    } else {
+        pResampling = std::make_unique<ResamplingSeparator>(makeSeparator(pJob->level), rate);
+        pResampling->begin(frames);
+        block.assign(kBlock * 2, 0.0f);
+    }
     // A read that fails (a drive that drops out) leaves silence: at the end
     // of the track that is right (a file shorter than it says), in the
     // middle the stems of that part would be silent, and kept as ready
@@ -1051,7 +1108,10 @@ bool StemSeparationService::prepareJob(Job* pJob) {
         if (offset + n > frames) {
             break;
         }
-        float* pOut = audio.data() + offset * 2;
+        if (pResampling) {
+            std::fill(block.begin(), block.end(), 0.0f);
+        }
+        float* pOut = pResampling ? block.data() : audio.data() + offset * 2;
         const auto read = pSource->readSampleFrames(WritableSampleFrames(
                 IndexRange::forward(pos, n), SampleBuffer::WritableSlice(pOut, n * 2)));
         const IndexRange readRange = read.frameIndexRange();
@@ -1061,7 +1121,7 @@ bool StemSeparationService::prepareJob(Job* pJob) {
                                   << pJob->pTrack->getLocation() << ": not separated";
                 return false;
             }
-            float* pRead = audio.data() + (readRange.start() - range.start()) * 2;
+            float* pRead = pOut + (readRange.start() - pos) * 2;
             if (read.readableData() != pRead) {
                 std::memmove(pRead, read.readableData(), size_t(readRange.length()) * 2 * sizeof(float));
             }
@@ -1072,13 +1132,21 @@ bool StemSeparationService::prepareJob(Job* pJob) {
             const long got = readRange.empty() ? 0 : readRange.end() - pos;
             std::fill(pOut + got * 2, pOut + n * 2, 0.0f);
         }
+        if (pResampling) {
+            pResampling->append(block.data(), n);
+        }
         pos += n;
     }
     if (pJob->cancelled) {
         return false;
     }
-    pJob->pSeparator = makeSeparator(pJob->level);
-    pJob->pSeparator->setTrack(audio.data(), frames);
+    if (pResampling) {
+        pResampling->finish();
+        pJob->pSeparator = std::move(pResampling);
+    } else {
+        pJob->pSeparator = makeSeparator(pJob->level);
+        pJob->pSeparator->setTrack(std::move(audio));
+    }
     // The frames written per chunk are counted from zero: what a job before
     // this one wrote into a chunk it did not complete does not count (the
     // chunk would turn ready with frames still missing). For an idle job

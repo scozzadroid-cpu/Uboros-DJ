@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <vector>
 
 namespace mixxx {
 namespace stems {
@@ -16,8 +17,9 @@ class Separator {
 
     virtual ~Separator() = default;
 
-    /// interleaved stereo at 44.1 kHz
-    virtual void setTrack(const float* interleaved, long frames) = 0;
+    /// The whole track, interleaved stereo at 44.1 kHz (a ResamplingSeparator takes it at the
+    /// rate of the track). Taken over, not copied: move it in
+    virtual void setTrack(std::vector<float> interleaved) = 0;
     virtual long frames() const = 0;
     virtual int segmentCount() const = 0;
     virtual bool isSegmentDone(int segment) const = 0;

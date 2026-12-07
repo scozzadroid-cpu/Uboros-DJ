@@ -83,6 +83,7 @@ class StemStore {
         QString group;
         QString location;
         long frames = 0;
+        int sampleRate = 0;
         TrackPointer pTrack; // restores only
         // Restores hold the cache of their deck. Keeps do not: a cache that
         // waits for the decks to stop must stay free to be removed when the

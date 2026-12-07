@@ -22,6 +22,18 @@ class StemCache {
     /// of the reader is either all stems or all mix
     static constexpr long kChunkFrames = 8192;
 
+    /// Longest track separated by itself (live stems, best quality while no deck plays)
+    static constexpr long kMaxAutoSeconds = 20 * 60;
+    /// Longest track that gets stems at all, when asked for: 60 minutes at 48 kHz are 2 GB of
+    /// cache and about 2 GB of memory while separating
+    static constexpr long kMaxSeconds = 60 * 60;
+
+    /// Sample rates a track can have to get stems (the networks work at 44.1 kHz, the other
+    /// rates are resampled by the separation, see ResamplingSeparator)
+    static constexpr bool supports(int sampleRate) {
+        return sampleRate >= 8000 && sampleRate <= 192000;
+    }
+
     /// Opens (or creates) the cache of a track. nullptr on failure.
     static std::shared_ptr<StemCache> open(const QString& trackLocation,
             long frames,
@@ -34,6 +46,13 @@ class StemCache {
     long frames() const {
         return m_frames;
     }
+    int sampleRate() const {
+        return m_sampleRate;
+    }
+    /// Takes the room on disk for the whole cache (old caches over the limit are removed):
+    /// before writing into it. False when there is none. open() does it for the tracks up to
+    /// kMaxAutoSeconds
+    bool reserve();
     long chunkCount() const {
         return (m_frames + kChunkFrames - 1) / kChunkFrames;
     }

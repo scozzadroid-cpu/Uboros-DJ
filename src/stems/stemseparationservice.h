@@ -94,6 +94,9 @@ class StemSeparationService : public QObject {
         ControlPushButton* pSeparate = nullptr;
         ControlObject* pProgress = nullptr;
         ControlObject* pReady = nullptr;
+        ControlObject* pTooLong = nullptr; // 1 while the message is shown
+        bool tooLong = false;              // longer than any stems
+        int tooLongSerial = 0;
         ControlObject* pPlayPosition = nullptr;
         ControlObject* pPlay = nullptr;
         bool realStems = false;
@@ -106,6 +109,11 @@ class StemSeparationService : public QObject {
     };
 
     void requestSeparation(Deck* pDeck);
+    /// Separated by itself (live stems, best quality while idle), not only when asked for
+    static bool isAutoLength(const StemCache& cache);
+    /// [Skin],stem_mode (e.g. SMART CFX locked)
+    bool stemMode();
+    void showTooLong(Deck* pDeck);
     /// Quality of the stems separated while a deck may play
     StemCache::Level liveLevel() const;
     /// Quality of the separation while no deck plays

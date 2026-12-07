@@ -306,7 +306,8 @@ bool TrackSeparator::isSegmentDone(int segment) const {
     return m_done[segment] || m_claimed[segment];
 }
 
-void TrackSeparator::setTrack(const float* interleaved, long frames) {
+void TrackSeparator::setTrack(std::vector<float> interleaved) {
+    const long frames = static_cast<long>(interleaved.size() / 2);
     m_frames = frames;
     // demucs: ref = mono mix; wav = (wav - ref.mean()) / ref.std()
     double sum = 0;
@@ -320,12 +321,10 @@ void TrackSeparator::setTrack(const float* interleaved, long frames) {
         sq += d * d;
     }
     m_std = std::sqrt(sq / (frames - 1)) + 1e-8;
-    for (int c = 0; c < 2; ++c) {
-        m_track[c].resize(frames);
-        for (long i = 0; i < frames; ++i) {
-            m_track[c][i] = static_cast<float>((interleaved[2 * i + c] - m_mean) / m_std);
-        }
+    for (long i = 0; i < frames * 2; ++i) {
+        interleaved[i] = static_cast<float>((interleaved[i] - m_mean) / m_std);
     }
+    m_track = std::move(interleaved);
     // As demucs: int((1 - overlap) * segment_length) in double (with a float
     // overlap the stride can be one frame shorter: every segment shifted)
     const long stride = static_cast<long>((1.0 - m_overlap) * m_segmentFrames);
@@ -423,7 +422,7 @@ bool TrackSeparator::processSegment(int segment, const Output& output) {
         for (long i = 0; i < m_segmentFrames; ++i) {
             const long src = start + i;
             m_mix[long(c) * m_segmentFrames + i] =
-                    (src >= 0 && src < m_frames) ? m_track[c][src] : 0.0f;
+                    (src >= 0 && src < m_frames) ? m_track[src * 2 + c] : 0.0f;
         }
     }
     const long trim = delta / 2; // demucs center_trim

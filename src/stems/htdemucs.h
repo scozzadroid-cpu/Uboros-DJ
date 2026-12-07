@@ -123,7 +123,7 @@ class TrackSeparator : public Separator {
     }
     void flush() override;
 
-    void setTrack(const float* interleaved, long frames) override;
+    void setTrack(std::vector<float> interleaved) override;
 
     long frames() const override {
         return m_frames;
@@ -168,7 +168,7 @@ class TrackSeparator : public Separator {
     long m_segmentFrames = kSegmentFrames;
     double m_overlap;
     long m_frames = 0;
-    std::vector<float> m_track[2]; // normalized, planar
+    std::vector<float> m_track; // normalized, interleaved stereo
     double m_mean = 0;
     double m_std = 1;
     std::vector<long> m_offsets;

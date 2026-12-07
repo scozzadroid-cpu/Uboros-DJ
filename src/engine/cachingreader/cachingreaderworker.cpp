@@ -14,7 +14,6 @@
 #include "sources/stemsidecar.h"
 #ifdef __STEM_SEPARATION__
 #include "sources/audiosourceprogressivestemproxy.h"
-#include "stems/htdemucs.h"
 #include "stems/stemcache.h"
 #include "stems/stemseparationservice.h"
 #endif
@@ -378,12 +377,12 @@ void CachingReaderWorker::loadTrack(const TrackPointer& pTrack) {
         if (pStereoSource &&
                 pStereoSource->getSignalInfo().getChannelCount() ==
                         mixxx::audio::ChannelCount::stereo() &&
-                pStereoSource->getSignalInfo().getSampleRate().value() ==
-                        mixxx::stems::kSampleRate &&
+                mixxx::stems::StemCache::supports(
+                        pStereoSource->getSignalInfo().getSampleRate().value()) &&
                 pStereoSource->frameIndexRange().start() == 0) {
             pStemCache = mixxx::stems::StemCache::open(pTrack->getLocation(),
                     pStereoSource->frameLength(),
-                    mixxx::stems::kSampleRate);
+                    pStereoSource->getSignalInfo().getSampleRate().value());
         }
         if (pStemCache) {
             m_pAudioSource = std::make_shared<mixxx::AudioSourceProgressiveStemProxy>(

@@ -2866,6 +2866,7 @@ if(STEM)
       mixxx-lib
       PRIVATE
         src/stems/htdemucs.cpp
+        src/stems/resamplingseparator.cpp
         src/stems/scnet.cpp
         src/stems/spleeter.cpp
         src/stems/stemcache.cpp

@@ -398,6 +398,13 @@ Rectangle {
             }
         }
 
+        // Stems asked for a track longer than any of them: a few seconds
+        Skin.StatusChip {
+            text: "Stems: track too long"
+            tint: "#ff9a3c"
+            active: stemsTooLongControl.value > 0
+        }
+
         Skin.StatusChip {
             text: "MASTER"
             tint: "#ff9a3c"
@@ -810,6 +817,13 @@ Rectangle {
 
         group: root.group
         key: "stem_count"
+    }
+
+    Mixxx.ControlProxy {
+        id: stemsTooLongControl
+
+        group: root.group
+        key: "stems_too_long"
     }
 
     // Instant stems (StemSeparationService): -1 none, 0..1 separated share

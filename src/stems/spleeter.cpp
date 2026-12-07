@@ -144,9 +144,10 @@ SpleeterSeparator::SpleeterSeparator(SpleeterNet* pNet)
 
 SpleeterSeparator::~SpleeterSeparator() = default;
 
-void SpleeterSeparator::setTrack(const float* interleaved, long frames) {
+void SpleeterSeparator::setTrack(std::vector<float> interleaved) {
+    const long frames = static_cast<long>(interleaved.size() / 2);
     m_frames = frames;
-    m_track.assign(interleaved, interleaved + frames * 2);
+    m_track = std::move(interleaved);
     // tf.signal.stft(pad_end=True): ceil(length / hop) frames
     m_stftFrames = (kLeadIn + frames + kStftHop - 1) / kStftHop;
     m_blocks = static_cast<int>((m_stftFrames + SpleeterNet::kFrames - 1) / SpleeterNet::kFrames);

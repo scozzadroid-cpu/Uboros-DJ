@@ -15,7 +15,6 @@
 
 #include "library/rekordbox/deviceanalysisstore.h"
 #include "sources/soundsourceproxy.h"
-#include "stems/htdemucs.h"
 #include "stems/stemcache.h"
 #include "stems/stemfile.h"
 #include "track/track.h"
@@ -55,7 +54,7 @@ AudioSourcePointer openStereo(const TrackPointer& pTrack) {
     auto pSource = SoundSourceProxy(pTrack).openAudioSource(params);
     if (!pSource ||
             pSource->getSignalInfo().getChannelCount() != audio::ChannelCount::stereo() ||
-            pSource->getSignalInfo().getSampleRate().value() != kSampleRate ||
+            !StemCache::supports(pSource->getSignalInfo().getSampleRate().value()) ||
             pSource->frameIndexRange().start() != 0) {
         return nullptr;
     }
@@ -220,6 +219,7 @@ void StemStore::trackLoaded(const QString& group,
     task.group = group;
     task.location = pTrack->getLocation();
     task.frames = pCache->frames();
+    task.sampleRate = pCache->sampleRate();
     task.pTrack = pTrack;
     task.pCache = pCache;
     task.stemFile = stemFile;
@@ -238,6 +238,7 @@ void StemStore::queueKeep(const QString& location, const std::shared_ptr<StemCac
     Task task;
     task.location = location;
     task.frames = pCache->frames();
+    task.sampleRate = pCache->sampleRate();
     task.pWeakCache = pCache;
     task.pCancel = std::make_shared<std::atomic<bool>>(false);
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -437,10 +438,12 @@ void StemStore::restore(const Task& task) {
         return;
     }
     AudioSourcePointer pSource;
-    if (info.frames == cache.frames() && info.sampleRate == kSampleRate) {
+    if (info.frames == cache.frames() && info.sampleRate == cache.sampleRate()) {
         pSource = openStereo(task.pTrack);
     }
-    if (!pSource || pSource->frameLength() != cache.frames() || probeOf(*pSource) != info.probe) {
+    if (!pSource || pSource->frameLength() != cache.frames() ||
+            static_cast<int>(pSource->getSignalInfo().getSampleRate().value()) != cache.sampleRate() ||
+            probeOf(*pSource) != info.probe) {
         // The link is broken: the track is separated as if it had none, and
         // the Dashboard proposes to delete the old file (it is also replaced
         // when the new stems are kept)
@@ -448,6 +451,10 @@ void StemStore::restore(const Task& task) {
                        << location << "any more: not used";
         finish();
         requestScan(true);
+        return;
+    }
+    if (!cache.reserve()) { // a long track: no room on the phone for its stems
+        finish();
         return;
     }
     std::vector<float> mix;
@@ -503,7 +510,7 @@ void StemStore::restore(const Task& task) {
                     // A deck plays (maybe from the same drive): at most ~20
                     // times real time, its reads and the audio come first
                     std::this_thread::sleep_for(std::chrono::microseconds(
-                            count * 1000000 / (kSampleRate * kRestoreSpeedWhilePlaying)));
+                            count * 1000000 / (cache.sampleRate() * kRestoreSpeedWhilePlaying)));
                 }
                 return true;
             });
@@ -550,7 +557,7 @@ bool StemStore::keep(const Task& task) {
         if (!StemCache::exists(location)) {
             return true;
         }
-        pCache = StemCache::open(location, task.frames, kSampleRate);
+        pCache = StemCache::open(location, task.frames, task.sampleRate);
         if (!pCache) {
             return true;
         }
@@ -583,7 +590,8 @@ bool StemStore::keep(const Task& task) {
         }
     }
     const AudioSourcePointer pSource = openStereo(Track::newTemporary(location));
-    if (!pSource || pSource->frameLength() != cache.frames()) {
+    if (!pSource || pSource->frameLength() != cache.frames() ||
+            static_cast<int>(pSource->getSignalInfo().getSampleRate().value()) != cache.sampleRate()) {
         return true;
     }
     StemFileInfo info;
@@ -601,7 +609,7 @@ bool StemStore::keep(const Task& task) {
     info.fileSize = trackSize;
     info.fileMTime = trackMTime;
     info.frames = cache.frames();
-    info.sampleRate = kSampleRate;
+    info.sampleRate = cache.sampleRate();
     info.level = level;
     const auto fetch = [&cache](qint64 start, qint64 count, int16_t* pOut) {
         cache.readDrumsVocals(static_cast<long>(start), static_cast<long>(count), pOut);

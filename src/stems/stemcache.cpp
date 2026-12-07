@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <sys/stat.h>
 
 #include "util/logger.h"
 
@@ -62,14 +63,17 @@ QHash<QString, int> s_openPaths; // caches mapped right now (per deck), never re
 // share it (one count of the frames written, one generation)
 QHash<QString, std::weak_ptr<StemCache>> s_openCaches;
 
-// A whole track is decoded to memory (twice, as float) to be separated, and
-// its cache takes ~30 MB per minute: a long mix or a recording would use up
-// the memory of the phone and push every other track out of the cache
-constexpr long kMaxSeconds = 20 * 60;
+/// Disk space a file takes (a long track's cache is only given its length at first)
+qint64 allocatedBytes(const QString& path) {
+    struct stat info;
+    return ::stat(QFile::encodeName(path).constData(), &info) == 0
+            ? static_cast<qint64>(info.st_blocks) * 512
+            : 0;
+}
 
 /// Removes the least recently used caches until the limits are met.
-/// keepBytes: room needed for the cache about to be created.
-void pruneCache(qint64 keepBytes) {
+/// keepBytes: room needed for the cache at keepPath, which stays.
+void pruneCache(qint64 keepBytes, const QString& keepPath) {
     QFileInfoList files = QDir(cacheDir()).entryInfoList(
             {QStringLiteral("*.stemcache")}, QDir::Files);
     std::sort(files.begin(), files.end(), [](const QFileInfo& a, const QFileInfo& b) {
@@ -77,9 +81,12 @@ void pruneCache(qint64 keepBytes) {
     });
     qint64 total = keepBytes;
     for (const auto& file : std::as_const(files)) {
-        total += file.size();
+        if (file.absoluteFilePath() != keepPath) {
+            total += allocatedBytes(file.absoluteFilePath());
+        }
     }
-    qint64 free = QStorageInfo(cacheDir()).bytesAvailable() - keepBytes;
+    qint64 free = QStorageInfo(cacheDir()).bytesAvailable() -
+            std::max<qint64>(0, keepBytes - allocatedBytes(keepPath));
     QMutexLocker locker(&s_openMutex);
     for (const auto& file : std::as_const(files)) {
         if (total <= kMaxCacheBytes && free >= kMinFreeBytes) {
@@ -88,11 +95,12 @@ void pruneCache(qint64 keepBytes) {
         if (s_openPaths.contains(file.absoluteFilePath())) {
             continue;
         }
+        const qint64 size = allocatedBytes(file.absoluteFilePath());
         if (QFile::remove(file.absoluteFilePath())) {
             kLogger.info() << "Removed the old stems" << file.fileName()
-                           << file.size() / (1 << 20) << "MB";
-            total -= file.size();
-            free += file.size();
+                           << size / (1 << 20) << "MB";
+            total -= size;
+            free += size;
         }
     }
 }
@@ -143,11 +151,14 @@ std::shared_ptr<StemCache> StemCache::open(const QString& trackLocation,
         }
         ++s_openPaths[absolutePath];
     }
-    if (!QFile::exists(path)) {
-        pruneCache(kHeaderSize + qint64(frames) * kSlots * qint64(sizeof(int16_t)));
-    }
     std::shared_ptr<StemCache> pCache(new StemCache(path, frames));
     if (!pCache->map(sampleRate)) {
+        return nullptr;
+    }
+    // A track separated by itself takes its room now; a longer one only when its stems are
+    // asked for: only loading it must not push the others out of the cache
+    if (frames / sampleRate <= kMaxAutoSeconds && !pCache->reserve()) {
+        pCache->m_file.remove();
         return nullptr;
     }
     {
@@ -162,6 +173,24 @@ std::shared_ptr<StemCache> StemCache::open(const QString& trackLocation,
 // static
 bool StemCache::exists(const QString& trackLocation) {
     return QFile::exists(cachePath(trackLocation));
+}
+
+bool StemCache::reserve() {
+    const qint64 size = m_file.size();
+    const QString path = QFileInfo(m_file.fileName()).absoluteFilePath();
+    if (allocatedBytes(path) >= size) {
+        return true;
+    }
+    pruneCache(size, path);
+    // A file only given its length gets its blocks when the separation writes through the
+    // mapping: on a phone that filled up meanwhile that write ends the app (SIGBUS)
+    const int error = ::posix_fallocate(m_file.handle(), 0, size);
+    if (error == ENOSPC || error == EFBIG || error == EDQUOT) {
+        kLogger.warning() << "No room for the stems of this track (" << size / (1 << 20)
+                          << "MB ):" << std::strerror(error);
+        return false;
+    }
+    return true;
 }
 
 bool StemCache::map(int sampleRate) {
@@ -186,16 +215,6 @@ bool StemCache::map(int sampleRate) {
         // New (or stale) cache: header, all chunks not ready
         if (!m_file.resize(0) || !m_file.resize(size)) {
             kLogger.warning() << "Cannot allocate" << size << "bytes for" << m_file.fileName();
-            return false;
-        }
-        // Take the room now. A file only given its length gets its blocks
-        // when the separation writes through the mapping: on a phone that
-        // filled up meanwhile that write ends the app (SIGBUS)
-        const int error = ::posix_fallocate(m_file.handle(), 0, size);
-        if (error == ENOSPC || error == EFBIG || error == EDQUOT) {
-            kLogger.warning() << "No room for the stems of this track (" << size / (1 << 20)
-                              << "MB ):" << std::strerror(error);
-            m_file.remove();
             return false;
         }
         std::memset(&header, 0, sizeof(header));
