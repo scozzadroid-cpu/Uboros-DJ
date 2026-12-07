@@ -362,7 +362,9 @@ void CachingReaderWorker::loadTrack(const TrackPointer& pTrack) {
             mixxx::StemInfoImporter::maybeStemFile(pTrack->getLocation());
     if (!m_pAudioSource && !realStems &&
             m_maxSupportedChannel == mixxx::audio::ChannelCount::stem() &&
-            !stemMask && mixxx::stems::instantStemsEnabled()) {
+            // All: what a load from the QML library asks for, not a choice of stems
+            (!stemMask || stemMask == mixxx::StemChannel::All) &&
+            mixxx::stems::instantStemsEnabled()) {
         mixxx::AudioSource::OpenParams stereoConfig;
         stereoConfig.setChannelCount(mixxx::audio::ChannelCount::stereo());
         auto openStereo = [pWeakTrack = TrackWeakPointer(pTrack),
