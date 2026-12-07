@@ -29,9 +29,10 @@ class TrackAvailability : public QObject {
         return s_pInstance;
     }
 
-    /// A folder that may hold placeholder rows: hidden tracks listed before their
-    /// file is on the device (a plugin of a streaming service, see PLUGINS.md). A
-    /// hidden track under one of them is never missing. Any thread, any time.
+    /// A folder that may hold placeholder rows: tracks whose file is not on the
+    /// device now but can be fetched (a plugin of a streaming service, see
+    /// PLUGINS.md). Under one of them, a hidden track and a track in a playlist or
+    /// a crate are never missing. Any thread, any time.
     static void addPlaceholderRoot(const QString& path);
 
     void verify();

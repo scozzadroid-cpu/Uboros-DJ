@@ -50,9 +50,14 @@ int verifyFiles(mixxx::DbConnectionPoolPtr pDbConnectionPool) {
     {
         QSqlQuery query(database);
         query.setForwardOnly(true);
+        // The 5th column: the user put it in a playlist (Auto DJ too) or in a crate
         if (!query.exec(QStringLiteral(
                     "SELECT track_locations.id, track_locations.location, "
-                    "track_locations.fs_deleted, library.mixxx_deleted "
+                    "track_locations.fs_deleted, library.mixxx_deleted, "
+                    "library.id IN (SELECT track_id FROM crate_tracks) OR "
+                    "library.id IN (SELECT PlaylistTracks.track_id FROM PlaylistTracks "
+                    "JOIN Playlists ON Playlists.id = PlaylistTracks.playlist_id "
+                    "WHERE Playlists.hidden IN (0, 1)) "
                     "FROM track_locations "
                     "LEFT JOIN library ON library.location = track_locations.id"))) {
             LOG_FAILED_QUERY(query);
@@ -63,9 +68,11 @@ int verifyFiles(mixxx::DbConnectionPoolPtr pDbConnectionPool) {
             if (location.isEmpty()) {
                 continue;
             }
-            // A hidden track in a placeholder folder is listed before its file
-            // exists: not missing (and one marked before is put right)
-            const bool placeholder = query.value(3).toInt() > 0 &&
+            // In a placeholder folder, a hidden track is listed before its file
+            // exists, and one the user keeps in a list can be fetched again once
+            // its file is gone: not missing (and one marked before is put right)
+            const bool placeholder =
+                    (query.value(3).toInt() > 0 || query.value(4).toInt() > 0) &&
                     std::any_of(roots.cbegin(), roots.cend(), [&location](const QString& root) {
                         return location.startsWith(root);
                     });

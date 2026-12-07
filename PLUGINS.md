@@ -41,11 +41,14 @@ applicationId (it installs next to the normal app; the plugin's `plugin.cmake` m
   above the USB drives. A source is a `QmlLibrarySource` wrapping a `LibraryFeature`.
 - `PluginHost::setLabelHidden(label, hidden)`: hides/shows a sidebar entry by its title (e.g.
   "Example" until the user has signed in).
-- `PluginHost::addPlaceholderRoot(path)`: a folder where the plugin lists placeholder tracks
-  (hidden tracks, `mixxx_deleted=1`, whose file is not downloaded yet). Such a track is never
-  marked as a missing file (`TrackAvailability`, at start-up, when drives change and after a
-  library scan), so the plugin's lists keep showing it; downloaded (unhidden) tracks are checked
-  like any other. Declare every folder in `init()`, and a new one when the user chooses it.
+- `PluginHost::addPlaceholderRoot(path)`: a folder where the plugin keeps tracks it can fetch.
+  Two kinds of track under it are never marked as a missing file (`TrackAvailability`, at
+  start-up, when drives change and after a library scan): placeholders (hidden tracks,
+  `mixxx_deleted=1`, not downloaded yet), so the plugin's lists keep showing them, and tracks
+  the user put in a playlist or a crate, so they stay there after the plugin removed their file
+  from its cache; `prepareTrack()` fetches it again when such a track is loaded. Any other track
+  is checked like any file. Declare every folder in `init()`, and a new one when the user
+  chooses it.
 - `Plugin::dashboardSections()`: QML files (relative to the QML root, e.g.
   `Plugins/example/Dashboard.qml`) loaded as sections at the end of the Dashboard
   (`Mixxx.Plugins.dashboardSections`). Import the interface components with `import "../.." as Skin`.
