@@ -385,11 +385,16 @@ Rectangle {
 
             readonly property real progress: stemProgressControl.value
 
-            text: progress >= 1
-                ? "STEMS"
-                : (progress > 0 ? "STEMS " + Math.floor(progress * 100) + "%" : "STEMS \u25B6")
-            tint: progress >= 1 ? "#40ff60" : "#33c8ff"
-            active: progress >= 0
+            // Stems asked for a track longer than any of them: said here for a few seconds
+            readonly property bool tooLong: stemsTooLongControl.value > 0
+
+            text: tooLong
+                ? "NO STEMS: TOO LONG"
+                : (progress >= 1
+                    ? "STEMS"
+                    : (progress > 0 ? "STEMS " + Math.floor(progress * 100) + "%" : "STEMS \u25B6"))
+            tint: tooLong ? "#ff9a3c" : (progress >= 1 ? "#40ff60" : "#33c8ff")
+            active: tooLong || progress >= 0
 
             TapHandler {
                 // The chip is 15 px high: the finger is not
@@ -398,23 +403,11 @@ Rectangle {
             }
         }
 
-        // Stems asked for a track longer than any of them: a few seconds
+        // One chip for the sync: MASTER (orange) when this deck leads, SYNC (blue) when it follows
         Skin.StatusChip {
-            text: "Stems: track too long"
-            tint: "#ff9a3c"
-            active: stemsTooLongControl.value > 0
-        }
-
-        Skin.StatusChip {
-            text: "MASTER"
-            tint: "#ff9a3c"
-            active: syncLeaderControl.value > 0
-        }
-
-        Skin.StatusChip {
-            text: "SYNC"
-            tint: "#4ec3ff"
-            active: syncEnabledControl.value > 0
+            text: syncLeaderControl.value > 0 ? "MASTER" : "SYNC"
+            tint: syncLeaderControl.value > 0 ? "#ff9a3c" : "#4ec3ff"
+            active: syncLeaderControl.value > 0 || syncEnabledControl.value > 0
         }
 
         Skin.StatusChip {
@@ -422,13 +415,6 @@ Rectangle {
             text: "MT"
             tint: "#c38bff"
             active: keylockStateControl.value > 0
-        }
-
-        Skin.StatusChip {
-            // Quantize (FLX4: hold SHIFT + channel CUE)
-            text: "Q"
-            tint: "#7be0a0"
-            active: quantizeControl.value > 0
         }
 
         Skin.StatusChip {
@@ -1037,7 +1023,7 @@ Rectangle {
             }
             Text {
                 width: parent.width
-                text: stemModeOverlay.separating ? qsTr("knobs = EQ until ready") : qsTr("knobs = EQ")
+                text: stemModeOverlay.separating ? qsTr("knobs wait until ready") : qsTr("knobs = EQ")
                 horizontalAlignment: Text.AlignHCenter
                 fontSizeMode: Text.HorizontalFit
                 minimumPixelSize: 6

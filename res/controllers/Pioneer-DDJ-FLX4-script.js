@@ -709,6 +709,48 @@ PioneerDDJFLX4.stemVolumeFromKnob = function(knob) {
     return Math.pow(PioneerDDJFLX4.stemMaxGain, (k - 0.5 - dz) / (0.5 - dz));
 };
 
+// Knob position (0..1) that gives this stem volume: the inverse of stemVolumeFromKnob (the
+// centre for 100 %)
+PioneerDDJFLX4.knobFromStemVolume = function(volume) {
+    const dz = PioneerDDJFLX4.stemCenterDeadZone;
+    if (volume === 1) {
+        return 0.5;
+    }
+    if (volume < 1) {
+        return (0.5 - dz) * Math.pow(Math.max(volume, 0), 1 / 1.5);
+    }
+    const top = PioneerDDJFLX4.stemMaxGain;
+    return 0.5 + dz + (0.5 - dz) * Math.log(Math.min(volume, top)) / Math.log(top);
+};
+
+// Soft pickup of the stem knobs. A knob (key = EQ group + control) is "armed" until it reaches
+// the knob position of the stem volume it is going to drive (within the tolerance, or crossing
+// it between two messages); every start of the stem mode and every reset arms them all again.
+PioneerDDJFLX4.stemPickupTolerance = 0.05;
+PioneerDDJFLX4.stemPickupReleased = {};
+PioneerDDJFLX4.stemPickupLast = {};
+
+PioneerDDJFLX4.stemPickupArm = function() {
+    PioneerDDJFLX4.stemPickupReleased = {};
+    PioneerDDJFLX4.stemPickupLast = {};
+};
+
+// True when the knob may set the stem volume now
+PioneerDDJFLX4.stemKnobPickedUp = function(key, knobValue, stemVolume) {
+    if (PioneerDDJFLX4.stemPickupReleased[key]) {
+        return true;
+    }
+    const target = PioneerDDJFLX4.knobFromStemVolume(stemVolume);
+    const last = PioneerDDJFLX4.stemPickupLast[key];
+    PioneerDDJFLX4.stemPickupLast[key] = knobValue;
+    if (Math.abs(knobValue - target) <= PioneerDDJFLX4.stemPickupTolerance ||
+            (last !== undefined && (last - target) * (knobValue - target) <= 0)) {
+        PioneerDDJFLX4.stemPickupReleased[key] = true;
+        return true;
+    }
+    return false;
+};
+
 PioneerDDJFLX4.eqKnob = function(_channel, control, value, status, group) {
     const base = control & 0x1F;
     const knob = PioneerDDJFLX4.eqKnobs[base];
@@ -729,11 +771,20 @@ PioneerDDJFLX4.eqKnob = function(_channel, control, value, status, group) {
     // shows "No stems - EQ")
     // Instant stems: only where they are already computed at the play
     // position (stems_ready; always 1 for real stem files and sidecars)
-    if (PioneerDDJFLX4.smartCfxHeld && engine.getValue("[Channel" + deck + "]", "stem_count") > 0 &&
-            engine.getValue("[Channel" + deck + "]", "stems_ready") > 0) {
-        const volume = PioneerDDJFLX4.stemVolumeFromKnob(v);
-        for (const stem of knob.stems) {
-            engine.setValue("[Channel" + deck + "_Stem" + stem + "]", "volume", volume);
+    if (PioneerDDJFLX4.smartCfxHeld && engine.getValue("[Channel" + deck + "]", "stem_count") > 0) {
+        // A deck that has stems never gives the gesture to the EQ: when the stems are not
+        // computed yet at the play position the knob does nothing (before, it set the EQ, and
+        // a MID turned down for the stems killed the mids of the track)
+        if (engine.getValue("[Channel" + deck + "]", "stems_ready") > 0) {
+            const first = "[Channel" + deck + "_Stem" + knob.stems[0] + "]";
+            // Soft pickup: the knob takes over the stem only once it reaches the stem's volume
+            // (it was left anywhere by the EQ: no jump to silence on the first touch)
+            if (PioneerDDJFLX4.stemKnobPickedUp(group + ":" + base, v, engine.getValue(first, "volume"))) {
+                const volume = PioneerDDJFLX4.stemVolumeFromKnob(v);
+                for (const stem of knob.stems) {
+                    engine.setValue("[Channel" + deck + "_Stem" + stem + "]", "volume", volume);
+                }
+            }
         }
         return;
     }
@@ -779,6 +830,8 @@ PioneerDDJFLX4.resetStems = function() {
             engine.setValue(stemGroup, "mute", 0);
         }
     }
+    // The volumes are back to 100 %: the knobs must reach the centre again before they drive them
+    PioneerDDJFLX4.stemPickupArm();
     console.warn("SMART CFX double press: stems reset to full volume");
 };
 
@@ -789,6 +842,8 @@ PioneerDDJFLX4.stemModeSet = function(on) {
     engine.setValue("[Skin]", "stem_mode", on ? 1 : 0);
     midi.sendShortMsg(0x96, 0x00, on ? 0x7F : 0x00);
     if (on) {
+        // The knobs were last used for the EQ: they pick the stems up softly
+        PioneerDDJFLX4.stemPickupArm();
         // Instant stems: turning the mode on starts separating the tracks of
         // both decks that have no stems yet (from their play position)
         for (let deck = 1; deck <= 2; deck++) {

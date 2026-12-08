@@ -127,18 +127,12 @@ Item {
             anchors.centerIn: parent
             spacing: 6
 
+            // One chip for the sync: MASTER (orange) when this deck leads, SYNC (blue) when it follows
             Skin.StatusChip {
                 anchors.verticalCenter: parent.verticalCenter
-                text: "MASTER"
-                tint: "#ff9a3c"
-                active: syncLeaderControl.value > 0
-            }
-
-            Skin.StatusChip {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "SYNC"
-                tint: "#4ec3ff"
-                active: syncEnabledControl.value > 0
+                text: syncLeaderControl.value > 0 ? "MASTER" : "SYNC"
+                tint: syncLeaderControl.value > 0 ? "#ff9a3c" : "#4ec3ff"
+                active: syncLeaderControl.value > 0 || syncEnabledControl.value > 0
             }
 
             Skin.StatusChip {
@@ -313,7 +307,7 @@ Item {
             minimumPixelSize: 8
             // The weight on the volumes (bold, colored), the names quiet
             textFormat: Text.StyledText
-            text: stemModeOverlay.eqPrefix + (stemModeOverlay.hasStems ? "<b>" + (stemLockControl.value > 0 ? qsTr("STEMS LOCKED") : qsTr("STEMS")) + "</b>   " + stemLevels.styledText : (stemModeOverlay.separating ? qsTr("<b>SEPARATING %1%</b> · knobs = EQ until ready").arg(Math.floor(Math.max(0, stemProgressControl.value) * 100)) : qsTr("<b>NO STEMS</b> · knobs = EQ")))
+            text: stemModeOverlay.eqPrefix + (stemModeOverlay.hasStems ? "<b>" + (stemLockControl.value > 0 ? qsTr("STEMS LOCKED") : qsTr("STEMS")) + "</b>   " + stemLevels.styledText : (stemModeOverlay.separating ? qsTr("<b>SEPARATING %1%</b> · knobs wait until ready").arg(Math.floor(Math.max(0, stemProgressControl.value) * 100)) : qsTr("<b>NO STEMS</b> · knobs = EQ")))
             font.family: Theme.fontFamily
             font.pixelSize: 11
             color: stemModeOverlay.hasStems ? "#9fe6ff" : "#ffd27a"
