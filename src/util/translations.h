@@ -28,6 +28,15 @@ class Translations {
         } else {
             customLocaleString = pConfig->getValue(
                     ConfigKey("[Config]", "Locale"), QString());
+#ifdef __ANDROID__
+            // The app is in English whatever the language of the phone (the
+            // owner's decision, 08/12/2026). A locale in the config file or on
+            // the command line still wins; the Italian texts of the QML are
+            // chosen by Qt.locale() and stay available that way.
+            if (customLocaleString.isEmpty()) {
+                customLocaleString = QStringLiteral("en_US");
+            }
+#endif
         }
 
         if (!customLocaleString.isEmpty()) {
