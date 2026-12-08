@@ -822,6 +822,10 @@ PioneerDDJFLX4.smartCfxDoubleTap = function(pressed) {
     return double;
 };
 
+// Every double press bumps [Skin],stem_reset_notice (1..1000, a new number each time, so
+// two double presses in a row both reach the QML): the decks say "STEMS OFF" for a moment
+PioneerDDJFLX4.stemResetSerial = 0;
+
 PioneerDDJFLX4.resetStems = function() {
     for (let deck = 1; deck <= 2; deck++) {
         for (let stem = 1; stem <= 4; stem++) {
@@ -832,6 +836,8 @@ PioneerDDJFLX4.resetStems = function() {
     }
     // The volumes are back to 100 %: the knobs must reach the centre again before they drive them
     PioneerDDJFLX4.stemPickupArm();
+    PioneerDDJFLX4.stemResetSerial = (PioneerDDJFLX4.stemResetSerial % 1000) + 1;
+    engine.setValue("[Skin]", "stem_reset_notice", PioneerDDJFLX4.stemResetSerial);
     console.warn("SMART CFX double press: stems reset to full volume");
 };
 

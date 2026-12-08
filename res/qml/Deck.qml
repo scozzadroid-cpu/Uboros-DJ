@@ -72,6 +72,12 @@ Item {
         z: 4
     }
 
+    // SMART CFX double press on the controller: "STEMS OFF" for a moment, over the info bar
+    Skin.StemResetNotice {
+        anchors.centerIn: infoBar
+        z: 4
+    }
+
     // Club (minimized deck, overview on the waveform): what the pads of the
     // controller do now, on a strip under the info bar. Nothing is created and
     // no height is taken until the controller reports its pad mode.

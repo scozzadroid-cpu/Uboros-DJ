@@ -330,6 +330,16 @@ Item {
         z: 25
     }
 
+    // SMART CFX double press on the controller: "STEMS OFF" for a moment (only on a loaded
+    // deck; it is hidden while the stem overlay is on)
+    Skin.StemResetNotice {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: 4
+        visible: shown && root.loaded
+        z: 25
+    }
+
     Mixxx.ControlProxy {
         id: trackLoadedControl
 

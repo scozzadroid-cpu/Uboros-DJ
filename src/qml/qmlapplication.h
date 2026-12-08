@@ -53,6 +53,8 @@ class QmlApplication : public QObject {
     std::unique_ptr<ControlObject> m_pStemMode;
     // 1 = SMART CFX is a switch (Mixxx.Config.stemLock), read by the controller script
     std::unique_ptr<ControlObject> m_pStemLock;
+    // Bumped by the FLX4 script at every SMART CFX double press ("STEMS OFF" on the decks)
+    std::unique_ptr<ControlObject> m_pStemResetNotice;
     // Pad mode of the controller, for the pad panels of the decks
     // (res/qml/DeckPads.qml): [ChannelN],pad_mode, N = 1..4, -1 when no
     // controller reports it; written by the controller script (DDJ-FLX4:
