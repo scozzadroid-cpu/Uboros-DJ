@@ -460,6 +460,24 @@ void MatchingFeature::activate() {
     emit showTrackModel(m_pTableModel);
 }
 
+FavouritesFeature::FavouritesFeature(Library* pLibrary, UserSettingsPointer pConfig)
+        : LibraryFeature(pLibrary, pConfig, QString()),
+          m_pTableModel(new LibraryTableModel(this,
+                  pLibrary->trackCollectionManager(),
+                  "mixxx.db.model.favourites")),
+          m_pSidebarModel(make_parented<TreeItemModel>(this)) {
+    m_pSidebarModel->setRootItem(TreeItem::newRoot(this));
+}
+
+void FavouritesFeature::activate() {
+    // The star is a rating above 0. The filter is the extra filter of the model
+    // (always ANDed with the search), the search itself is left to the text field
+    m_pTableModel->setExtraFilter(QStringLiteral("rating:>0"));
+    m_pTableModel->setSearch(QString());
+    m_pTableModel->select();
+    emit showTrackModel(m_pTableModel);
+}
+
 namespace mixxx {
 namespace qml {
 
@@ -478,6 +496,17 @@ QmlLibraryAllTrackSource::QmlLibraryAllTrackSource(
         QObject* parent, const QList<QmlLibraryTrackListColumn*>& columns)
         : QmlLibrarySource(parent, columns),
           m_pLibraryFeature(std::make_unique<AllTrackLibraryFeature>(
+                  QmlLibraryProxy::get(), QmlConfigProxy::get())) {
+    connect(m_pLibraryFeature.get(),
+            &LibraryFeature::showTrackModel,
+            this,
+            &QmlLibrarySource::slotShowTrackModel);
+}
+
+QmlLibraryFavouritesSource::QmlLibraryFavouritesSource(
+        QObject* parent, const QList<QmlLibraryTrackListColumn*>& columns)
+        : QmlLibrarySource(parent, columns),
+          m_pLibraryFeature(std::make_unique<FavouritesFeature>(
                   QmlLibraryProxy::get(), QmlConfigProxy::get())) {
     connect(m_pLibraryFeature.get(),
             &LibraryFeature::showTrackModel,

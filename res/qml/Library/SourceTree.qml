@@ -469,6 +469,11 @@ Mixxx.LibrarySourceTree {
         label: qsTr("All...")
         columns: root.defaultColumns
     }
+    // The tracks with the star (one star per track, see FavouriteDelegate)
+    Mixxx.LibraryFavouritesSource {
+        label: qsTr("Favourites")
+        columns: root.defaultColumns
+    }
     // Club only (Browser.qml hides the entry in the other profiles): the
     // tracks that fit a deck, see matchDeck above. The list is a search of
     // its own, the text field of the track list is off for it.

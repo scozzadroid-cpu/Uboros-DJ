@@ -31,6 +31,37 @@ namespace {
 
 const Logger kLogger("AutoMix");
 
+// Not the id of a playlist: the choice "Favourites" (the tracks with the star,
+// library.rating > 0) sits among the chosen playlists under this id
+constexpr int kFavouritesId = -1;
+
+/// SQL condition on the library table (alias `library`) for the tracks of the chosen
+/// playlists and/or the favourites. Ids are integers made by QmlAutoMix: no user text.
+QString chosenTracksCondition(const QList<int>& ids, const QString& library) {
+    QStringList playlistIds;
+    bool favourites = false;
+    for (const int id : ids) {
+        if (id == kFavouritesId) {
+            favourites = true;
+        } else {
+            playlistIds.append(QString::number(id));
+        }
+    }
+    QStringList conditions;
+    if (!playlistIds.isEmpty()) {
+        conditions.append(QStringLiteral("%1.id IN (SELECT track_id FROM PlaylistTracks "
+                                         "WHERE playlist_id IN (%2))")
+                                  .arg(library, playlistIds.join(QChar(','))));
+    }
+    if (favourites) {
+        conditions.append(QStringLiteral("%1.rating>0").arg(library));
+    }
+    if (conditions.isEmpty()) {
+        return QStringLiteral("1");
+    }
+    return QStringLiteral("(%1)").arg(conditions.join(QStringLiteral(" OR ")));
+}
+
 constexpr int kTickMs = 25;
 // No fitting track in the library: when to look again
 constexpr int kRetryChoiceMs = 15000;
@@ -313,6 +344,17 @@ QVariantList QmlAutoMix::availablePlaylists() const {
         entry.insert(QStringLiteral("tracks"), query.value(2).toInt());
         list.append(entry);
     }
+    // The tracks with the star, first in the list
+    QSqlQuery favourites(pLibrary->trackCollectionManager()->internalCollection()->database());
+    if (favourites.exec(QStringLiteral(
+                "SELECT COUNT(*) FROM library WHERE rating>0 AND mixxx_deleted=0")) &&
+            favourites.next()) {
+        QVariantMap entry;
+        entry.insert(QStringLiteral("id"), kFavouritesId);
+        entry.insert(QStringLiteral("name"), QChar(0x2605) + QStringLiteral(" ") + tr("Favourites"));
+        entry.insert(QStringLiteral("tracks"), favourites.value(0).toInt());
+        list.prepend(entry);
+    }
     return list;
 }
 
@@ -345,18 +387,13 @@ bool QmlAutoMix::inChosenPlaylists(const QString& location) const {
     if (m_playlistIds.isEmpty()) {
         return true;
     }
-    QStringList ids;
-    for (const int id : m_playlistIds) {
-        ids.append(QString::number(id));
-    }
     Library* pLibrary = QmlLibraryProxy::get();
     QSqlQuery query(pLibrary->trackCollectionManager()->internalCollection()->database());
     query.prepare(QStringLiteral(
-                          "SELECT 1 FROM PlaylistTracks pt "
-                          "JOIN library l ON l.id=pt.track_id "
-                          "JOIN track_locations tl ON l.location=tl.id "
-                          "WHERE tl.location=:location AND pt.playlist_id IN (%1) LIMIT 1")
-                    .arg(ids.join(QChar(','))));
+                          "SELECT 1 FROM library JOIN track_locations tl "
+                          "ON library.location=tl.id "
+                          "WHERE tl.location=:location AND %1 LIMIT 1")
+                    .arg(chosenTracksCondition(m_playlistIds, QStringLiteral("library"))));
     query.bindValue(QStringLiteral(":location"), location);
     return query.exec() && query.next();
 }
@@ -544,15 +581,8 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) 
                 "WHERE library.mixxx_deleted=0 AND track_locations.fs_deleted=0 "
                 "AND library.played=0 AND library.bpm>0");
         if (onlyChosenPlaylists) {
-            // Ids are integers made by this class: no user text in the SQL
-            QStringList ids;
-            for (const int id : std::as_const(m_playlistIds)) {
-                ids.append(QString::number(id));
-            }
-            sql += QStringLiteral(
-                    " AND library.id IN (SELECT track_id FROM PlaylistTracks "
-                    "WHERE playlist_id IN (%1))")
-                           .arg(ids.join(QChar(',')));
+            sql += QStringLiteral(" AND ") +
+                    chosenTracksCondition(m_playlistIds, QStringLiteral("library"));
         }
         QSqlQuery query(database);
         query.prepare(sql);

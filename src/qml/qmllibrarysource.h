@@ -148,6 +148,31 @@ class MatchingFeature final : public LibraryFeature {
     bool m_activated = false;
 };
 
+/// The tracks with the star (rating above 0, see FavouriteTracks): one list, no groups
+class FavouritesFeature final : public LibraryFeature {
+    Q_OBJECT
+  public:
+    FavouritesFeature(Library* pLibrary, UserSettingsPointer pConfig);
+    ~FavouritesFeature() override = default;
+
+    QVariant title() override {
+        return tr("Favourites");
+    }
+    TreeItemModel* sidebarModel() const override {
+        return m_pSidebarModel;
+    }
+    bool hasTrackTable() override {
+        return true;
+    }
+
+  public slots:
+    void activate() override;
+
+  private:
+    LibraryTableModel* m_pTableModel;
+    parented_ptr<TreeItemModel> m_pSidebarModel;
+};
+
 class AllTrackLibraryFeature final : public LibraryFeature {
     Q_OBJECT
   public:
@@ -355,6 +380,21 @@ class QmlLibraryMatchingSource : public QmlLibrarySource {
 
   private:
     std::unique_ptr<MatchingFeature> m_pLibraryFeature;
+};
+
+/// The tracks with the star, see FavouritesFeature
+class QmlLibraryFavouritesSource : public QmlLibrarySource {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(LibraryFavouritesSource)
+  public:
+    explicit QmlLibraryFavouritesSource(QObject* parent = nullptr,
+            const QList<QmlLibraryTrackListColumn*>& columns = {});
+    LibraryFeature* internal() override {
+        return m_pLibraryFeature.get();
+    }
+
+  private:
+    std::unique_ptr<FavouritesFeature> m_pLibraryFeature;
 };
 
 class QmlLibraryFolderSource : public QmlLibrarySource {
