@@ -1,7 +1,9 @@
 #include "qml/qmlautomix.h"
 
 #include <QRandomGenerator>
+#include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QVariantMap>
 #include <algorithm>
 #include <cmath>
 
@@ -210,6 +212,60 @@ void QmlAutoMix::setStatus(const QString& status) {
     emit statusChanged(status);
 }
 
+QVariantList QmlAutoMix::playlists() const {
+    QVariantList ids;
+    for (const int id : m_playlistIds) {
+        ids.append(id);
+    }
+    return ids;
+}
+
+QVariantList QmlAutoMix::availablePlaylists() const {
+    QVariantList list;
+    Library* pLibrary = QmlLibraryProxy::get();
+    QSqlQuery query(pLibrary->trackCollectionManager()->internalCollection()->database());
+    // hidden=0: the DJ's own playlists (not the Auto DJ queue or the set logs)
+    if (!query.exec(QStringLiteral(
+                "SELECT p.id, p.name, (SELECT COUNT(*) FROM PlaylistTracks pt "
+                "JOIN library l ON l.id=pt.track_id "
+                "WHERE pt.playlist_id=p.id AND l.mixxx_deleted=0) "
+                "FROM Playlists p WHERE p.hidden=0 ORDER BY p.name COLLATE NOCASE"))) {
+        kLogger.warning() << "Playlist query failed" << query.lastError();
+        return list;
+    }
+    while (query.next()) {
+        QVariantMap entry;
+        entry.insert(QStringLiteral("id"), query.value(0).toInt());
+        entry.insert(QStringLiteral("name"), query.value(1).toString());
+        entry.insert(QStringLiteral("tracks"), query.value(2).toInt());
+        list.append(entry);
+    }
+    return list;
+}
+
+void QmlAutoMix::setPlaylistSelected(int id, bool selected) {
+    if (selected == m_playlistIds.contains(id)) {
+        return;
+    }
+    if (selected) {
+        m_playlistIds.append(id);
+    } else {
+        m_playlistIds.removeAll(id);
+    }
+    // A new choice is a new start: the next track is looked for again at once
+    m_noChoice.invalidate();
+    emit playlistsChanged();
+}
+
+void QmlAutoMix::clearPlaylists() {
+    if (m_playlistIds.isEmpty()) {
+        return;
+    }
+    m_playlistIds.clear();
+    m_noChoice.invalidate();
+    emit playlistsChanged();
+}
+
 QmlAutoMix::Deck* QmlAutoMix::playingDeck() const {
     // The louder playing deck if both play
     Deck* pBest = nullptr;
@@ -341,69 +397,104 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext) {
     }
 
     Library* pLibrary = QmlLibraryProxy::get();
-    QSqlQuery query(pLibrary->trackCollectionManager()->internalCollection()->database());
-    query.prepare(QStringLiteral(
-            "SELECT track_locations.location, library.bpm, library.key_id "
-            "FROM library JOIN track_locations ON library.location=track_locations.id "
-            "WHERE library.mixxx_deleted=0 AND track_locations.fs_deleted=0 "
-            "AND library.played=0 AND library.bpm>0"));
-    if (!query.exec()) {
-        kLogger.warning() << "Track query failed" << query.lastError();
-        return false;
-    }
+    const QSqlDatabase database =
+            pLibrary->trackCollectionManager()->internalCollection()->database();
     QList<Choice> choices;
     const int maxKeyShift = keySyncArmed() ? kMaxKeyShift : 0;
-    while (query.next()) {
-        const QString location = query.value(0).toString();
-        if (m_usedLocations.contains(location)) {
-            continue;
-        }
-        const double bpm = query.value(1).toDouble();
-        const auto key = KeyUtils::keyFromNumericValue(query.value(2).toDouble());
-        double score = 0;
-        int keyShift = 0;
-        if (!root.isEmpty() && !location.startsWith(root)) {
-            score += 3; // other folder/drive
-        }
-        if (refBpm > 0) {
-            // Also half/double tempo
-            double best = 10;
-            for (double factor : {0.5, 1.0, 2.0}) {
-                best = std::min(best, std::fabs(refBpm / (bpm * factor) - 1));
+    // The tracks that fit, from the chosen playlists or from the whole library
+    const auto collect = [&](bool onlyChosenPlaylists) {
+        QString sql = QStringLiteral(
+                "SELECT track_locations.location, library.bpm, library.key_id "
+                "FROM library JOIN track_locations ON library.location=track_locations.id "
+                "WHERE library.mixxx_deleted=0 AND track_locations.fs_deleted=0 "
+                "AND library.played=0 AND library.bpm>0");
+        if (onlyChosenPlaylists) {
+            // Ids are integers made by this class: no user text in the SQL
+            QStringList ids;
+            for (const int id : std::as_const(m_playlistIds)) {
+                ids.append(QString::number(id));
             }
-            if (best > kMaxTempoDifference) {
+            sql += QStringLiteral(
+                    " AND library.id IN (SELECT track_id FROM PlaylistTracks "
+                    "WHERE playlist_id IN (%1))")
+                           .arg(ids.join(QChar(',')));
+        }
+        QSqlQuery query(database);
+        query.prepare(sql);
+        if (!query.exec()) {
+            kLogger.warning() << "Track query failed" << query.lastError();
+            return;
+        }
+        while (query.next()) {
+            const QString location = query.value(0).toString();
+            if (m_usedLocations.contains(location)) {
                 continue;
             }
-            score += best * 40; // 1 point every 2.5%
-        }
-        if (refKey != track::io::key::INVALID) {
-            if (key == track::io::key::INVALID) {
-                score += 4;
-            } else {
-                const QList<track::io::key::ChromaticKey> compatible =
-                        KeyUtils::getCompatibleKeys(refKey);
-                int bestShift = 99;
-                // A key shift is made only when KSYNC is armed: without it only the
-                // tracks that are compatible as they are come in
-                for (int shift = -maxKeyShift; shift <= maxKeyShift; ++shift) {
-                    if (compatible.contains(KeyUtils::scaleKeySteps(key, shift)) &&
-                            std::abs(shift) < std::abs(bestShift)) {
-                        bestShift = shift;
+            const double bpm = query.value(1).toDouble();
+            const auto key = KeyUtils::keyFromNumericValue(query.value(2).toDouble());
+            double score = 0;
+            int keyShift = 0;
+            if (!root.isEmpty() && !location.startsWith(root)) {
+                score += 3; // other folder/drive
+            }
+            if (refBpm > 0) {
+                // Also half/double tempo
+                double best = 10;
+                for (double factor : {0.5, 1.0, 2.0}) {
+                    best = std::min(best, std::fabs(refBpm / (bpm * factor) - 1));
+                }
+                if (best > kMaxTempoDifference) {
+                    continue;
+                }
+                score += best * 40; // 1 point every 2.5%
+            }
+            if (refKey != track::io::key::INVALID) {
+                if (key == track::io::key::INVALID) {
+                    score += 4;
+                } else {
+                    const QList<track::io::key::ChromaticKey> compatible =
+                            KeyUtils::getCompatibleKeys(refKey);
+                    int bestShift = 99;
+                    // A key shift is made only when KSYNC is armed: without it only the
+                    // tracks that are compatible as they are come in
+                    for (int shift = -maxKeyShift; shift <= maxKeyShift; ++shift) {
+                        if (compatible.contains(KeyUtils::scaleKeySteps(key, shift)) &&
+                                std::abs(shift) < std::abs(bestShift)) {
+                            bestShift = shift;
+                        }
+                    }
+                    if (bestShift == 99) {
+                        continue; // never clashing keys
+                    }
+                    keyShift = bestShift;
+                    score += std::abs(bestShift) * 1.5;
+                    if (KeyUtils::scaleKeySteps(key, bestShift) == refKey) {
+                        score -= 0.5; // same key
                     }
                 }
-                if (bestShift == 99) {
-                    continue; // never clashing keys
-                }
-                keyShift = bestShift;
-                score += std::abs(bestShift) * 1.5;
-                if (KeyUtils::scaleKeySteps(key, bestShift) == refKey) {
-                    score -= 0.5; // same key
-                }
             }
+            // A little variety among equally good tracks
+            score += QRandomGenerator::global()->bounded(1.0);
+            choices.append({location, score, keyShift});
         }
-        // A little variety among equally good tracks
-        score += QRandomGenerator::global()->bounded(1.0);
-        choices.append({location, score, keyShift});
+    };
+    // Chosen playlists first: the whole pool at once, not one after the other.
+    // When no track is left in them (or none fits), back to the whole library.
+    // The screen is told now, while the playing track still has a long way to
+    // go, so the music never stops and the change is not a surprise
+    bool leftChosenPlaylists = false;
+    if (!m_playlistIds.isEmpty()) {
+        collect(true);
+        leftChosenPlaylists = choices.isEmpty();
+    }
+    if (m_playlistIds.isEmpty() || leftChosenPlaylists) {
+        collect(false);
+    }
+    if (leftChosenPlaylists && !choices.isEmpty()) {
+        m_playlistIds.clear();
+        emit playlistsChanged();
+        emit playlistsExhausted();
+        kLogger.info() << "No track left in the chosen playlists: whole library";
     }
     if (choices.isEmpty()) {
         setStatus(tr("Auto Mix: no compatible track left"));

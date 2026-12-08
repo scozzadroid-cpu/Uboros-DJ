@@ -423,6 +423,21 @@ ApplicationWindow {
                     text: "Auto Mix"
 
                     onClicked: Mixxx.AutoMix.active = !Mixxx.AutoMix.active
+                    // Long press: from which playlists Auto Mix picks
+                    onPressAndHold: autoMixPlaylistPopup.open()
+
+                    Rectangle {
+                        // Playlists chosen (not the whole library): a green dot
+                        anchors.right: parent.right
+                        anchors.rightMargin: 5
+                        anchors.top: parent.top
+                        anchors.topMargin: Math.max(2, Math.round((parent.height - 28) / 2)) + 2
+                        color: "#4ee04e"
+                        height: 7
+                        radius: 4
+                        visible: Mixxx.AutoMix.playlists.length > 0
+                        width: 7
+                    }
                 }
                 Skin.Button {
                     id: liveStemsButton
@@ -1053,6 +1068,19 @@ ApplicationWindow {
             root.dashboardByUser = true;
             root.enterDashboard();
         }
+    }
+    Skin.AutoMixPlaylistPopup {
+        id: autoMixPlaylistPopup
+        width: Math.min(parent.width - 16, 420)
+        x: Math.round((parent.width - width) / 2)
+        y: toolbar.height + 4
+        height: Math.min(implicitHeight, parent.height - y - 8)
+    }
+    Skin.AutoMixNotice {
+        id: autoMixNotice
+        width: Math.min(parent.width - 16, 460)
+        x: Math.round((parent.width - width) / 2)
+        y: toolbar.height + 4
     }
     Skin.ExportPopup {
         id: exportPopup

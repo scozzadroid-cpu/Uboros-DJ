@@ -5,6 +5,7 @@
 #include <QSet>
 #include <QString>
 #include <QTimer>
+#include <QVariantList>
 #include <QtQml>
 #include <memory>
 
@@ -35,6 +36,8 @@ class QmlAutoMix : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool active READ isActive WRITE setActive NOTIFY activeChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    /// Ids of the playlists Auto Mix may choose from (empty = all the library)
+    Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged)
     QML_NAMED_ELEMENT(AutoMix)
     QML_SINGLETON
 
@@ -51,10 +54,24 @@ class QmlAutoMix : public QObject {
     QString status() const {
         return m_status;
     }
+    QVariantList playlists() const;
+
+    /// The playlists of the library for the choice: {id, name, tracks}
+    Q_INVOKABLE QVariantList availablePlaylists() const;
+    /// Adds/removes a playlist: the tracks of all the chosen playlists are
+    /// together the pool Auto Mix picks from (no need to finish one first)
+    Q_INVOKABLE void setPlaylistSelected(int id, bool selected);
+    /// Back to the whole library
+    Q_INVOKABLE void clearPlaylists();
 
   signals:
     void activeChanged(bool active);
     void statusChanged(const QString& status);
+    void playlistsChanged();
+    /// No track left in the chosen playlists: Auto Mix goes back to the whole
+    /// library (the choice is cleared). Sent when the next track is chosen,
+    /// well before the transition, so the screen can warn the DJ.
+    void playlistsExhausted();
 
   private:
     struct Deck;
@@ -89,6 +106,7 @@ class QmlAutoMix : public QObject {
     State m_state = State::Idle;
     QString m_status;
     QSet<QString> m_usedLocations;
+    QList<int> m_playlistIds;
     // The deck the next track was loaded on, and since when it is awaited
     Deck* m_pPending = nullptr;
     QElapsedTimer m_waiting;
