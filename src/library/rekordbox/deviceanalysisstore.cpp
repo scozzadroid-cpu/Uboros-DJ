@@ -3,6 +3,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -369,16 +370,25 @@ QString sidecarStamp(const TrackPointer& pTrack) {
 }
 
 void prefetchSidecars(const QString& root, std::shared_ptr<std::atomic<bool>> pStop) {
+    QElapsedTimer timer;
+    timer.start();
+    qint64 bytes = 0;
+    int files = 0;
     QDirIterator it(root + QChar('/') + kStoreDir, QDir::Files);
     while (it.hasNext()) {
         if (pStop && pStop->load()) {
+            qInfo() << "Device analysis: prefetch of the sidecars of" << root << "stopped after"
+                    << files << "file(s)," << bytes / 1024 / 1024 << "MB," << timer.elapsed() << "ms";
             return;
         }
         QFile file(it.next());
         if (file.open(QIODevice::ReadOnly)) {
-            file.readAll();
+            bytes += file.readAll().size();
+            files++;
         }
     }
+    qInfo() << "Device analysis: prefetched the sidecars of" << root << ":" << files << "file(s),"
+            << bytes / 1024 / 1024 << "MB," << timer.elapsed() << "ms";
 }
 
 bool importIfAvailable(const TrackPointer& pTrack, AnalysisDao& analysisDao) {

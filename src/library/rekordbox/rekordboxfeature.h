@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <QElapsedTimer>
 #include <QSet>
 #include <atomic>
 #include <memory>
@@ -185,6 +186,35 @@ class RekordboxFeature : public BaseExternalLibraryFeature {
     void startPreanalysis(const QString& devicePlaylist);
     void startNextPreanalysis();
     int m_preanalysisRow = 0;
+
+    // USB cache: a drive that was prepared completely and has not changed
+    // since (same fingerprint, see driveFingerprintHead() in the .cpp) is not
+    // prepared again: no pass over its tracks and no prefetch of its analyses.
+    // The fingerprint is recorded in the configuration only once the drive is
+    // completely prepared (see recordPreparedDrives()) and removed when a
+    // preparation starts, so a preparation that did not finish leaves none.
+    struct DriveRecord {
+        QString devicePlaylist;
+        QString fingerprint;
+        // The pass over the tracks is over
+        bool loopDone = false;
+        // A track of the pass still had to be stored on the drive: wait until
+        // the queue of the exports is empty
+        bool needsExport = false;
+    };
+    QList<DriveRecord> m_driveRecords;
+    void recordPreparedDrives(bool exportImpossible = false);
+    bool driveFullyPrepared(const QString& devicePlaylist);
+    QElapsedTimer m_recordCheckTimer;
+    bool m_recordCheckScheduled = false;
+    // Measurement of the current preparation (logged when it is over)
+    QElapsedTimer m_prepTimer;
+    qint64 m_prepWorkMs = 0;
+    qint64 m_prepGetTrackMs = 0;
+    qint64 m_prepSidecarMs = 0;
+    int m_prepImported = 0;
+    int m_prepUnchanged = 0;
+    bool m_prepNeedsExport = false;
     QString m_busyText;
     void setBusyText(const QString& text);
     bool m_startupBusy = true;
