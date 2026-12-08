@@ -43,6 +43,11 @@ constexpr int kWaitStructureMs = 6000;
 // (>= 0.5 was right on 95% of the test tracks, and on 64% of them it was that sure)
 constexpr double kMinStructureConfidence = 0.5;
 constexpr double kMixBeats = 32;
+// Longer mixes (multiples of a phrase) when the key is the same or a close one
+// and the tempo is almost the same: the blend can take its time
+constexpr int kMediumMixBeats = 48;
+constexpr int kLongMixBeats = 64;
+constexpr double kLongMixTempoDifference = 0.04; // 4%
 // Echo out of the outgoing track at the end of the mix, then its tail
 constexpr double kEchoOutBeat = 30;
 constexpr double kEchoTailBeats = 4;
@@ -439,6 +444,7 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext) {
         QString location;
         double score;
         int keyShift;
+        int mixBeats;
     };
     QString root;
     double refBpm = 0;
@@ -493,6 +499,8 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext) {
             if (!root.isEmpty() && !location.startsWith(root)) {
                 score += 3; // other folder/drive
             }
+            // Almost the same tempo as it is (not half/double): a long mix may fit
+            bool sameTempo = false;
             if (refBpm > 0) {
                 // Also half/double tempo
                 double best = 10;
@@ -503,7 +511,9 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext) {
                     continue;
                 }
                 score += best * 40; // 1 point every 2.5%
+                sameTempo = std::fabs(refBpm / bpm - 1) <= kLongMixTempoDifference;
             }
+            int mixBeats = static_cast<int>(kMixBeats);
             if (refKey != track::io::key::INVALID) {
                 if (key == track::io::key::INVALID) {
                     score += 4;
@@ -524,14 +534,20 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext) {
                     }
                     keyShift = bestShift;
                     score += std::abs(bestShift) * 1.5;
-                    if (KeyUtils::scaleKeySteps(key, bestShift) == refKey) {
+                    const bool sameKey = KeyUtils::scaleKeySteps(key, bestShift) == refKey;
+                    if (sameKey) {
                         score -= 0.5; // same key
+                    }
+                    // The same key can take the longest blend, a compatible one
+                    // (next to it on the wheel, relative) a medium one
+                    if (sameTempo) {
+                        mixBeats = sameKey ? kLongMixBeats : kMediumMixBeats;
                     }
                 }
             }
             // A little variety among equally good tracks
             score += QRandomGenerator::global()->bounded(1.0);
-            choices.append({location, score, keyShift});
+            choices.append({location, score, keyShift, mixBeats});
         }
     };
     // Chosen playlists first: the whole pool at once, not one after the other.
@@ -569,8 +585,9 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext) {
     }
     m_pPlayerManager->slotLoadLocationToPlayer(best->location, pNext->group, false);
     m_pendingKeyShift = best->keyShift;
+    m_pendingMixBeats = best->mixBeats;
     kLogger.info() << "Next track" << best->location << "key shift" << best->keyShift
-                   << "score" << best->score;
+                   << "mix beats" << best->mixBeats << "score" << best->score;
     setStatus(tr("Auto Mix: loading the next track"));
     return true;
 }
@@ -609,13 +626,21 @@ bool QmlAutoMix::prepareNextDeck(Deck* pPlaying, Deck* pNext) {
     // With a sure structure: start 16 beats (one phrase) before the first full
     // part (drop), so that it lands on the bass swap of the mix (beat 16). When the
     // intro is shorter than that, the old start stays.
+    m_mixBeats = m_pendingMixBeats;
     if (structured) {
         const auto& s = pNext->structure;
-        const int from = s.mixIn - kPhraseBeats;
-        if (s.mixIn >= 0 && from >= s.first && pNext->structureHasBeat(from)) {
-            startFrame = pNext->structureFrame(from);
-            kLogger.info() << "Next track starts at beat" << from << "(full part at"
-                           << s.mixIn << ")";
+        // The full part lands on the bass swap, half way through the mix: a long
+        // mix needs a longer intro, otherwise it is shortened to what the intro allows
+        for (int mixBeats = m_mixBeats; mixBeats >= static_cast<int>(kMixBeats);
+                mixBeats -= kPhraseBeats) {
+            const int from = s.mixIn - mixBeats / 2;
+            if (s.mixIn >= 0 && from >= s.first && pNext->structureHasBeat(from)) {
+                startFrame = pNext->structureFrame(from);
+                m_mixBeats = mixBeats;
+                kLogger.info() << "Next track starts at beat" << from << "(full part at"
+                               << s.mixIn << ") mix beats" << mixBeats;
+                break;
+            }
         }
     }
     pNext->startFrame = startFrame;
@@ -718,8 +743,8 @@ void QmlAutoMix::tick() {
         const auto lastBeat = pBeats->findPrevBeat(audio::FramePos(endFrame));
         const double beatFrames = 60.0 / pPlaying->fileBpm.get() * sampleRate.value();
         double mixStartFrame = lastBeat.isValid()
-                ? lastBeat.value() - kMixBeats * beatFrames
-                : endFrame - kMixBeats * beatFrames;
+                ? lastBeat.value() - m_mixBeats * beatFrames
+                : endFrame - m_mixBeats * beatFrames;
         const double outro = pPlaying->outroStart.get() / 2;
         if (outro > 0 && outro < mixStartFrame) {
             mixStartFrame = outro;
@@ -757,6 +782,12 @@ void QmlAutoMix::tick() {
         }
         if (start) {
             m_lastPhraseBeat = std::floor(beat);
+            // A long mix must fit in the music that is left of the outgoing track
+            const double beatsLeft =
+                    ((lastBeat.isValid() ? lastBeat.value() : endFrame) - frame) / beatFrames;
+            while (m_mixBeats > static_cast<int>(kMixBeats) && m_mixBeats > beatsLeft + 0.5) {
+                m_mixBeats -= kPhraseBeats;
+            }
             startTransition(pPlaying, pNext);
         } else if (beatsToMix > 0) {
             // Countdown in the status line
@@ -786,7 +817,7 @@ void QmlAutoMix::tick() {
         const double beats = (m_pTo->frame() - m_transitionStartFrame) / beatFrames;
         applyTransition(beats);
         if (beats >= m_transitionBeats ||
-                (!m_pFrom->play.toBool() && beats < kEchoOutBeat)) {
+                (!m_pFrom->play.toBool() && beats < kEchoOutBeat * m_mixScale)) {
             // Done, or the DJ stopped the outgoing track early
             finishTransition();
         }
@@ -800,8 +831,11 @@ void QmlAutoMix::startTransition(Deck* pPlaying, Deck* pNext) {
     m_pTo = pNext;
     m_stemsFrom = pPlaying->hasStems();
     m_stemsTo = pNext->hasStems();
-    m_transitionBeats = kEchoOutBeat + kEchoTailBeats;
+    // The 32-beat timeline of applyTransition is stretched for the longer mixes
+    m_mixScale = m_mixBeats / kMixBeats;
+    m_transitionBeats = (kEchoOutBeat + kEchoTailBeats) * m_mixScale;
     m_transitionStartFrame = pNext->startFrame;
+    kLogger.info() << "Mix of" << m_mixBeats << "beats";
     // The echo out uses the PAD FX unit of the outgoing deck: make sure it is
     // on and routed to that deck (the FLX4 mapping does it, the GUI alone not)
     {
@@ -830,7 +864,9 @@ void QmlAutoMix::startTransition(Deck* pPlaying, Deck* pNext) {
                     .arg(m_stemsFrom || m_stemsTo ? tr("stems") : tr("EQ")));
 }
 
-void QmlAutoMix::applyTransition(double t) {
+void QmlAutoMix::applyTransition(double beats) {
+    // In the units of the 32-beat timeline below
+    const double t = beats / m_mixScale;
     Deck* a = m_pFrom; // outgoing
     Deck* b = m_pTo;   // incoming
     const double eqUnityA = a->eqLow.getDefault();

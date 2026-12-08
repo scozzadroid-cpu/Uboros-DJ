@@ -126,6 +126,11 @@ class QmlAutoMix : public QObject {
     Deck* m_pTo = nullptr;
     double m_transitionStartFrame = 0;
     double m_transitionBeats = 32;
+    // Length of the mix in beats (32, 48 or 64) and its stretch of the 32-beat
+    // timeline: the longer mixes are for tracks in the same or a close key
+    int m_pendingMixBeats = 32; // chosen with the next track
+    int m_mixBeats = 32;        // of the mix being prepared or running
+    double m_mixScale = 1;
     double m_lastPhraseBeat = -1;
     bool m_stemsFrom = false;
     bool m_stemsTo = false;
