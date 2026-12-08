@@ -95,6 +95,16 @@ Popup {
             visible: root.chosen.length > 0
             wrapMode: Text.WordWrap
         }
+        // Mix points from the song structure (phrases, drop, outro) when the
+        // detector is sure; off = the old points (cues / 32 beats before the end)
+        Skin.AutoMixPlaylistRow {
+            Layout.fillWidth: true
+            checked: Mixxx.AutoMix.structureMix
+            detail: ""
+            name: root.italian ? "Punti di mix dalla struttura del brano" : qsTr("Mix points from the song structure")
+
+            onToggled: Mixxx.AutoMix.structureMix = !Mixxx.AutoMix.structureMix
+        }
         Skin.Button {
             Layout.alignment: Qt.AlignRight
             activeColor: Theme.white

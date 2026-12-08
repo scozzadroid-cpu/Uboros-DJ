@@ -38,6 +38,9 @@ class QmlAutoMix : public QObject {
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     /// Ids of the playlists Auto Mix may choose from (empty = all the library)
     Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged)
+    /// Mix points from the song structure (phrases, drop, outro) when the detector
+    /// is confident; off = the old points (intro/outro cue, 32 beats before the end)
+    Q_PROPERTY(bool structureMix READ structureMix WRITE setStructureMix NOTIFY structureMixChanged)
     QML_NAMED_ELEMENT(AutoMix)
     QML_SINGLETON
 
@@ -55,6 +58,10 @@ class QmlAutoMix : public QObject {
         return m_status;
     }
     QVariantList playlists() const;
+    bool structureMix() const {
+        return m_structureMix;
+    }
+    void setStructureMix(bool enabled);
 
     /// The playlists of the library for the choice: {id, name, tracks}
     Q_INVOKABLE QVariantList availablePlaylists() const;
@@ -68,6 +75,7 @@ class QmlAutoMix : public QObject {
     void activeChanged(bool active);
     void statusChanged(const QString& status);
     void playlistsChanged();
+    void structureMixChanged();
     /// No track left in the chosen playlists: Auto Mix goes back to the whole
     /// library (the choice is cleared). Sent when the next track is chosen,
     /// well before the transition, so the screen can warn the DJ.
@@ -107,6 +115,7 @@ class QmlAutoMix : public QObject {
     QString m_status;
     QSet<QString> m_usedLocations;
     QList<int> m_playlistIds;
+    bool m_structureMix = true;
     // The deck the next track was loaded on, and since when it is awaited
     Deck* m_pPending = nullptr;
     QElapsedTimer m_waiting;

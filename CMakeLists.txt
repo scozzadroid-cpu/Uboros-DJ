@@ -3991,6 +3991,7 @@ if(QML)
       src/qml/qmldeckprefsproxy.cpp
       src/qml/qmlpluginsproxy.cpp
       src/plugins/pluginhost.cpp
+      src/qml/automixstructure.cpp
       src/qml/qmlautomix.cpp
       src/qml/qmlrekordboxexport.cpp
       src/qml/qmllibraryproxy.cpp
