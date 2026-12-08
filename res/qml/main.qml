@@ -542,9 +542,17 @@ ApplicationWindow {
                     }
                 }
                 Text {
-                    // What Auto Mix is doing: next track, countdown, mixing
+                    // What Auto Mix is doing: next track, countdown, mixing.
+                    // The slot is whatever the bar leaves free: on the phone that is
+                    // about 10 px, and then the text was drawn whole (not elided) behind
+                    // BEAT FX, REC, EXPORT and the buttons after them. It is cut to its
+                    // slot (clip) and only drawn when the slot can show a readable bit
+                    // (opacity, not visible: a hidden item leaves the layout and would
+                    // never come back)
                     Layout.fillWidth: true
                     Layout.leftMargin: 8
+                    clip: true
+                    opacity: width >= 56 ? 1 : 0
                     visible: Mixxx.AutoMix.active
                     text: Mixxx.AutoMix.status
                     color: "#a6e36b"
