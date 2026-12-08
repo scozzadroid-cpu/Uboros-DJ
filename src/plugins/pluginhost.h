@@ -77,6 +77,26 @@ class Plugin : public QObject {
     virtual void prefetchTrack(const QString& location) {
         Q_UNUSED(location)
     }
+
+    /// The same for many tracks at once (the songs of the playlists): a plugin may get
+    /// the ones that are not on the device yet in the background, a few at a time and behind
+    /// whatever a deck waits for, and analyze them. Returns how many tracks it took on (0:
+    /// none, or it does not do this). Unlike prefetchTrack(), nothing that was asked before is
+    /// dropped. Progress: PluginHost::setPrefetchProgress().
+    virtual int prefetchTracks(const QStringList& locations) {
+        Q_UNUSED(locations)
+        return 0;
+    }
+
+    /// Stops the work started by prefetchTracks() (a download already running may finish)
+    virtual void cancelPrefetch() {
+    }
+
+    /// How many of these files are not on the device and could be got by prefetchTracks() now
+    virtual int missingTracks(const QStringList& locations) const {
+        Q_UNUSED(locations)
+        return 0;
+    }
 };
 
 class PluginHost : public QObject {
@@ -113,6 +133,20 @@ class PluginHost : public QObject {
             const TrackPointer& pTrack,
             const std::function<void(TrackPointer)>& ready);
     void prefetchTrack(const QString& location);
+    /// See Plugin::prefetchTracks(): the sum of what the plugins took on
+    int prefetchTracks(const QStringList& locations);
+    void cancelPrefetch();
+    /// See Plugin::missingTracks(): the sum for the plugins
+    int missingTracks(const QStringList& locations) const;
+
+    /// Progress of the work of prefetchTracks(): {plugin, active, total, done, failed, skipped,
+    /// running, pending, error}. Empty until a plugin has started some. total = tracks taken
+    /// on, done + failed + skipped of them are over, running are being got now, pending wait
+    /// their turn; error says why the work stopped (empty when it did not)
+    QVariantMap prefetchProgress() const {
+        return m_prefetchProgress;
+    }
+    void setPrefetchProgress(const QVariantMap& progress);
 
     /// What a deck shows while a plugin gets its track (a panel over the info bar): group
     /// ("[Channel1]") -> {title, artist, progress (0..1, -1 = not known yet), state ("loading" or
@@ -126,6 +160,7 @@ class PluginHost : public QObject {
   signals:
     void hiddenLabelsChanged();
     void loadingInfoChanged();
+    void prefetchProgressChanged();
 
   private:
     PluginHost() = default;
@@ -133,6 +168,7 @@ class PluginHost : public QObject {
     QList<Plugin*> m_plugins;
     QStringList m_hiddenLabels;
     QVariantMap m_loadingInfo;
+    QVariantMap m_prefetchProgress;
     bool m_initialized = false;
 };
 

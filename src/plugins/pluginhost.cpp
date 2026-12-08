@@ -78,6 +78,36 @@ void PluginHost::prefetchTrack(const QString& location) {
     }
 }
 
+int PluginHost::prefetchTracks(const QStringList& locations) {
+    int taken = 0;
+    for (Plugin* pPlugin : std::as_const(m_plugins)) {
+        taken += pPlugin->prefetchTracks(locations);
+    }
+    return taken;
+}
+
+void PluginHost::cancelPrefetch() {
+    for (Plugin* pPlugin : std::as_const(m_plugins)) {
+        pPlugin->cancelPrefetch();
+    }
+}
+
+int PluginHost::missingTracks(const QStringList& locations) const {
+    int missing = 0;
+    for (const Plugin* pPlugin : m_plugins) {
+        missing += pPlugin->missingTracks(locations);
+    }
+    return missing;
+}
+
+void PluginHost::setPrefetchProgress(const QVariantMap& progress) {
+    if (m_prefetchProgress == progress) {
+        return;
+    }
+    m_prefetchProgress = progress;
+    emit prefetchProgressChanged();
+}
+
 void PluginHost::setLoadingInfo(const QString& group, const QVariantMap& info) {
     if (info.isEmpty()) {
         if (m_loadingInfo.remove(group) == 0) {
