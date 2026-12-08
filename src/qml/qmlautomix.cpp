@@ -36,6 +36,10 @@ constexpr int kTickMs = 25;
 constexpr int kRetryChoiceMs = 15000;
 // The next track is not loaded and analyzed after this long: take another
 constexpr int kWaitNextMs = 45000;
+// A new choice of playlists replaces the waiting track after this pause, unless the
+// playing track ends within kKeepNextSeconds (a new one would not be loaded in time)
+constexpr int kReconsiderMs = 700;
+constexpr double kKeepNextSeconds = 25;
 // The song structure needs the finished waveform of the next track: waited for
 // this long, then the old mix points are used
 constexpr int kWaitStructureMs = 6000;
@@ -242,6 +246,11 @@ QmlAutoMix::QmlAutoMix(QObject* parent)
     m_timer.setInterval(kTickMs);
     m_timer.setTimerType(Qt::PreciseTimer);
     connect(&m_timer, &QTimer::timeout, this, &QmlAutoMix::tick);
+    // Ticking several playlists in a row is one change: the waiting track is
+    // replaced once, a moment after the last tick
+    m_reconsiderTimer.setSingleShot(true);
+    m_reconsiderTimer.setInterval(kReconsiderMs);
+    connect(&m_reconsiderTimer, &QTimer::timeout, this, &QmlAutoMix::reconsiderNext);
     m_status = tr("Auto Mix off");
 }
 
@@ -316,6 +325,7 @@ void QmlAutoMix::setPlaylistSelected(int id, bool selected) {
     // A new choice is a new start: the next track is looked for again at once
     m_noChoice.invalidate();
     emit playlistsChanged();
+    m_reconsiderTimer.start();
 }
 
 void QmlAutoMix::clearPlaylists() {
@@ -325,6 +335,66 @@ void QmlAutoMix::clearPlaylists() {
     m_playlistIds.clear();
     m_noChoice.invalidate();
     emit playlistsChanged();
+    m_reconsiderTimer.start();
+}
+
+bool QmlAutoMix::inChosenPlaylists(const QString& location) const {
+    if (m_playlistIds.isEmpty()) {
+        return true;
+    }
+    QStringList ids;
+    for (const int id : m_playlistIds) {
+        ids.append(QString::number(id));
+    }
+    Library* pLibrary = QmlLibraryProxy::get();
+    QSqlQuery query(pLibrary->trackCollectionManager()->internalCollection()->database());
+    query.prepare(QStringLiteral(
+                          "SELECT 1 FROM PlaylistTracks pt "
+                          "JOIN library l ON l.id=pt.track_id "
+                          "JOIN track_locations tl ON l.location=tl.id "
+                          "WHERE tl.location=:location AND pt.playlist_id IN (%1) LIMIT 1")
+                    .arg(ids.join(QChar(','))));
+    query.bindValue(QStringLiteral(":location"), location);
+    return query.exec() && query.next();
+}
+
+void QmlAutoMix::reconsiderNext() {
+    // Everything is allowed again: what waits stays
+    if (!m_active || m_playlistIds.isEmpty()) {
+        return;
+    }
+    if (m_state != State::WaitingForNext && m_state != State::Ready) {
+        return;
+    }
+    Deck* pNext = m_pPending;
+    if (!pNext || pNext->loadedLocation.isEmpty() || pNext->isPlaying()) {
+        return;
+    }
+    Deck* pPlaying = playingDeck();
+    if (pPlaying == pNext || inChosenPlaylists(pNext->loadedLocation)) {
+        return;
+    }
+    if (pPlaying) {
+        // Too near the end to load another one in time: the waiting track stays
+        const TrackPointer pTrack = pPlaying->track(m_pPlayerManager);
+        const auto sampleRate = pTrack ? pTrack->getSampleRate() : audio::SampleRate();
+        if (!sampleRate.isValid() ||
+                (pPlaying->trackSamples.get() / 2 - pPlaying->frame()) / sampleRate.value() <
+                        kKeepNextSeconds) {
+            return;
+        }
+    }
+    const QString waiting = pNext->loadedLocation;
+    // Nothing fits in the chosen playlists (yet): the waiting track stays and the
+    // usual fallback to the whole library happens when the next one is chosen
+    if (loadNextTrack(pPlaying, pNext, false)) {
+        kLogger.info() << "Chosen playlists changed: replacing the waiting track" << waiting;
+        m_usedLocations.remove(waiting);
+        m_pPending = pNext;
+        m_waiting.start();
+        m_noChoice.invalidate();
+        m_state = State::WaitingForNext;
+    }
 }
 
 QmlAutoMix::Deck* QmlAutoMix::playingDeck() const {
@@ -439,7 +509,7 @@ bool QmlAutoMix::keySyncArmed() const {
     return false;
 }
 
-bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext) {
+bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) {
     struct Choice {
         QString location;
         double score;
@@ -559,17 +629,19 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext) {
         collect(true);
         leftChosenPlaylists = choices.isEmpty();
     }
-    if (m_playlistIds.isEmpty() || leftChosenPlaylists) {
+    if (m_playlistIds.isEmpty() || (leftChosenPlaylists && allowFallback)) {
         collect(false);
     }
-    if (leftChosenPlaylists && !choices.isEmpty()) {
+    if (leftChosenPlaylists && allowFallback && !choices.isEmpty()) {
         m_playlistIds.clear();
         emit playlistsChanged();
         emit playlistsExhausted();
         kLogger.info() << "No track left in the chosen playlists: whole library";
     }
     if (choices.isEmpty()) {
-        setStatus(tr("Auto Mix: no compatible track left"));
+        if (allowFallback) {
+            setStatus(tr("Auto Mix: no compatible track left"));
+        }
         return false;
     }
     const auto best = std::min_element(choices.cbegin(),

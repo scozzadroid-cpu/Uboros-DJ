@@ -95,7 +95,12 @@ class QmlAutoMix : public QObject {
     void tick();
     void startPlaybackIfIdle();
     bool keySyncArmed() const;
-    bool loadNextTrack(Deck* pPlaying, Deck* pNext);
+    /// allowFallback: with chosen playlists that have nothing left, go to the whole library
+    bool loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback = true);
+    /// The chosen playlists changed: the track waiting on the other deck is replaced by
+    /// one of them when it is not in them
+    void reconsiderNext();
+    bool inChosenPlaylists(const QString& location) const;
     bool prepareNextDeck(Deck* pPlaying, Deck* pNext);
     void startTransition(Deck* pPlaying, Deck* pNext);
     void applyTransition(double beats);
@@ -110,6 +115,7 @@ class QmlAutoMix : public QObject {
     std::shared_ptr<PlayerManager> m_pPlayerManager;
     std::unique_ptr<Deck> m_decks[2];
     QTimer m_timer;
+    QTimer m_reconsiderTimer;
     bool m_active = false;
     State m_state = State::Idle;
     QString m_status;

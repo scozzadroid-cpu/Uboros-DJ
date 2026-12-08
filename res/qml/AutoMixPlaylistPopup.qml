@@ -97,7 +97,9 @@ Popup {
         // Mix points from the song structure (phrases, drop, outro) when the
         // detector is sure; off = the old points (cues / 32 beats before the end)
         Skin.AutoMixPlaylistRow {
+            // Another colour than the playlists: it is a setting, not a choice of tracks
             Layout.fillWidth: true
+            accent: "#4dabf7"
             checked: Mixxx.AutoMix.structureMix
             detail: ""
             name: qsTr("Mix points from the song structure")

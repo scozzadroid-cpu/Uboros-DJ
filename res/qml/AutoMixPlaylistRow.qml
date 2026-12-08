@@ -5,6 +5,8 @@ import "Theme"
 Rectangle {
     id: root
 
+    // Colour of the tick and the frame when checked
+    property color accent: "#4ee04e"
     property bool checked: false
     // Number of tracks (or empty)
     property var detail: ""
@@ -12,9 +14,9 @@ Rectangle {
 
     signal toggled
 
-    border.color: root.checked ? "#4ee04e" : Theme.deckLineColor
+    border.color: root.checked ? root.accent : Theme.deckLineColor
     border.width: 1
-    color: root.checked ? Qt.darker("#4ee04e", 4) : "transparent"
+    color: root.checked ? Qt.darker(root.accent, 4) : "transparent"
     implicitHeight: 40
     radius: Theme.radiusMedium
 
@@ -24,9 +26,9 @@ Rectangle {
         anchors.left: parent.left
         anchors.leftMargin: 10
         anchors.verticalCenter: parent.verticalCenter
-        border.color: root.checked ? "#4ee04e" : Theme.textMutedColor
+        border.color: root.checked ? root.accent : Theme.textMutedColor
         border.width: 1
-        color: root.checked ? "#4ee04e" : "transparent"
+        color: root.checked ? root.accent : "transparent"
         height: 18
         radius: 4
         width: 18
