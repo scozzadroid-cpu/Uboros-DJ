@@ -10,8 +10,6 @@ import "Theme"
 Popup {
     id: root
 
-    readonly property bool italian: Qt.locale().name.startsWith("it")
-
     closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
     focus: false
     modal: false
@@ -36,13 +34,13 @@ Popup {
             font.letterSpacing: 1.2
             font.pixelSize: 12
             font.weight: Theme.weightLabel
-            text: root.italian ? "Auto Mix: playlist finita" : qsTr("Auto Mix: playlists used up")
+            text: qsTr("Auto Mix: playlists used up")
         }
         Text {
             color: Theme.white
             font.family: Theme.fontFamily
             font.pixelSize: 15
-            text: root.italian ? "Nessun brano adatto rimasto: da ora pesca da tutti i brani." : qsTr("No suitable track left: from now on it picks from all tracks.")
+            text: qsTr("No suitable track left: from now on it picks from all tracks.")
             width: root.availableWidth
             wrapMode: Text.WordWrap
         }

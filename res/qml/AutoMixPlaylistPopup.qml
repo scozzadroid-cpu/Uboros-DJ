@@ -13,7 +13,6 @@ import "Theme"
 Popup {
     id: root
 
-    readonly property bool italian: Qt.locale().name.startsWith("it")
     // [{id, name, tracks}], read when the popup opens
     property var items: []
     // Ids ticked now (from the AutoMix singleton)
@@ -50,13 +49,13 @@ Popup {
             font.letterSpacing: 1.2
             font.pixelSize: 12
             font.weight: Theme.weightLabel
-            text: root.italian ? "Auto Mix pesca da" : qsTr("Auto Mix picks from")
+            text: qsTr("Auto Mix picks from")
         }
         // All tracks = nothing ticked
         Skin.AutoMixPlaylistRow {
             Layout.fillWidth: true
             checked: root.chosen.length === 0
-            name: root.italian ? "Tutti i brani" : qsTr("All tracks")
+            name: qsTr("All tracks")
             detail: ""
 
             onToggled: Mixxx.AutoMix.clearPlaylists()
@@ -91,7 +90,7 @@ Popup {
             color: Theme.textMutedColor
             font.family: Theme.fontFamily
             font.pixelSize: 11
-            text: root.italian ? "Si usano tutti i brani delle playlist scelte, in qualsiasi ordine. Quando finiscono, Auto Mix torna a tutti i brani e lo segnala sullo schermo." : qsTr("All the tracks of the ticked playlists are used, in any order. When they run out, Auto Mix goes back to all tracks and tells you on screen.")
+            text: qsTr("All the tracks of the ticked playlists are used, in any order. When they run out, Auto Mix goes back to all tracks and tells you on screen.")
             visible: root.chosen.length > 0
             wrapMode: Text.WordWrap
         }
@@ -101,7 +100,7 @@ Popup {
             Layout.fillWidth: true
             checked: Mixxx.AutoMix.structureMix
             detail: ""
-            name: root.italian ? "Punti di mix dalla struttura del brano" : qsTr("Mix points from the song structure")
+            name: qsTr("Mix points from the song structure")
 
             onToggled: Mixxx.AutoMix.structureMix = !Mixxx.AutoMix.structureMix
         }
@@ -109,7 +108,7 @@ Popup {
             Layout.alignment: Qt.AlignRight
             activeColor: Theme.white
             implicitWidth: 90
-            text: root.italian ? "Fatto" : qsTr("Done")
+            text: qsTr("Done")
 
             onClicked: root.close()
         }
