@@ -31,22 +31,39 @@ namespace {
 
 const Logger kLogger("AutoMix");
 
-// Not the id of a playlist: the choice "Favourites" (the tracks with the star,
-// library.rating > 0) sits among the chosen playlists under this id
-constexpr int kFavouritesId = -1;
+// What the DJ ticks in the popup of the choice are keys (text): "fav" = the tracks with the
+// star (library.rating > 0), "pl:<id>" = a playlist of the app, "usb:<name>" = a playlist of
+// a USB drive or the whole drive (the name in the rekordbox_playlists table, which lives
+// while the drive is connected: the root name is the path of the drive, the playlists
+// are "<path>-->name[-->name]")
+const QString kFavouritesKey = QStringLiteral("fav");
+const QString kPlaylistPrefix = QStringLiteral("pl:");
+const QString kDrivePrefix = QStringLiteral("usb:");
+const QString kDriveDelimiter = QStringLiteral("-->");
 
-/// SQL condition on the library table (alias `library`) for the tracks of the chosen
-/// playlists and/or the favourites. Ids are integers made by QmlAutoMix: no user text.
-QString chosenTracksCondition(const QList<int>& ids, const QString& library) {
+/// A piece of SQL with its values (positional ?), so that no name of a file or a drive is
+/// ever written in the text of the query
+struct Condition {
+    QString sql;
+    QVariantList binds;
+};
+
+/// SQL condition on the library table (alias `library`) for the tracks of what is chosen
+/// (the union of all the keys). The ids are integers made by QmlAutoMix.
+Condition chosenTracksCondition(const QStringList& keys, const QString& library) {
     QStringList playlistIds;
+    QStringList drives;
     bool favourites = false;
-    for (const int id : ids) {
-        if (id == kFavouritesId) {
+    for (const QString& key : keys) {
+        if (key == kFavouritesKey) {
             favourites = true;
-        } else {
-            playlistIds.append(QString::number(id));
+        } else if (key.startsWith(kPlaylistPrefix)) {
+            playlistIds.append(QString::number(key.mid(kPlaylistPrefix.size()).toInt()));
+        } else if (key.startsWith(kDrivePrefix)) {
+            drives.append(key.mid(kDrivePrefix.size()));
         }
     }
+    Condition result;
     QStringList conditions;
     if (!playlistIds.isEmpty()) {
         conditions.append(QStringLiteral("%1.id IN (SELECT track_id FROM PlaylistTracks "
@@ -56,10 +73,27 @@ QString chosenTracksCondition(const QList<int>& ids, const QString& library) {
     if (favourites) {
         conditions.append(QStringLiteral("%1.rating>0").arg(library));
     }
-    if (conditions.isEmpty()) {
-        return QStringLiteral("1");
+    if (!drives.isEmpty()) {
+        // The files of the playlists of the drives (RekordboxFeature keeps the tables while a
+        // drive is connected); the tracks have to be in the library too (a drive is prepared
+        // by itself when it is plugged: the tracks are imported with their analysis)
+        QStringList marks;
+        for (const QString& drive : drives) {
+            marks.append(QStringLiteral("?"));
+            result.binds.append(drive);
+        }
+        conditions.append(
+                QStringLiteral("%1.location IN (SELECT tl_d.id FROM track_locations tl_d "
+                               "WHERE tl_d.location IN (SELECT rl_d.location FROM "
+                               "rekordbox_playlist_tracks pt_d JOIN rekordbox_playlists p_d "
+                               "ON p_d.id=pt_d.playlist_id JOIN rekordbox_library rl_d "
+                               "ON rl_d.id=pt_d.track_id WHERE p_d.name IN (%2)))")
+                        .arg(library, marks.join(QChar(','))));
     }
-    return QStringLiteral("(%1)").arg(conditions.join(QStringLiteral(" OR ")));
+    result.sql = conditions.isEmpty()
+            ? QStringLiteral("1")
+            : QStringLiteral("(%1)").arg(conditions.join(QStringLiteral(" OR ")));
+    return result;
 }
 
 constexpr int kTickMs = 25;
@@ -317,55 +351,154 @@ void QmlAutoMix::setStructureMix(bool enabled) {
 }
 
 QVariantList QmlAutoMix::playlists() const {
-    QVariantList ids;
-    for (const int id : m_playlistIds) {
-        ids.append(id);
+    QVariantList keys;
+    for (const QString& key : m_choices) {
+        keys.append(key);
     }
-    return ids;
+    return keys;
 }
 
-QVariantList QmlAutoMix::availablePlaylists() const {
+QVariantList QmlAutoMix::availableSources() {
+    // Rows for the popup: {kind: "item"|"header", key, name, tracks, group}. An item with
+    // group "" stands alone; the others belong to the header with the same group
     QVariantList list;
+    QSet<QString> existing;
+    const auto addItem = [&](const QString& key,
+                                 const QString& name,
+                                 int tracks,
+                                 const QString& group) {
+        QVariantMap entry;
+        entry.insert(QStringLiteral("kind"), QStringLiteral("item"));
+        entry.insert(QStringLiteral("key"), key);
+        entry.insert(QStringLiteral("name"), name);
+        entry.insert(QStringLiteral("tracks"), tracks);
+        entry.insert(QStringLiteral("group"), group);
+        list.append(entry);
+        existing.insert(key);
+    };
+    const auto addHeader = [&](const QString& group, const QString& name) {
+        QVariantMap entry;
+        entry.insert(QStringLiteral("kind"), QStringLiteral("header"));
+        entry.insert(QStringLiteral("group"), group);
+        entry.insert(QStringLiteral("name"), name);
+        list.append(entry);
+    };
     Library* pLibrary = QmlLibraryProxy::get();
-    QSqlQuery query(pLibrary->trackCollectionManager()->internalCollection()->database());
-    // hidden=0: the DJ's own playlists (not the Auto DJ queue or the set logs)
+    QSqlDatabase database = pLibrary->trackCollectionManager()->internalCollection()->database();
+
+    // The tracks with the star
+    QSqlQuery favourites(database);
+    if (favourites.exec(QStringLiteral(
+                "SELECT COUNT(*) FROM library WHERE rating>0 AND mixxx_deleted=0")) &&
+            favourites.next()) {
+        addItem(kFavouritesKey,
+                QChar(0x2605) + QStringLiteral(" ") + tr("Favourites"),
+                favourites.value(0).toInt(),
+                QString());
+    }
+
+    // The playlists of the DJ (hidden=0: not the Auto DJ queue or the set logs)
+    QSqlQuery query(database);
     if (!query.exec(QStringLiteral(
                 "SELECT p.id, p.name, (SELECT COUNT(*) FROM PlaylistTracks pt "
                 "JOIN library l ON l.id=pt.track_id "
                 "WHERE pt.playlist_id=p.id AND l.mixxx_deleted=0) "
                 "FROM Playlists p WHERE p.hidden=0 ORDER BY p.name COLLATE NOCASE"))) {
         kLogger.warning() << "Playlist query failed" << query.lastError();
-        return list;
+    } else {
+        bool header = false;
+        while (query.next()) {
+            if (!header) {
+                addHeader(QStringLiteral("playlists"), tr("Playlists"));
+                header = true;
+            }
+            addItem(kPlaylistPrefix + QString::number(query.value(0).toInt()),
+                    query.value(1).toString(),
+                    query.value(2).toInt(),
+                    QStringLiteral("playlists"));
+        }
     }
-    while (query.next()) {
-        QVariantMap entry;
-        entry.insert(QStringLiteral("id"), query.value(0).toInt());
-        entry.insert(QStringLiteral("name"), query.value(1).toString());
-        entry.insert(QStringLiteral("tracks"), query.value(2).toInt());
-        list.append(entry);
+
+    // The USB drives that are connected: the whole drive and each playlist of it
+    struct DriveItem {
+        QString key;
+        QString name;
+        int tracks;
+    };
+    struct Drive {
+        QString label;
+        QList<DriveItem> items;
+    };
+    QMap<QString, Drive> drives; // by path of the drive
+    QSqlQuery driveQuery(database);
+    if (driveQuery.exec(QStringLiteral(
+                "SELECT p.name, (SELECT COUNT(*) FROM rekordbox_playlist_tracks pt "
+                "WHERE pt.playlist_id=p.id), "
+                "(SELECT rl.device FROM rekordbox_library rl JOIN rekordbox_playlist_tracks pt2 "
+                "ON pt2.track_id=rl.id WHERE pt2.playlist_id=p.id LIMIT 1) "
+                "FROM rekordbox_playlists p ORDER BY p.name COLLATE NOCASE"))) {
+        while (driveQuery.next()) {
+            const QString name = driveQuery.value(0).toString();
+            const int tracks = driveQuery.value(1).toInt();
+            if (tracks <= 0) {
+                continue; // folders of playlists, empty playlists
+            }
+            const QString root = name.section(kDriveDelimiter, 0, 0);
+            Drive& drive = drives[root];
+            if (name == root) {
+                const QString device = driveQuery.value(2).toString();
+                drive.label = device.isEmpty() ? root.section(QLatin1Char('/'), -1) : device;
+                drive.items.prepend({kDrivePrefix + name, tr("Whole drive"), tracks});
+            } else {
+                QString shown = name.mid(root.size() + kDriveDelimiter.size());
+                shown.replace(kDriveDelimiter, QStringLiteral(" \u203a "));
+                drive.items.append({kDrivePrefix + name, shown, tracks});
+            }
+        }
     }
-    // The tracks with the star, first in the list
-    QSqlQuery favourites(pLibrary->trackCollectionManager()->internalCollection()->database());
-    if (favourites.exec(QStringLiteral(
-                "SELECT COUNT(*) FROM library WHERE rating>0 AND mixxx_deleted=0")) &&
-            favourites.next()) {
-        QVariantMap entry;
-        entry.insert(QStringLiteral("id"), kFavouritesId);
-        entry.insert(QStringLiteral("name"), QChar(0x2605) + QStringLiteral(" ") + tr("Favourites"));
-        entry.insert(QStringLiteral("tracks"), favourites.value(0).toInt());
-        list.prepend(entry);
+    // (the tables do not exist when the rekordbox feature is off: the query fails, no drives)
+    for (auto it = drives.cbegin(); it != drives.cend(); ++it) {
+        const QString group = kDrivePrefix + it.key();
+        const QString label = it.value().label.isEmpty()
+                ? it.key().section(QLatin1Char('/'), -1)
+                : it.value().label;
+        addHeader(group, tr("USB") + QStringLiteral(" \u00b7 ") + label);
+        for (const DriveItem& item : it.value().items) {
+            addItem(item.key, item.name, item.tracks, group);
+        }
+    }
+
+    // A drive that went away takes its choices with it: they would match nothing
+    const QStringList before = m_choices;
+    m_choices.removeIf([&existing](const QString& key) {
+        return key.startsWith(kDrivePrefix) && !existing.contains(key);
+    });
+    if (m_choices != before) {
+        m_noChoice.invalidate();
+        emit playlistsChanged();
     }
     return list;
 }
 
-void QmlAutoMix::setPlaylistSelected(int id, bool selected) {
-    if (selected == m_playlistIds.contains(id)) {
-        return;
+void QmlAutoMix::setPlaylistSelected(const QString& key, bool selected) {
+    setKeysSelected({key}, selected);
+}
+
+void QmlAutoMix::setKeysSelected(const QStringList& keys, bool selected) {
+    bool changed = false;
+    for (const QString& key : keys) {
+        if (selected == m_choices.contains(key)) {
+            continue;
+        }
+        if (selected) {
+            m_choices.append(key);
+        } else {
+            m_choices.removeAll(key);
+        }
+        changed = true;
     }
-    if (selected) {
-        m_playlistIds.append(id);
-    } else {
-        m_playlistIds.removeAll(id);
+    if (!changed) {
+        return;
     }
     // A new choice is a new start: the next track is looked for again at once
     m_noChoice.invalidate();
@@ -374,33 +507,37 @@ void QmlAutoMix::setPlaylistSelected(int id, bool selected) {
 }
 
 void QmlAutoMix::clearPlaylists() {
-    if (m_playlistIds.isEmpty()) {
+    if (m_choices.isEmpty()) {
         return;
     }
-    m_playlistIds.clear();
+    m_choices.clear();
     m_noChoice.invalidate();
     emit playlistsChanged();
     m_reconsiderTimer.start();
 }
 
 bool QmlAutoMix::inChosenPlaylists(const QString& location) const {
-    if (m_playlistIds.isEmpty()) {
+    if (m_choices.isEmpty()) {
         return true;
     }
     Library* pLibrary = QmlLibraryProxy::get();
     QSqlQuery query(pLibrary->trackCollectionManager()->internalCollection()->database());
+    const Condition condition = chosenTracksCondition(m_choices, QStringLiteral("library"));
     query.prepare(QStringLiteral(
                           "SELECT 1 FROM library JOIN track_locations tl "
                           "ON library.location=tl.id "
-                          "WHERE tl.location=:location AND %1 LIMIT 1")
-                    .arg(chosenTracksCondition(m_playlistIds, QStringLiteral("library"))));
-    query.bindValue(QStringLiteral(":location"), location);
+                          "WHERE tl.location=? AND %1 LIMIT 1")
+                    .arg(condition.sql));
+    query.addBindValue(location);
+    for (const QVariant& value : condition.binds) {
+        query.addBindValue(value);
+    }
     return query.exec() && query.next();
 }
 
 void QmlAutoMix::reconsiderNext() {
     // Everything is allowed again: what waits stays
-    if (!m_active || m_playlistIds.isEmpty()) {
+    if (!m_active || m_choices.isEmpty()) {
         return;
     }
     if (m_state != State::WaitingForNext && m_state != State::Ready) {
@@ -580,12 +717,16 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) 
                 "FROM library JOIN track_locations ON library.location=track_locations.id "
                 "WHERE library.mixxx_deleted=0 AND track_locations.fs_deleted=0 "
                 "AND library.played=0 AND library.bpm>0");
+        Condition condition;
         if (onlyChosenPlaylists) {
-            sql += QStringLiteral(" AND ") +
-                    chosenTracksCondition(m_playlistIds, QStringLiteral("library"));
+            condition = chosenTracksCondition(m_choices, QStringLiteral("library"));
+            sql += QStringLiteral(" AND ") + condition.sql;
         }
         QSqlQuery query(database);
         query.prepare(sql);
+        for (const QVariant& value : std::as_const(condition.binds)) {
+            query.addBindValue(value);
+        }
         if (!query.exec()) {
             kLogger.warning() << "Track query failed" << query.lastError();
             return;
@@ -664,15 +805,15 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) 
     // The screen is told now, while the playing track still has a long way to
     // go, so the music never stops and the change is not a surprise
     bool leftChosenPlaylists = false;
-    if (!m_playlistIds.isEmpty()) {
+    if (!m_choices.isEmpty()) {
         collect(true);
         leftChosenPlaylists = choices.isEmpty();
     }
-    if (m_playlistIds.isEmpty() || (leftChosenPlaylists && allowFallback)) {
+    if (m_choices.isEmpty() || (leftChosenPlaylists && allowFallback)) {
         collect(false);
     }
     if (leftChosenPlaylists && allowFallback && !choices.isEmpty()) {
-        m_playlistIds.clear();
+        m_choices.clear();
         emit playlistsChanged();
         emit playlistsExhausted();
         kLogger.info() << "No track left in the chosen playlists: whole library";

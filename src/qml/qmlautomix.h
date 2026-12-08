@@ -36,7 +36,7 @@ class QmlAutoMix : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool active READ isActive WRITE setActive NOTIFY activeChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
-    /// Ids of the playlists Auto Mix may choose from (empty = all the library)
+    /// Keys of the sources Auto Mix may choose from (empty = all the library), see availableSources()
     Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged)
     /// Mix points from the song structure (phrases, drop, outro) when the detector
     /// is confident; off = the old points (intro/outro cue, 32 beats before the end)
@@ -63,11 +63,16 @@ class QmlAutoMix : public QObject {
     }
     void setStructureMix(bool enabled);
 
-    /// The playlists of the library for the choice: {id, name, tracks}
-    Q_INVOKABLE QVariantList availablePlaylists() const;
-    /// Adds/removes a playlist: the tracks of all the chosen playlists are
+    /// What Auto Mix can pick from, for the popup of the choice: rows {kind: "item"|"header",
+    /// key, name, tracks, group}. The favourites, the playlists of the app, the USB drives
+    /// that are connected with their playlists; an item with a group belongs to the header
+    /// with that group. A drive that is gone is taken out of the choice.
+    Q_INVOKABLE QVariantList availableSources();
+    /// Adds/removes a source (a key of a row): the tracks of all the chosen sources are
     /// together the pool Auto Mix picks from (no need to finish one first)
-    Q_INVOKABLE void setPlaylistSelected(int id, bool selected);
+    Q_INVOKABLE void setPlaylistSelected(const QString& key, bool selected);
+    /// The same for a group of keys at once (one change, one replacement of the waiting track)
+    Q_INVOKABLE void setKeysSelected(const QStringList& keys, bool selected);
     /// Back to the whole library
     Q_INVOKABLE void clearPlaylists();
 
@@ -120,7 +125,7 @@ class QmlAutoMix : public QObject {
     State m_state = State::Idle;
     QString m_status;
     QSet<QString> m_usedLocations;
-    QList<int> m_playlistIds;
+    QStringList m_choices;
     bool m_structureMix = true;
     // The deck the next track was loaded on, and since when it is awaited
     Deck* m_pPending = nullptr;
