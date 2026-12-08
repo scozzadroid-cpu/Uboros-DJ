@@ -14,6 +14,7 @@
 #include "library/basesqltablemodel.h"
 #include "library/basetracktablemodel.h"
 #include "library/columncache.h"
+#include "library/favouritetracks.h"
 #include "library/trackavailability.h"
 #include "mixer/playerinfo.h"
 #include "sources/stemsidecar.h"
@@ -38,6 +39,7 @@ const QHash<int, QByteArray> kRoleNames = {
         {QmlLibraryTrackListModel::CoverArt, "cover_art"},
         {QmlLibraryTrackListModel::Played, "played"},
         {QmlLibraryTrackListModel::HasStems, "has_stems"},
+        {QmlLibraryTrackListModel::Favourite, "favourite"},
 };
 
 // Locations of the tracks played in this session (the history marks a track
@@ -112,6 +114,19 @@ QmlLibraryTrackListModel::QmlLibraryTrackListModel(
                     });
         }
     }
+
+    // A star was set or removed (here, on a deck, from the controller): the visible rows ask again
+    connect(FavouriteTracks::instance(),
+            &FavouriteTracks::changed,
+            this,
+            [this]() {
+                if (rowCount() > 0 && columnCount() > 0) {
+                    emit dataChanged(index(0, 0),
+                            index(rowCount() - 1, columnCount() - 1),
+                            {Favourite});
+                }
+            },
+            Qt::QueuedConnection);
 
     connect(&PlayerInfo::instance(),
             &PlayerInfo::currentPlayingTrackChanged,
@@ -212,6 +227,28 @@ QVariant QmlLibraryTrackListModel::data(const QModelIndex& proxyIndex, int role)
         return mixxx::trackHasStems(pTrackModel->getTrackLocation(
                 QIdentityProxyModel::mapToSource(proxyIndex)));
     }
+    case Favourite: {
+        if (pTrackModel == nullptr) {
+            return false;
+        }
+        // By file: a list of a drive (rekordbox export) has no rating of ours in its rows.
+        // A file the star does not know yet shows the rating its own row has, if any.
+        const int state = FavouriteTracks::instance()->state(pTrackModel->getTrackLocation(
+                QIdentityProxyModel::mapToSource(proxyIndex)));
+        if (state >= 0) {
+            return state > 0;
+        }
+        if (pTrackTableModel != nullptr) {
+            const int ratingColumn = pTrackTableModel->fieldIndex(
+                    ColumnCache::COLUMN_LIBRARYTABLE_RATING);
+            if (ratingColumn >= 0) {
+                return QIdentityProxyModel::data(proxyIndex.siblingAtColumn(ratingColumn),
+                               Qt::DisplayRole)
+                               .toInt() > 0;
+            }
+        }
+        return false;
+    }
     case Played: {
         if (pTrackTableModel != nullptr) {
             const int playedColumn = pTrackTableModel->fieldIndex(
@@ -306,6 +343,23 @@ QmlTrackProxy* QmlLibraryTrackListModel::getTrack(int row) const {
         return {};
     }
     return make_qml_owned<QmlTrackProxy>(pTrackModel->getTrack(sourceModel()->index(row, 0)));
+}
+
+bool QmlLibraryTrackListModel::toggleFavourite(int row) {
+    auto* const pTrackModel = dynamic_cast<TrackModel*>(sourceModel());
+    if (pTrackModel == nullptr || row < 0 || row >= rowCount()) {
+        return false;
+    }
+    const bool wasFavourite = data(index(row, 0), Favourite).toBool();
+    // For a drive that is not in the library yet, getTrack() imports the file
+    const TrackPointer pTrack = pTrackModel->getTrack(sourceModel()->index(row, 0));
+    if (!pTrack) {
+        return false;
+    }
+    pTrack->setRating(wasFavourite ? 0 : 1);
+    // (Track::setRating tells the lists and the decks, once the rating really changed)
+    FavouriteTracks::instance()->ratingSet(pTrack->getLocation(), wasFavourite ? 0 : 1);
+    return !wasFavourite;
 }
 
 TrackModel::Capabilities QmlLibraryTrackListModel::getCapabilities() const {

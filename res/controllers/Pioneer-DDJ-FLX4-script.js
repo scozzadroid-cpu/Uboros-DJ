@@ -46,6 +46,11 @@
 //                                 ([Skin],show_library; it used to be SHIFT +
 //                                 BROWSE press)
 //
+//      * STAR (favourite, one star, no 1-5 votes; the rating of the track is 1, in the XML):
+//                SHIFT + BEAT left arrow    star of the track on deck 1 on/off
+//                SHIFT + BEAT right arrow   star of the track on deck 2 on/off
+//                SHIFT + MASTER CUE         star of the highlighted track in the library
+//
 //  Not implemented (after discussion and trial attempts):
 //      * Loop Section:
 //        * -4BEAT auto loop (hacky---prefer a clean way to set a 4 beat loop

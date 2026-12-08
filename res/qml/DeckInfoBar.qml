@@ -372,6 +372,38 @@ Rectangle {
         anchors.verticalCenter: infoBarArtist.verticalCenter
         spacing: 3
 
+        // The star (favourite) of the loaded track: shown only when it is on, so it takes no
+        // room otherwise. The controller turns it on (FLX4: SHIFT + BEAT arrow of the deck);
+        // a tap on it turns it off.
+        Skin.StatusChip {
+            text: "\u2605"
+            tint: Theme.favouriteColor
+            active: favouriteControl.value > 0
+
+            TapHandler {
+                // The chip is 15 px high: the finger is not
+                margin: 12
+                onTapped: {
+                    favouriteToggleControl.value = 1;
+                    favouriteToggleControl.value = 0;
+                }
+            }
+        }
+
+        Mixxx.ControlProxy {
+            id: favouriteControl
+
+            group: root.group
+            key: "favorite"
+        }
+
+        Mixxx.ControlProxy {
+            id: favouriteToggleControl
+
+            group: root.group
+            key: "favorite_toggle"
+        }
+
         // Pad mode of the controller (only when it reports it)
         Skin.DeckPadChip {
             group: root.group

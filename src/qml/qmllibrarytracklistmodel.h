@@ -30,7 +30,8 @@ class QmlLibraryTrackListModel : public QIdentityProxyModel {
         CoverArt,
         Delegate,
         Played,
-        HasStems
+        HasStems,
+        Favourite
     };
     Q_ENUM(Roles);
 
@@ -88,6 +89,8 @@ class QmlLibraryTrackListModel : public QIdentityProxyModel {
     int columnCount(const QModelIndex& index = QModelIndex()) const override;
     Q_INVOKABLE QUrl getUrl(int row) const;
     Q_INVOKABLE mixxx::qml::QmlTrackProxy* getTrack(int row) const;
+    /// The star of the row: on if it is off, off if it is on (library/favouritetracks.h)
+    Q_INVOKABLE bool toggleFavourite(int row);
     Q_INVOKABLE TrackModel::Capabilities getCapabilities() const;
     Q_INVOKABLE bool hasCapabilities(TrackModel::Capabilities caps) const;
     QHash<int, QByteArray> roleNames() const override;

@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <atomic>
 
+#include "library/favouritetracks.h"
 #include "library/library_prefs.h"
 #include "moc_track.cpp"
 #include "sources/metadatasource.h"
@@ -1533,7 +1534,11 @@ int Track::getRating() const {
 void Track::setRating (int rating) {
     auto locked = lockMutex(&m_qMutex);
     if (compareAndSet(m_record.ptrRating(), rating)) {
+        // The star of the lists and the decks (library/favouritetracks.h) follows
+        // every change of the rating, from wherever it comes
+        const QString location = getLocation();
         markDirtyAndUnlock(&locked);
+        FavouriteTracks::instance()->ratingSet(location, rating);
         emit ratingUpdated(rating);
     }
 }

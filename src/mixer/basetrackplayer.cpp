@@ -15,6 +15,7 @@
 #include "engine/enginebuffer.h"
 #include "engine/enginemixer.h"
 #include "engine/sync/enginesync.h"
+#include "library/favouritetracks.h"
 #include "mixer/playerinfo.h"
 #include "mixer/playermanager.h"
 #include "moc_basetrackplayer.cpp"
@@ -161,6 +162,26 @@ BaseTrackPlayerImpl::BaseTrackPlayerImpl(
                     slotTrackRatingChangeRequestRelative(-1);
                 }
             });
+
+    m_pFavorite = std::make_unique<ControlObject>(
+            ConfigKey(getGroup(), "favorite"), false);
+    m_pFavoriteToggle = std::make_unique<ControlPushButton>(
+            ConfigKey(getGroup(), "favorite_toggle"));
+    connect(m_pFavoriteToggle.get(),
+            &ControlObject::valueChanged,
+            this,
+            [this](double value) {
+                if (value > 0 && m_pLoadedTrack) {
+                    // The star is a rating of 1 (library/favouritetracks.h)
+                    m_pLoadedTrack->setRating(m_pLoadedTrack->getRating() > 0 ? 0 : 1);
+                }
+            });
+    // A star set on this track from a list (or from the other deck: same file)
+    connect(FavouriteTracks::instance(),
+            &FavouriteTracks::changed,
+            this,
+            &BaseTrackPlayerImpl::updateFavoriteControl,
+            Qt::QueuedConnection);
 
     // Deck cloning
     m_pCloneFromDeck = std::make_unique<ControlObject>(
@@ -506,6 +527,7 @@ TrackPointer BaseTrackPlayerImpl::unloadTrack() {
 
     TrackPointer pUnloadedTrack(std::move(m_pLoadedTrack));
     DEBUG_ASSERT(!m_pLoadedTrack);
+    updateFavoriteControl();
     emit trackUnloaded(pUnloadedTrack);
     return pUnloadedTrack;
 }
@@ -554,6 +576,21 @@ void BaseTrackPlayerImpl::connectLoadedTrack() {
             &Track::ratingUpdated,
             this,
             &BaseTrackPlayerImpl::trackRatingChanged);
+    updateFavoriteControl();
+}
+
+void BaseTrackPlayerImpl::updateFavoriteControl() {
+    if (!m_pFavorite) {
+        return;
+    }
+    const TrackPointer pTrack = m_pLoadedTrack;
+    bool favorite = false;
+    if (pTrack) {
+        // What the lists show: the star kept by location, otherwise the rating of the track
+        const int state = FavouriteTracks::instance()->state(pTrack->getLocation());
+        favorite = state >= 0 ? state > 0 : pTrack->getRating() > 0;
+    }
+    m_pFavorite->forceSet(favorite ? 1.0 : 0.0);
 }
 
 void BaseTrackPlayerImpl::disconnectLoadedTrack() {

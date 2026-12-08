@@ -72,6 +72,15 @@ Rectangle {
         }
     }
 
+    Mixxx.ControlProxy {
+        group: "[Skin]"
+        key: "favourite_selected"
+        onValueChanged: (value) => {
+            if (value > 0 && root.visible)
+                view.toggleFavouriteOfSelection();
+        }
+    }
+
     // The path line, as high as the search field that shares it
     Item {
         id: pathBar
@@ -281,6 +290,15 @@ Rectangle {
             Mixxx.PlayerManager.loadLocationUrlIntoNextAvailableDeck(urls[0], play);
         }
 
+        // The star of the highlighted row on or off (the controller: FLX4 SHIFT + MASTER CUE)
+        function toggleFavouriteOfSelection() {
+            const selected = this.selectionModel.selectedIndexes;
+            if (selected.length == 0 || !this.model)
+                return ;
+
+            this.model.toggleFavourite(selected[0].row);
+        }
+
         function loadSelectedTrack(group, play) {
             const urls = this.selectionModel.selectedTrackUrls();
             if (urls.length == 0)
@@ -339,7 +357,7 @@ Rectangle {
         // applied here, by position in that list (the Browse source, with
         // other columns, is left as it is). "uboros": every width is the one
         // of the source.
-        readonly property var libraryColumnKinds: ["cover", "title", "artist", "album", "year", "bpm", "key", "stems", "filetype", "bitrate", "duration"]
+        readonly property var libraryColumnKinds: ["cover", "favourite", "title", "artist", "album", "year", "bpm", "key", "stems", "filetype", "bitrate", "duration"]
 
         function preferredWidthOf(c) {
             const own = model.columns[c].preferredWidth;

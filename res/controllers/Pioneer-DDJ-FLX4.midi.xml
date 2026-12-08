@@ -97,6 +97,39 @@
                     <Normal/>
                 </options>
             </control>
+            <!--
+                STAR (favourite) of a track: kept in the rating of the track (1 = star)
+            -->
+            <control>
+                <description>BEAT LEFT +SHIFT - press - Star (favourite) of the track on deck 1 on/off</description>
+                <group>[Channel1]</group>
+                <key>favorite_toggle</key>
+                <status>0x94</status>
+                <midino>0x66</midino>
+                <options>
+                    <Normal/>
+                </options>
+            </control>
+            <control>
+                <description>BEAT RIGHT +SHIFT - press - Star (favourite) of the track on deck 2 on/off</description>
+                <group>[Channel2]</group>
+                <key>favorite_toggle</key>
+                <status>0x94</status>
+                <midino>0x6B</midino>
+                <options>
+                    <Normal/>
+                </options>
+            </control>
+            <control>
+                <description>MASTER CUE +SHIFT - press - Star (favourite) of the highlighted track in the library on/off (QML skin)</description>
+                <group>[Skin]</group>
+                <key>favourite_selected</key>
+                <status>0x96</status>
+                <midino>0x78</midino>
+                <options>
+                    <Normal/>
+                </options>
+            </control>
             <!-- BROWSER Section END -->
 
             <!--

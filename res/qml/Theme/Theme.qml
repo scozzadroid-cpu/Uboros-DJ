@@ -51,6 +51,8 @@ QtObject {
     property color eqHighColor: white
     property color eqLowColor: white
     property color eqMidColor: white
+    // The star (favourite) of a track
+    property color favouriteColor: "#ffd24a"
     property color gainKnobColor: blue
     property color green: "#85c85b"
     // Frame behind the knobs: the surface of the profile (was a neutral #262626)

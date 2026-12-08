@@ -14,6 +14,7 @@
 #include <QJniObject>
 #endif
 
+#include "library/favouritetracks.h"
 #include "library/library.h"
 #include "library/librarytablemodel.h"
 #include "moc_qmllibraryproxy.cpp"
@@ -157,6 +158,9 @@ QmlLibraryProxy* QmlLibraryProxy::create(QQmlEngine* pQmlEngine, QJSEngine* pJsE
         qWarning() << "Library hasn't been registered yet";
         return nullptr;
     }
+    // The tracks that already have a star (rating above 0), read once
+    FavouriteTracks::instance()->load(
+            s_pLibrary->trackCollectionManager()->internalCollection()->database());
     return new QmlLibraryProxy(pQmlEngine);
 }
 

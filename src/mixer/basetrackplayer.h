@@ -148,6 +148,7 @@ class BaseTrackPlayerImpl : public BaseTrackPlayer {
     void slotTrackColorChangeRequest(double value);
     /// Slot for change signals from up/down controls (relative values)
     void slotTrackRatingChangeRequestRelative(int change);
+    void updateFavoriteControl();
     void slotWaveformZoomValueChangeRequest(double pressed);
     void slotWaveformZoomUp(double pressed);
     void slotWaveformZoomDown(double pressed);
@@ -232,6 +233,10 @@ class BaseTrackPlayerImpl : public BaseTrackPlayer {
 
     std::unique_ptr<ControlPushButton> m_pStarsUp;
     std::unique_ptr<ControlPushButton> m_pStarsDown;
+    // The star (favourite) of the loaded track: `favorite` says whether it has one,
+    // `favorite_toggle` turns it on and off (controller: FLX4 SHIFT + BEAT arrows)
+    std::unique_ptr<ControlObject> m_pFavorite;
+    std::unique_ptr<ControlPushButton> m_pFavoriteToggle;
 
     std::unique_ptr<ControlObject> m_pUpdateReplayGainFromPregain;
 

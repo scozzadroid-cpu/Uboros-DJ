@@ -730,6 +730,8 @@ QmlApplication::QmlApplication(
             false,
             1.0);
     m_pShowLibrary->setButtonMode(mixxx::control::ButtonMode::Toggle);
+    m_pFavouriteSelected = std::make_unique<ControlPushButton>(
+            ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("favourite_selected")));
     m_pStemMode = std::make_unique<ControlObject>(
             ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("stem_mode")));
     // The same key as QmlConfigProxy::stemLock (the script cannot read the settings)
@@ -1021,6 +1023,7 @@ QmlApplication::~QmlApplication() {
     m_pStemLock.reset();
     m_pStemResetNotice.reset();
     m_pStemMode.reset();
+    m_pFavouriteSelected.reset();
     m_pShowLibrary.reset();
     m_pCoreServices.reset();
 }

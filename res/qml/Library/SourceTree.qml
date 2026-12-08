@@ -260,6 +260,31 @@ Mixxx.LibrarySourceTree {
         }
     }
 
+    // The star: a favourite or not (no 1-5 votes), kept in the rating of the track
+    // (library/favouritetracks.h). Small, at the start of the row, almost invisible while
+    // it is off; a tap turns it on and off. The controller does it on the decks (FLX4:
+    // SHIFT + BEAT arrows) and on the highlighted row (SHIFT + MASTER CUE).
+    component FavouriteDelegate: LibraryComponent.Cell {
+        id: starCell
+
+        // (read for the cells of this column only)
+        readonly property bool on: cellData.favourite === true
+
+        MouseArea {
+            anchors.fill: parent
+            onPressed: tableView.selectionModel.selectRow(row)
+            onClicked: tableView.model.toggleFavourite(row)
+        }
+        Text {
+            anchors.centerIn: parent
+            text: starCell.on ? "\u2605" : "\u2606"
+            color: starCell.on ? Theme.favouriteColor : Theme.textMutedColor
+            opacity: starCell.on ? 1 : 0.3
+            font.family: Theme.fontFamily
+            font.pixelSize: Qt.platform.os === "android" ? 13 : 16
+        }
+    }
+
     defaultColumns: [
         Mixxx.TrackListColumn {
             // No cover column on phones (width 0: TableView creates no cells
@@ -354,6 +379,15 @@ Mixxx.LibrarySourceTree {
         //     }
 
         // },
+        // The star (see FavouriteDelegate); clicking its header sorts the stars first.
+        // Keep it second: libraryColumnKinds in TrackList.qml follows this order.
+        Mixxx.TrackListColumn {
+            label: "\u2605"
+            preferredWidth: Qt.platform.os === "android" ? 22 : 30
+
+            columnIdx: Mixxx.TrackListColumn.SQLColumns.Rating
+            delegate: FavouriteDelegate { }
+        },
         Mixxx.TrackListColumn {
             label: qsTr("Title")
             fillSpan: 3
