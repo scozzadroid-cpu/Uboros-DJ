@@ -47,9 +47,12 @@ constexpr int kWaitStructureMs = 6000;
 // (>= 0.5 was right on 95% of the test tracks, and on 64% of them it was that sure)
 constexpr double kMinStructureConfidence = 0.5;
 constexpr double kMixBeats = 32;
-// Longer mixes (multiples of a phrase) when the key is the same or a close one
-// and the tempo is almost the same: the blend can take its time
-constexpr int kMediumMixBeats = 48;
+// The length of the blend follows how well the two keys fit (multiples of half a
+// phrase): the same key and almost the same tempo can take its time (64), a
+// different but compatible key gets the usual 32, and a key that is unknown or has
+// to be shifted (KSYNC) the shortest (16): two harmonies that do not match must not
+// overlap for long when nobody rides the EQ
+constexpr int kShortMixBeats = 16;
 constexpr int kLongMixBeats = 64;
 constexpr double kLongMixTempoDifference = 0.04; // 4%
 // Echo out of the outgoing track at the end of the mix, then its tail
@@ -584,9 +587,12 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) 
                 sameTempo = std::fabs(refBpm / bpm - 1) <= kLongMixTempoDifference;
             }
             int mixBeats = static_cast<int>(kMixBeats);
-            if (refKey != track::io::key::INVALID) {
+            if (refKey == track::io::key::INVALID) {
+                mixBeats = kShortMixBeats; // no key to compare with
+            } else {
                 if (key == track::io::key::INVALID) {
                     score += 4;
+                    mixBeats = kShortMixBeats;
                 } else {
                     const QList<track::io::key::ChromaticKey> compatible =
                             KeyUtils::getCompatibleKeys(refKey);
@@ -608,10 +614,13 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) 
                     if (sameKey) {
                         score -= 0.5; // same key
                     }
-                    // The same key can take the longest blend, a compatible one
-                    // (next to it on the wheel, relative) a medium one
-                    if (sameTempo) {
-                        mixBeats = sameKey ? kLongMixBeats : kMediumMixBeats;
+                    // The same key as it is (not shifted) at almost the same tempo can
+                    // take the longest blend; a key that had to be shifted the shortest;
+                    // a compatible different key keeps the usual one
+                    if (bestShift != 0) {
+                        mixBeats = kShortMixBeats;
+                    } else if (sameKey && sameTempo) {
+                        mixBeats = kLongMixBeats;
                     }
                 }
             }
@@ -703,8 +712,7 @@ bool QmlAutoMix::prepareNextDeck(Deck* pPlaying, Deck* pNext) {
         const auto& s = pNext->structure;
         // The full part lands on the bass swap, half way through the mix: a long
         // mix needs a longer intro, otherwise it is shortened to what the intro allows
-        for (int mixBeats = m_mixBeats; mixBeats >= static_cast<int>(kMixBeats);
-                mixBeats -= kPhraseBeats) {
+        for (int mixBeats = m_mixBeats; mixBeats >= kShortMixBeats; mixBeats -= kPhraseBeats) {
             const int from = s.mixIn - mixBeats / 2;
             if (s.mixIn >= 0 && from >= s.first && pNext->structureHasBeat(from)) {
                 startFrame = pNext->structureFrame(from);
@@ -857,7 +865,7 @@ void QmlAutoMix::tick() {
             // A long mix must fit in the music that is left of the outgoing track
             const double beatsLeft =
                     ((lastBeat.isValid() ? lastBeat.value() : endFrame) - frame) / beatFrames;
-            while (m_mixBeats > static_cast<int>(kMixBeats) && m_mixBeats > beatsLeft + 0.5) {
+            while (m_mixBeats > kShortMixBeats && m_mixBeats > beatsLeft + 0.5) {
                 m_mixBeats -= kPhraseBeats;
             }
             startTransition(pPlaying, pNext);
