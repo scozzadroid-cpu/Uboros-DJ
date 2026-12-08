@@ -27,7 +27,7 @@ Item {
     property string failure: ""
     // The title stays out of the middle of the waveform (the play marker) and
     // out of the info chip
-    readonly property real titleMax: Math.max(40, Math.min(root.width * 0.46 - 36, root.width - (infoChip.visible ? infoChip.width : 0) - 46))
+    readonly property real titleMax: Math.max(40, Math.min(root.width * 0.46 - 36, root.width - (infoChip.visible ? infoChip.width : 0) - 46) - (root.loaded && favouriteControl.value > 0 ? 15 : 0))
 
     Timer {
         id: failureTimer
@@ -60,7 +60,8 @@ Item {
         anchors.topMargin: 4
         height: 18
         radius: 9
-        width: 2 + 14 + 5 + titleText.width + 9
+        // The star of a favourite track sits after the title, inside the chip
+        width: 2 + 14 + 5 + titleText.width + (favouriteStar.visible ? favouriteStar.width + 3 : 0) + 9
         color: root.chipColor
 
         Rectangle {
@@ -103,6 +104,19 @@ Item {
                     return root.failure.indexOf("File not found") === 0 ? root.failure : qsTr("Couldn't load track: %1").arg(root.failure);
                 return qsTr("Load a track");
             }
+        }
+
+        // Favourite track (the star of the library, only shown when on)
+        Text {
+            id: favouriteStar
+
+            anchors.left: titleText.right
+            anchors.leftMargin: 3
+            anchors.verticalCenter: parent.verticalCenter
+            color: Theme.favouriteColor
+            font.pixelSize: 12
+            text: "\u2605"
+            visible: root.loaded && favouriteControl.value > 0
         }
     }
 
@@ -454,6 +468,13 @@ Item {
 
         group: root.group
         key: "sync_enabled"
+    }
+
+    Mixxx.ControlProxy {
+        id: favouriteControl
+
+        group: root.group
+        key: "favorite"
     }
 
     Mixxx.ControlProxy {
