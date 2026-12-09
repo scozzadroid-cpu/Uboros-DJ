@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QStorageInfo>
 #include <QtEndian>
 #include <QtDebug>
 
@@ -594,6 +595,13 @@ ExportResult writeExport(const ExportJob& job) {
         if (existing.open(QIODevice::ReadOnly) && existing.size() == content.size() &&
                 existing.readAll() == content) {
             return ExportResult::Unchanged;
+        }
+    }
+    {
+        // -1: unknown, then the write decides
+        const qint64 available = QStorageInfo(job.root).bytesAvailable();
+        if (available >= 0 && available < content.size() + kMinFreeBytes) {
+            return ExportResult::NoRoom;
         }
     }
     QDir rootDir(job.root);

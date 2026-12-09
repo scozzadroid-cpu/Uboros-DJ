@@ -2,6 +2,7 @@
 
 #ifdef __ANDROID__
 
+#include <QElapsedTimer>
 #include <QList>
 #include <QObject>
 #include <QSet>
@@ -56,6 +57,10 @@ class RemovableDriveGuard : public QObject {
         QString location;
         double position;
         bool playing;
+        // Playback speed (rate_ratio) and the time since the removal: a deck
+        // that was playing goes on where the music would be by now
+        double rateRatio = 1.0;
+        QElapsedTimer sinceEjected;
     };
 
     void releaseRemovableDrives();

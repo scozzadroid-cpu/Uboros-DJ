@@ -76,8 +76,15 @@ enum class ExportResult {
     NotOnDevice,
     NothingToExport,
     ReadOnly,
+    // Less than kMinFreeBytes would be left on the drive: nothing more is stored
+    NoRoom,
     Failed,
 };
+
+/// Free space kept on a drive that analyses are stored on (09/12/2026: the
+/// store filled a 98% full stick down to 20 KiB; the user's own tools and the
+/// updates of the stick need room, and a full FAT drive is the first to fail)
+constexpr qint64 kMinFreeBytes = 48LL * 1024 * 1024;
 
 /// State of an analysis file of a drive, for the cleanup of the files left
 /// by tracks that are gone or changed. Any thread (reads only its header).

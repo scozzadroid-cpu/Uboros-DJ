@@ -3672,10 +3672,17 @@ void RekordboxFeature::exportNextAnalysesImpl() {
             m_exportQueued.clear();
             return;
         }
-        if (result == mixxx::deviceanalysis::ExportResult::ReadOnly) {
+        if (result == mixxx::deviceanalysis::ExportResult::ReadOnly ||
+                result == mixxx::deviceanalysis::ExportResult::NoRoom) {
             if (!m_exportReadOnlyLogged) {
-                qInfo() << "Device analysis: the device is read-only, analyses"
-                           " stay in Mixxx's cache";
+                if (result == mixxx::deviceanalysis::ExportResult::NoRoom) {
+                    qInfo() << "Device analysis: the device is nearly full (less than"
+                            << mixxx::deviceanalysis::kMinFreeBytes / (1024 * 1024)
+                            << "MB would be left), analyses stay in Mixxx's cache";
+                } else {
+                    qInfo() << "Device analysis: the device is read-only, analyses"
+                               " stay in Mixxx's cache";
+                }
                 m_exportReadOnlyLogged = true;
             }
             m_exportQueue.clear();

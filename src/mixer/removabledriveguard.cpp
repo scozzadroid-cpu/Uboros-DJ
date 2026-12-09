@@ -30,6 +30,11 @@ constexpr int kRestoreFirstTickMillis = 6000;
 constexpr int kRestoreTickMillis = 1000;
 // Give up reloading after this many ticks (about two minutes)
 constexpr int kMaxRestoreTicks = 120;
+// A deck that was playing when its drive went away plays again by itself when
+// the drive is back, as long as it was away no longer than this: a hub that
+// drops for a few seconds must not leave the set in silence (09/12/2026). After
+// a longer absence the track is only reloaded, paused
+constexpr qint64 kMaxAutoResumeMillis = 90 * 1000;
 // Lines of the log are written out at once for this long after a signal of
 // vold: the process can be killed any moment
 constexpr int kFlushEveryLineMillis = 120 * 1000;
@@ -215,6 +220,11 @@ void RemovableDriveGuard::releaseRemovableDrives() {
         ejected.location = location;
         ejected.position = ControlObject::get(ConfigKey(group, QStringLiteral("playposition")));
         ejected.playing = ControlObject::toBool(ConfigKey(group, QStringLiteral("play")));
+        ejected.rateRatio = ControlObject::get(ConfigKey(group, QStringLiteral("rate_ratio")));
+        if (ejected.rateRatio <= 0.0) {
+            ejected.rateRatio = 1.0;
+        }
+        ejected.sinceEjected.start();
         // Eject is refused while playing
         ControlObject::set(ConfigKey(group, QStringLiteral("play")), 0.0);
         pPlayer->slotEjectTrack(1.0);
@@ -284,11 +294,15 @@ void RemovableDriveGuard::slotRestoreTick() {
             continue;
         }
         m_ejected.removeAt(i);
+        const bool resume = ejected.playing && ejected.sinceEjected.elapsed() <= kMaxAutoResumeMillis;
         qInfo() << "Removable drive is back: reloading" << ejected.group << ejected.location
-                << "at" << ejected.position << "(paused)";
+                << "at" << ejected.position
+                << (resume ? "(playing again)" : (ejected.playing ? "(was playing, away too long: paused)" : "(paused)"));
         const QString group = ejected.group;
         const double position = ejected.position;
         const QString location = ejected.location;
+        const double rateRatio = ejected.rateRatio;
+        const QElapsedTimer sinceEjected = ejected.sinceEjected;
         auto pConnection = std::make_shared<QMetaObject::Connection>();
         auto pFailedConnection = std::make_shared<QMetaObject::Connection>();
         // The load may fail (the drive is not steady yet): the position must
@@ -303,7 +317,7 @@ void RemovableDriveGuard::slotRestoreTick() {
         *pConnection = connect(pPlayer,
                 &BaseTrackPlayer::newTrackLoaded,
                 this,
-                [group, position, location, pConnection, pFailedConnection](
+                [group, position, location, resume, rateRatio, sinceEjected, pConnection, pFailedConnection](
                         TrackPointer pLoadedTrack) {
                     QObject::disconnect(*pConnection);
                     QObject::disconnect(*pFailedConnection);
@@ -311,9 +325,28 @@ void RemovableDriveGuard::slotRestoreTick() {
                         return;
                     }
                     // After the seek of the load itself (cue or intro)
-                    QTimer::singleShot(100, [group, position]() {
-                        ControlObject::set(ConfigKey(group, QStringLiteral("playposition")),
-                                position);
+                    QTimer::singleShot(100, [group, position, resume, rateRatio, sinceEjected]() {
+                        double target = position;
+                        bool play = resume;
+                        if (resume) {
+                            // Where the music would be by now, if it had not stopped
+                            const double duration =
+                                    ControlObject::get(ConfigKey(group, QStringLiteral("duration")));
+                            if (duration > 0.0) {
+                                target = position +
+                                        sinceEjected.elapsed() / 1000.0 * rateRatio / duration;
+                            }
+                            if (target >= 0.999) {
+                                // It would be over by now: leave it at the end
+                                target = position;
+                                play = false;
+                            }
+                        }
+                        ControlObject::set(ConfigKey(group, QStringLiteral("playposition")), target);
+                        if (play) {
+                            ControlObject::set(ConfigKey(group, QStringLiteral("play")), 1.0);
+                            qInfo() << "Removable drive is back:" << group << "plays again at" << target;
+                        }
                     });
                 });
         m_pPlayerManager->slotLoadLocationToPlayer(ejected.location, ejected.group, false);
