@@ -1,4 +1,5 @@
 import "." as Skin
+import Mixxx 1.0 as Mixxx
 import QtQuick 2.12
 import "Theme"
 
@@ -6,6 +7,16 @@ Item {
     id: root
 
     required property real crossfaderWidth
+
+    // [Skin],crossfader_enabled: the horizontal fader works only when this is on (off
+    // at start by default: Mixxx.Config.crossfaderOffAtStart; the FLX4 SMART FADER
+    // button toggles the same control)
+    Mixxx.ControlProxy {
+        id: crossfaderEnabled
+
+        group: "[Skin]"
+        key: "crossfader_enabled"
+    }
 
     implicitHeight: crossfader.height
 
@@ -51,12 +62,46 @@ Item {
         width: root.crossfaderWidth
         height: crossfaderSlider.height + 20
 
+        // The switch: the slider below does nothing while it is off
+        Rectangle {
+            id: crossfaderSwitch
+
+            readonly property bool on: crossfaderEnabled.value > 0
+
+            anchors.left: parent.left
+            anchors.leftMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            border.color: on ? Theme.accentColor : Theme.deckLineColor
+            border.width: 1
+            color: on ? Qt.alpha(Theme.accentColor, 0.25) : Theme.darkGray2
+            height: Math.max(34, parent.height - 16)
+            radius: 6
+            width: 70
+
+            Text {
+                anchors.centerIn: parent
+                color: crossfaderSwitch.on ? Theme.white : Theme.textMutedColor
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: Theme.weightLabel
+                horizontalAlignment: Text.AlignHCenter
+                text: "X-FADE\n" + (crossfaderSwitch.on ? "ON" : "OFF")
+            }
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -6
+
+                onClicked: crossfaderEnabled.value = crossfaderSwitch.on ? 0 : 1
+            }
+        }
+
         Skin.ControlSlider {
             id: crossfaderSlider
 
-            anchors.left: parent.left
+            anchors.left: crossfaderSwitch.right
             anchors.right: parent.right
-            anchors.leftMargin: 5
+            opacity: crossfaderEnabled.value > 0 ? 1.0 : 0.35
+            anchors.leftMargin: 10
             anchors.rightMargin: 5
             anchors.verticalCenter: parent.verticalCenter
             orientation: Qt.Horizontal

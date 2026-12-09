@@ -141,6 +141,13 @@ GridLayout {
         }
     }
     Tile {
+        on: Mixxx.Config.crossfaderOffAtStart
+        stateText: on ? root.tr("Off at start (SMART FADER turns it on)", "Off at start (SMART FADER turns it on)") : root.tr("On at start", "On at start")
+        title: "Crossfader"
+
+        onClicked: Mixxx.Config.crossfaderOffAtStart = !Mixxx.Config.crossfaderOffAtStart
+    }
+    Tile {
         on: Mixxx.Config.burnInProtection
         stateText: root.onOff(on)
         title: root.tr("Burn-in protection", "Protezione burn-in")

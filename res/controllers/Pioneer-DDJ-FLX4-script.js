@@ -288,7 +288,8 @@ PioneerDDJFLX4.toggleLight = function(midiIn, active) {
 //
 
 PioneerDDJFLX4.init = function() {
-    PioneerDDJFLX4.crossfaderActive = true;
+    // The crossfader is on or off in the app ([Skin],crossfader_enabled: off at
+    // start by the setting "Crossfader off at start"): nothing to set up here
     // Never light SMART FADER: the LED message switches on the FLX4's own
     // Smart Fader, and the firmware then sends fake EQ LOW (and filter)
     // values that follow the channel fader: below ~63% of the fader the
@@ -1953,20 +1954,10 @@ PioneerDDJFLX4.pitchPadShiftPressed = function(_channel, control, value, _status
 // SMART FADER: crossfader on/off
 //
 
-// [ChannelN],orientation: 0 = left, 1 = center (not affected), 2 = right
-PioneerDDJFLX4.crossfaderActive = true;
-PioneerDDJFLX4.savedOrientation = {"[Channel1]": 0, "[Channel2]": 2};
-
+// The state is kept by the app ([Skin],crossfader_enabled, QmlApplication): off, the decks
+// are out of the crossfader ([ChannelN],orientation = center). The screen has the same switch.
 PioneerDDJFLX4.setCrossfaderActive = function(active) {
-    ["[Channel1]", "[Channel2]"].forEach(function(group) {
-        if (active) {
-            engine.setValue(group, "orientation", PioneerDDJFLX4.savedOrientation[group]);
-        } else {
-            PioneerDDJFLX4.savedOrientation[group] = engine.getValue(group, "orientation");
-            engine.setValue(group, "orientation", 1);
-        }
-    });
-    PioneerDDJFLX4.crossfaderActive = active;
+    engine.setValue("[Skin]", "crossfader_enabled", active ? 1 : 0);
     // No LED: lighting it enables the firmware Smart Fader (see init)
 };
 
@@ -1974,7 +1965,7 @@ PioneerDDJFLX4.smartFaderPress = function(_channel, _control, value) {
     if (value === 0) {
         return; // release
     }
-    PioneerDDJFLX4.setCrossfaderActive(!PioneerDDJFLX4.crossfaderActive);
+    PioneerDDJFLX4.setCrossfaderActive(!engine.getValue("[Skin]", "crossfader_enabled"));
 };
 
 //
@@ -1988,10 +1979,7 @@ PioneerDDJFLX4.shutdown = function() {
     engine.setValue("[Skin]", "stem_mode", 0);
     // the pad panels of the screen go away with the controller
     PioneerDDJFLX4.shutdownPadModeBridge();
-    // leave the crossfader working for whoever uses Mixxx next
-    if (!PioneerDDJFLX4.crossfaderActive) {
-        PioneerDDJFLX4.setCrossfaderActive(true);
-    }
+    // the crossfader stays as it is: the app owns its state
     PioneerDDJFLX4.toggleLight(PioneerDDJFLX4.lights.smartFader, false);
     // reset vumeter
     PioneerDDJFLX4.toggleLight(PioneerDDJFLX4.lights.deck1.vuMeter, false);

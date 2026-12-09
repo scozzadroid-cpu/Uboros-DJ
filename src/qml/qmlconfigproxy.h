@@ -35,6 +35,11 @@ class QmlConfigProxy : public QObject {
     // both hands can turn the knobs of both decks. Off by default: the button is
     // held, as always. Read by the mapping through the control [Skin],stem_lock.
     Q_PROPERTY(bool stemLock READ stemLock WRITE setStemLock NOTIFY stemLockChanged)
+    // The horizontal fader (crossfader) is off when the app starts and works
+    // only after the SMART FADER button of the DDJ-FLX4 or its switch on screen
+    // (res/qml/CrossfaderRow.qml). Read at start by QmlApplication.
+    Q_PROPERTY(bool crossfaderOffAtStart READ crossfaderOffAtStart WRITE
+                    setCrossfaderOffAtStart NOTIFY crossfaderOffAtStartChanged)
     // Screen turned black (nothing drawn, audio goes on) after these minutes
     // without DJ controller input or touches; 0 = never
     Q_PROPERTY(int screenOffMinutes READ screenOffMinutes WRITE setScreenOffMinutes NOTIFY screenOffMinutesChanged)
@@ -87,6 +92,8 @@ class QmlConfigProxy : public QObject {
     bool normalizeLevel() const;
     void setNormalizeLevel(bool enabled);
     bool stemLock() const;
+    bool crossfaderOffAtStart() const;
+    void setCrossfaderOffAtStart(bool enabled);
     void setStemLock(bool enabled);
     int screenOffMinutes() const;
     void setScreenOffMinutes(int minutes);
@@ -116,6 +123,7 @@ class QmlConfigProxy : public QObject {
     void burnInProtectionChanged(bool enabled);
     void normalizeLevelChanged(bool enabled);
     void stemLockChanged(bool enabled);
+    void crossfaderOffAtStartChanged(bool enabled);
     void screenOffMinutesChanged(int minutes);
     void logLimitsChanged();
     void screenAsleepChanged(bool asleep);

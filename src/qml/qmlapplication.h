@@ -56,6 +56,14 @@ class QmlApplication : public QObject {
     std::unique_ptr<ControlObject> m_pStemMode;
     // 1 = SMART CFX is a switch (Mixxx.Config.stemLock), read by the controller script
     std::unique_ptr<ControlObject> m_pStemLock;
+    // [Skin],crossfader_enabled: 1 = the horizontal fader (crossfader) works, 0 = the
+    // decks are out of it ([ChannelN],orientation = center). Toggled by the FLX4
+    // SMART FADER and by the switch on screen; starts as the setting says
+    // (Mixxx.Config.crossfaderOffAtStart). A script cannot create controls.
+    std::unique_ptr<ControlPushButton> m_pCrossfaderEnabled;
+    // The orientation (left, center, right) each deck had before the crossfader was turned off
+    double m_savedOrientation[4] = {0.0, 2.0, 0.0, 2.0};
+    void applyCrossfaderEnabled(bool enabled);
     // Bumped by the FLX4 script at every SMART CFX double press ("STEMS OFF" on the decks)
     std::unique_ptr<ControlObject> m_pStemResetNotice;
     // Pad mode of the controller, for the pad panels of the decks

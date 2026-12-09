@@ -220,6 +220,25 @@ struct PerfTrace {
 };
 } // namespace
 
+void QmlApplication::applyCrossfaderEnabled(bool enabled) {
+    for (int deck = 0; deck < 4; ++deck) {
+        const ConfigKey key(PlayerManager::groupForDeck(deck), QStringLiteral("orientation"));
+        if (!ControlObject::getControl(key)) {
+            continue;
+        }
+        if (enabled) {
+            ControlObject::set(key, m_savedOrientation[deck]);
+        } else {
+            const double current = ControlObject::get(key);
+            if (current != 1.0) {
+                m_savedOrientation[deck] = current;
+            }
+            ControlObject::set(key, 1.0);
+        }
+    }
+    qInfo() << "Crossfader" << (enabled ? "on" : "off");
+}
+
 void QmlApplication::setupPerfTrace() {
     // Called by a singleShot 4 s after the start: if the app quits before, the
     // processEvents() of CoreServices::finalize() runs it with m_pCoreServices
@@ -743,6 +762,22 @@ QmlApplication::QmlApplication(
                              false)
                     ? 1.0
                     : 0.0);
+    // The crossfader: off at start when the setting says so (default); the decks 1-4 are
+    // taken out of it with the orientation "center" (the way SMART FADER did in the script)
+    m_pCrossfaderEnabled = std::make_unique<ControlPushButton>(
+            ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("crossfader_enabled")), false, 1.0);
+    m_pCrossfaderEnabled->setButtonMode(mixxx::control::ButtonMode::Toggle);
+    connect(m_pCrossfaderEnabled.get(), &ControlObject::valueChanged, this, [this](double value) {
+        applyCrossfaderEnabled(value > 0.0);
+    });
+    {
+        const bool offAtStart = m_pCoreServices->getSettings()->getValue(
+                ConfigKey(QStringLiteral("[Controls]"), QStringLiteral("CrossfaderOffAtStart")),
+                true);
+        m_pCrossfaderEnabled->set(offAtStart ? 0.0 : 1.0);
+        // set() does not announce a value that is the default (0 when the setting is on)
+        applyCrossfaderEnabled(!offAtStart);
+    }
     m_pStemResetNotice = std::make_unique<ControlObject>(
             ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("stem_reset_notice")));
     // Pad mode per deck: -1 (the default) = unknown, the pad panels stay hidden
@@ -792,6 +827,10 @@ QmlApplication::QmlApplication(
                 for (int i = 0; i < decks; ++i) {
                     QString group = PlayerManager::groupForDeck(i);
                     m_visualsManager->addDeckIfNotExist(group);
+                }
+                // A deck added now must be out of the crossfader too
+                if (m_pCrossfaderEnabled && !m_pCrossfaderEnabled->toBool()) {
+                    applyCrossfaderEnabled(false);
                 }
             });
     loadQml(m_mainFilePath);

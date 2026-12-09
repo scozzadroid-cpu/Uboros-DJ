@@ -208,6 +208,9 @@ namespace {
 const ConfigKey kNormalizeLevelKey(QStringLiteral("[Audio]"), QStringLiteral("NormalizeLevel"));
 // SMART CFX of the DDJ-FLX4 as a switch (see stemLock); QmlApplication reads the same key
 const ConfigKey kStemLockKey(QStringLiteral("[Controls]"), QStringLiteral("SmartCfxStemLock"));
+// Crossfader off at start (default on: the user's private build, 09/12/2026); QmlApplication reads it
+const ConfigKey kCrossfaderOffAtStartKey(
+        QStringLiteral("[Controls]"), QStringLiteral("CrossfaderOffAtStart"));
 
 // Sets the engine's ReplayGain controls (EnginePregain): on, a track is played at
 // its measured loudness (a track not measured yet at -6 dB, until its analysis
@@ -253,6 +256,19 @@ void QmlConfigProxy::setStemLock(bool enabled) {
     ControlObject::set(ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("stem_lock")),
             enabled ? 1.0 : 0.0);
     emit stemLockChanged(enabled);
+}
+
+bool QmlConfigProxy::crossfaderOffAtStart() const {
+    return m_pConfig->getValue(kCrossfaderOffAtStartKey, true);
+}
+
+void QmlConfigProxy::setCrossfaderOffAtStart(bool enabled) {
+    if (enabled == crossfaderOffAtStart()) {
+        return;
+    }
+    m_pConfig->setValue(kCrossfaderOffAtStartKey, enabled);
+    m_pConfig->save();
+    emit crossfaderOffAtStartChanged(enabled);
 }
 
 bool QmlConfigProxy::burnInProtection() const {
