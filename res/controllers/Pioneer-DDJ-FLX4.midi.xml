@@ -98,12 +98,15 @@
                 </options>
             </control>
             <!--
-                STAR (favourite) of a track: kept in the rating of the track (1 = star)
+                STAR (favourite) and SKULL (dangerous to play in an evening) of a track. The star is
+                kept in the rating of the track (1 = star), the skull apart (library/favouritetracks.h).
+                One key goes through them in turn: first press = star, second = star and skull,
+                third = both off
             -->
             <control>
-                <description>BEAT LEFT +SHIFT - press - Star (favourite) of the track on deck 1 on/off</description>
+                <description>BEAT LEFT +SHIFT - press - Marks of the track on deck 1 in turn: star, star and skull, none</description>
                 <group>[Channel1]</group>
-                <key>favorite_toggle</key>
+                <key>favorite_cycle</key>
                 <status>0x94</status>
                 <midino>0x66</midino>
                 <options>
@@ -111,9 +114,9 @@
                 </options>
             </control>
             <control>
-                <description>BEAT RIGHT +SHIFT - press - Star (favourite) of the track on deck 2 on/off</description>
+                <description>BEAT RIGHT +SHIFT - press - Marks of the track on deck 2 in turn: star, star and skull, none</description>
                 <group>[Channel2]</group>
-                <key>favorite_toggle</key>
+                <key>favorite_cycle</key>
                 <status>0x94</status>
                 <midino>0x6B</midino>
                 <options>
@@ -121,7 +124,7 @@
                 </options>
             </control>
             <control>
-                <description>MASTER CUE +SHIFT - press - Star (favourite) of the highlighted track in the library on/off (QML skin)</description>
+                <description>MASTER CUE +SHIFT - press - Marks of the highlighted track in the library in turn: star, star and skull, none (QML skin)</description>
                 <group>[Skin]</group>
                 <key>favourite_selected</key>
                 <status>0x96</status>

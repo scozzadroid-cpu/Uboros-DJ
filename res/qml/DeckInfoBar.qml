@@ -390,6 +390,35 @@ Rectangle {
             }
         }
 
+        // The skull (dangerous to play in an evening), the same way: a tap turns it off
+        Skin.StatusChip {
+            text: "\u2620"
+            tint: Theme.skullColor
+            active: skullControl.value > 0
+
+            TapHandler {
+                margin: 12
+                onTapped: {
+                    skullToggleControl.value = 1;
+                    skullToggleControl.value = 0;
+                }
+            }
+        }
+
+        Mixxx.ControlProxy {
+            id: skullControl
+
+            group: root.group
+            key: "skull"
+        }
+
+        Mixxx.ControlProxy {
+            id: skullToggleControl
+
+            group: root.group
+            key: "skull_toggle"
+        }
+
         Mixxx.ControlProxy {
             id: favouriteControl
 

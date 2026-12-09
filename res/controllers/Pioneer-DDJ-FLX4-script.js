@@ -46,10 +46,12 @@
 //                                 ([Skin],show_library; it used to be SHIFT +
 //                                 BROWSE press)
 //
-//      * STAR (favourite, one star, no 1-5 votes; the rating of the track is 1, in the XML):
-//                SHIFT + BEAT left arrow    star of the track on deck 1 on/off
-//                SHIFT + BEAT right arrow   star of the track on deck 2 on/off
-//                SHIFT + MASTER CUE         star of the highlighted track in the library
+//      * STAR (favourite, one star, no 1-5 votes) and SKULL (dangerous to play in an evening),
+//        in turn with the same key: 1st press star, 2nd star and skull, 3rd both off
+//        (`favorite_cycle`, in the XML):
+//                SHIFT + BEAT left arrow    marks of the track on deck 1
+//                SHIFT + BEAT right arrow   marks of the track on deck 2
+//                SHIFT + MASTER CUE         marks of the highlighted track in the library
 //
 //  Not implemented (after discussion and trial attempts):
 //      * Loop Section:

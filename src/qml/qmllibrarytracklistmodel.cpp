@@ -40,6 +40,7 @@ const QHash<int, QByteArray> kRoleNames = {
         {QmlLibraryTrackListModel::Played, "played"},
         {QmlLibraryTrackListModel::HasStems, "has_stems"},
         {QmlLibraryTrackListModel::Favourite, "favourite"},
+        {QmlLibraryTrackListModel::Skull, "skull"},
 };
 
 // Locations of the tracks played in this session (the history marks a track
@@ -123,7 +124,7 @@ QmlLibraryTrackListModel::QmlLibraryTrackListModel(
                 if (rowCount() > 0 && columnCount() > 0) {
                     emit dataChanged(index(0, 0),
                             index(rowCount() - 1, columnCount() - 1),
-                            {Favourite});
+                            {Favourite, Skull});
                 }
             },
             Qt::QueuedConnection);
@@ -225,6 +226,13 @@ QVariant QmlLibraryTrackListModel::data(const QModelIndex& proxyIndex, int role)
             return false;
         }
         return mixxx::trackHasStems(pTrackModel->getTrackLocation(
+                QIdentityProxyModel::mapToSource(proxyIndex)));
+    }
+    case Skull: {
+        if (pTrackModel == nullptr) {
+            return false;
+        }
+        return FavouriteTracks::instance()->skull(pTrackModel->getTrackLocation(
                 QIdentityProxyModel::mapToSource(proxyIndex)));
     }
     case Favourite: {
@@ -360,6 +368,27 @@ bool QmlLibraryTrackListModel::toggleFavourite(int row) {
     // (Track::setRating tells the lists and the decks, once the rating really changed)
     FavouriteTracks::instance()->ratingSet(pTrack->getLocation(), wasFavourite ? 0 : 1);
     return !wasFavourite;
+}
+
+bool QmlLibraryTrackListModel::toggleSkull(int row) {
+    auto* const pTrackModel = dynamic_cast<TrackModel*>(sourceModel());
+    if (pTrackModel == nullptr || row < 0 || row >= rowCount()) {
+        return false;
+    }
+    const QString location = pTrackModel->getTrackLocation(sourceModel()->index(row, 0));
+    const bool on = !FavouriteTracks::instance()->skull(location);
+    FavouriteTracks::instance()->setSkull(location, on);
+    return on;
+}
+
+void QmlLibraryTrackListModel::cycleMarks(int row) {
+    auto* const pTrackModel = dynamic_cast<TrackModel*>(sourceModel());
+    if (pTrackModel == nullptr || row < 0 || row >= rowCount()) {
+        return;
+    }
+    // For a drive that is not in the library yet, getTrack() imports the file
+    FavouriteTracks::instance()->cycleMarks(
+            pTrackModel->getTrack(sourceModel()->index(row, 0)));
 }
 
 TrackModel::Capabilities QmlLibraryTrackListModel::getCapabilities() const {

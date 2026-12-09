@@ -27,7 +27,7 @@ Item {
     property string failure: ""
     // The title stays out of the middle of the waveform (the play marker) and
     // out of the info chip
-    readonly property real titleMax: Math.max(40, Math.min(root.width * 0.46 - 36, root.width - (infoChip.visible ? infoChip.width : 0) - 46) - (root.loaded && favouriteControl.value > 0 ? 15 : 0))
+    readonly property real titleMax: Math.max(40, Math.min(root.width * 0.46 - 36, root.width - (infoChip.visible ? infoChip.width : 0) - 46) - (marks.visible ? marks.width + 3 : 0))
 
     Timer {
         id: failureTimer
@@ -60,8 +60,8 @@ Item {
         anchors.topMargin: 4
         height: 18
         radius: 9
-        // The star of a favourite track sits after the title, inside the chip
-        width: 2 + 14 + 5 + titleText.width + (favouriteStar.visible ? favouriteStar.width + 3 : 0) + 9
+        // The marks of the track (star, skull) sit after the title, inside the chip
+        width: 2 + 14 + 5 + titleText.width + (marks.visible ? marks.width + 3 : 0) + 9
         color: root.chipColor
 
         Rectangle {
@@ -106,17 +106,29 @@ Item {
             }
         }
 
-        // Favourite track (the star of the library, only shown when on)
-        Text {
-            id: favouriteStar
+        // The marks of the library (star = favourite, skull = dangerous to play), each only
+        // shown when on
+        Row {
+            id: marks
 
             anchors.left: titleText.right
             anchors.leftMargin: 3
             anchors.verticalCenter: parent.verticalCenter
-            color: Theme.favouriteColor
-            font.pixelSize: 12
-            text: "\u2605"
-            visible: root.loaded && favouriteControl.value > 0
+            spacing: 2
+            visible: root.loaded && (favouriteControl.value > 0 || skullControl.value > 0)
+
+            Text {
+                color: Theme.favouriteColor
+                font.pixelSize: 12
+                text: "\u2605"
+                visible: favouriteControl.value > 0
+            }
+            Text {
+                color: Theme.skullColor
+                font.pixelSize: 12
+                text: "\u2620"
+                visible: skullControl.value > 0
+            }
         }
     }
 
@@ -475,6 +487,13 @@ Item {
 
         group: root.group
         key: "favorite"
+    }
+
+    Mixxx.ControlProxy {
+        id: skullControl
+
+        group: root.group
+        key: "skull"
     }
 
     Mixxx.ControlProxy {

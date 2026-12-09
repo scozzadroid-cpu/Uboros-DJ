@@ -176,6 +176,30 @@ BaseTrackPlayerImpl::BaseTrackPlayerImpl(
                     m_pLoadedTrack->setRating(m_pLoadedTrack->getRating() > 0 ? 0 : 1);
                 }
             });
+    m_pSkull = std::make_unique<ControlObject>(
+            ConfigKey(getGroup(), "skull"), false);
+    m_pSkullToggle = std::make_unique<ControlPushButton>(
+            ConfigKey(getGroup(), "skull_toggle"));
+    connect(m_pSkullToggle.get(),
+            &ControlObject::valueChanged,
+            this,
+            [this](double value) {
+                if (value > 0 && m_pLoadedTrack) {
+                    const QString location = m_pLoadedTrack->getLocation();
+                    FavouriteTracks::instance()->setSkull(
+                            location, !FavouriteTracks::instance()->skull(location));
+                }
+            });
+    m_pFavoriteCycle = std::make_unique<ControlPushButton>(
+            ConfigKey(getGroup(), "favorite_cycle"));
+    connect(m_pFavoriteCycle.get(),
+            &ControlObject::valueChanged,
+            this,
+            [this](double value) {
+                if (value > 0 && m_pLoadedTrack) {
+                    FavouriteTracks::instance()->cycleMarks(m_pLoadedTrack);
+                }
+            });
     // A star set on this track from a list (or from the other deck: same file)
     connect(FavouriteTracks::instance(),
             &FavouriteTracks::changed,
@@ -591,6 +615,11 @@ void BaseTrackPlayerImpl::updateFavoriteControl() {
         favorite = state >= 0 ? state > 0 : pTrack->getRating() > 0;
     }
     m_pFavorite->forceSet(favorite ? 1.0 : 0.0);
+    if (m_pSkull) {
+        m_pSkull->forceSet(pTrack && FavouriteTracks::instance()->skull(pTrack->getLocation())
+                        ? 1.0
+                        : 0.0);
+    }
 }
 
 void BaseTrackPlayerImpl::disconnectLoadedTrack() {

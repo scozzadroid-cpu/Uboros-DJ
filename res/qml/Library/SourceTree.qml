@@ -260,28 +260,59 @@ Mixxx.LibrarySourceTree {
         }
     }
 
-    // The star: a favourite or not (no 1-5 votes), kept in the rating of the track
-    // (library/favouritetracks.h). Small, at the start of the row, almost invisible while
-    // it is off; a tap turns it on and off. The controller does it on the decks (FLX4:
-    // SHIFT + BEAT arrows) and on the highlighted row (SHIFT + MASTER CUE).
+    // The marks of a track: the star (a favourite or not, no 1-5 votes, kept in the rating of
+    // the track) and the skull (dangerous to play in an evening: good, but not for dancing;
+    // kept by file), both in library/favouritetracks.h. Small, at the start of the row, almost
+    // invisible while they are off; a tap on one turns it on and off. The controller goes
+    // through them in turn on the decks (FLX4: SHIFT + BEAT arrows: star, star and skull,
+    // none) and on the highlighted row (SHIFT + MASTER CUE).
     component FavouriteDelegate: LibraryComponent.Cell {
         id: starCell
 
         // (read for the cells of this column only)
         readonly property bool on: cellData.favourite === true
+        readonly property bool skullOn: cellData.skull === true
 
-        MouseArea {
-            anchors.fill: parent
-            onPressed: tableView.selectionModel.selectRow(row)
-            onClicked: tableView.model.toggleFavourite(row)
-        }
-        Text {
+        Row {
             anchors.centerIn: parent
-            text: starCell.on ? "\u2605" : "\u2606"
-            color: starCell.on ? Theme.favouriteColor : Theme.textMutedColor
-            opacity: starCell.on ? 1 : 0.3
-            font.family: Theme.fontFamily
-            font.pixelSize: Qt.platform.os === "android" ? 13 : 16
+            spacing: 0
+
+            Item {
+                height: starCell.height
+                width: starCell.width / 2
+
+                MouseArea {
+                    anchors.fill: parent
+                    onPressed: tableView.selectionModel.selectRow(row)
+                    onClicked: tableView.model.toggleFavourite(row)
+                }
+                Text {
+                    anchors.centerIn: parent
+                    text: starCell.on ? "\u2605" : "\u2606"
+                    color: starCell.on ? Theme.favouriteColor : Theme.textMutedColor
+                    opacity: starCell.on ? 1 : 0.3
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Qt.platform.os === "android" ? 13 : 16
+                }
+            }
+            Item {
+                height: starCell.height
+                width: starCell.width / 2
+
+                MouseArea {
+                    anchors.fill: parent
+                    onPressed: tableView.selectionModel.selectRow(row)
+                    onClicked: tableView.model.toggleSkull(row)
+                }
+                Text {
+                    anchors.centerIn: parent
+                    text: "\u2620"
+                    color: starCell.skullOn ? Theme.skullColor : Theme.textMutedColor
+                    opacity: starCell.skullOn ? 1 : 0.3
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Qt.platform.os === "android" ? 13 : 16
+                }
+            }
         }
     }
 
@@ -379,11 +410,11 @@ Mixxx.LibrarySourceTree {
         //     }
 
         // },
-        // The star (see FavouriteDelegate); clicking its header sorts the stars first.
-        // Keep it second: libraryColumnKinds in TrackList.qml follows this order.
+        // The star and the skull (see FavouriteDelegate); clicking its header sorts the stars
+        // first. Keep it second: libraryColumnKinds in TrackList.qml follows this order.
         Mixxx.TrackListColumn {
             label: "\u2605"
-            preferredWidth: Qt.platform.os === "android" ? 22 : 30
+            preferredWidth: Qt.platform.os === "android" ? 44 : 56
 
             columnIdx: Mixxx.TrackListColumn.SQLColumns.Rating
             delegate: FavouriteDelegate { }

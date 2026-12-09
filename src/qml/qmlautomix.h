@@ -73,7 +73,7 @@ class QmlAutoMix : public QObject {
     Q_INVOKABLE void setPlaylistSelected(const QString& key, bool selected);
     /// The same for a group of keys at once (one change, one replacement of the waiting track)
     Q_INVOKABLE void setKeysSelected(const QStringList& keys, bool selected);
-    /// Back to the whole library
+    /// Back to all the tracks of the USB drives
     Q_INVOKABLE void clearPlaylists();
 
   signals:

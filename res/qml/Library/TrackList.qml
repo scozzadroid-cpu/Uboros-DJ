@@ -77,7 +77,7 @@ Rectangle {
         key: "favourite_selected"
         onValueChanged: (value) => {
             if (value > 0 && root.visible)
-                view.toggleFavouriteOfSelection();
+                view.cycleMarksOfSelection();
         }
     }
 
@@ -290,13 +290,14 @@ Rectangle {
             Mixxx.PlayerManager.loadLocationUrlIntoNextAvailableDeck(urls[0], play);
         }
 
-        // The star of the highlighted row on or off (the controller: FLX4 SHIFT + MASTER CUE)
-        function toggleFavouriteOfSelection() {
+        // The marks of the highlighted row in turn: none, star, star and skull, none (the
+        // controller: FLX4 SHIFT + MASTER CUE)
+        function cycleMarksOfSelection() {
             const selected = this.selectionModel.selectedIndexes;
             if (selected.length == 0 || !this.model)
                 return ;
 
-            this.model.toggleFavourite(selected[0].row);
+            this.model.cycleMarks(selected[0].row);
         }
 
         function loadSelectedTrack(group, play) {

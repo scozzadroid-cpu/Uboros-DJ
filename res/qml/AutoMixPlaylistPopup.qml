@@ -6,12 +6,13 @@ import QtQuick.Layouts
 import "Theme"
 
 // Where Auto Mix may pick from: opened by a long press on the AUTO MIX button.
-// "All tracks" (nothing ticked) or any mix of: the favourites (the star), playlists of the
-// app and, for each USB drive that is connected, the whole drive or its playlists. The
-// sources are in groups (Playlists, one per drive) that open and close with a tap on the
-// title; the box of a title ticks or clears the whole group. All the ticked sources are
-// one pool, Auto Mix does not have to finish one before the next. When the pool is used up
-// it goes back to all tracks by itself (AutoMixNotice warns first).
+// For now Auto Mix picks from the tracks of USB drives only (they are analysed and better
+// kept than the phone's). Nothing ticked = all the tracks of the drives; or any mix of, for
+// each drive that is connected, the whole drive or its playlists. The sources are in groups
+// (one per drive) that open and close with a tap on the title; the box of a title ticks or
+// clears the whole group. All the ticked sources are one pool, Auto Mix does not have to
+// finish one before the next. When the pool is used up it goes back to all the tracks of
+// the drives by itself (AutoMixNotice warns first).
 // The choice lives while the app runs.
 Popup {
     id: root
@@ -105,14 +106,24 @@ Popup {
                 onClicked: root.close()
             }
         }
-        // All tracks = nothing ticked
+        // All the tracks of the drives = nothing ticked
         Skin.AutoMixPlaylistRow {
             Layout.fillWidth: true
             checked: root.chosen.length === 0
-            name: qsTr("All tracks")
+            name: qsTr("All USB tracks")
             detail: ""
 
             onToggled: Mixxx.AutoMix.clearPlaylists()
+        }
+        // No drive: nothing to pick from
+        Text {
+            Layout.fillWidth: true
+            color: Theme.textMutedColor
+            font.family: Theme.fontFamily
+            font.pixelSize: 12
+            text: qsTr("Plug in a USB drive: Auto Mix picks from its tracks only.")
+            visible: root.rows.length === 0
+            wrapMode: Text.WordWrap
         }
         ListView {
             id: list
@@ -242,7 +253,7 @@ Popup {
             color: Theme.textMutedColor
             font.family: Theme.fontFamily
             font.pixelSize: 11
-            text: qsTr("Any track of what is ticked, in any order. When they run out: all tracks again, with a notice.")
+            text: qsTr("Any track of what is ticked, in any order. When they run out: all the tracks of the drive again, with a notice.")
             visible: root.chosen.length > 0
             wrapMode: Text.WordWrap
         }

@@ -427,7 +427,7 @@ ApplicationWindow {
                     onPressAndHold: autoMixPlaylistPopup.open()
 
                     Rectangle {
-                        // Playlists chosen (not the whole library): a green dot
+                        // A choice made (not all the tracks of the drives): a green dot
                         anchors.right: parent.right
                         anchors.rightMargin: 5
                         anchors.top: parent.top

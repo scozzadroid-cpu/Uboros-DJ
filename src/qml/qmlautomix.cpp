@@ -41,6 +41,18 @@ const QString kPlaylistPrefix = QStringLiteral("pl:");
 const QString kDrivePrefix = QStringLiteral("usb:");
 const QString kDriveDelimiter = QStringLiteral("-->");
 
+// For now Auto Mix picks from the tracks of USB drives only (09/12/2026, the DJ's decision: they
+// are analysed and better kept than the ones on the phone). On Android a drive is mounted as
+// /storage/<volume>; /storage/emulated is the phone itself. Other platforms: no restriction.
+#ifdef Q_OS_ANDROID
+const QString kDriveTracksSql = QStringLiteral(
+        "track_locations.location LIKE '/storage/%' "
+        "AND track_locations.location NOT LIKE '/storage/emulated/%' "
+        "AND track_locations.location NOT LIKE '/storage/self/%'");
+#else
+const QString kDriveTracksSql = QStringLiteral("1");
+#endif
+
 /// A piece of SQL with its values (positional ?), so that no name of a file or a drive is
 /// ever written in the text of the query
 struct Condition {
@@ -386,39 +398,6 @@ QVariantList QmlAutoMix::availableSources() {
     Library* pLibrary = QmlLibraryProxy::get();
     QSqlDatabase database = pLibrary->trackCollectionManager()->internalCollection()->database();
 
-    // The tracks with the star
-    QSqlQuery favourites(database);
-    if (favourites.exec(QStringLiteral(
-                "SELECT COUNT(*) FROM library WHERE rating>0 AND mixxx_deleted=0")) &&
-            favourites.next()) {
-        addItem(kFavouritesKey,
-                QChar(0x2605) + QStringLiteral(" ") + tr("Favourites"),
-                favourites.value(0).toInt(),
-                QString());
-    }
-
-    // The playlists of the DJ (hidden=0: not the Auto DJ queue or the set logs)
-    QSqlQuery query(database);
-    if (!query.exec(QStringLiteral(
-                "SELECT p.id, p.name, (SELECT COUNT(*) FROM PlaylistTracks pt "
-                "JOIN library l ON l.id=pt.track_id "
-                "WHERE pt.playlist_id=p.id AND l.mixxx_deleted=0) "
-                "FROM Playlists p WHERE p.hidden=0 ORDER BY p.name COLLATE NOCASE"))) {
-        kLogger.warning() << "Playlist query failed" << query.lastError();
-    } else {
-        bool header = false;
-        while (query.next()) {
-            if (!header) {
-                addHeader(QStringLiteral("playlists"), tr("Playlists"));
-                header = true;
-            }
-            addItem(kPlaylistPrefix + QString::number(query.value(0).toInt()),
-                    query.value(1).toString(),
-                    query.value(2).toInt(),
-                    QStringLiteral("playlists"));
-        }
-    }
-
     // The USB drives that are connected: the whole drive and each playlist of it
     struct DriveItem {
         QString key;
@@ -563,7 +542,7 @@ void QmlAutoMix::reconsiderNext() {
     }
     const QString waiting = pNext->loadedLocation;
     // Nothing fits in the chosen playlists (yet): the waiting track stays and the
-    // usual fallback to the whole library happens when the next one is chosen
+    // usual fallback to all the tracks of the drives happens when the next one is chosen
     if (loadNextTrack(pPlaying, pNext, false)) {
         kLogger.info() << "Chosen playlists changed: replacing the waiting track" << waiting;
         m_usedLocations.remove(waiting);
@@ -710,13 +689,14 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) 
             pLibrary->trackCollectionManager()->internalCollection()->database();
     QList<Choice> choices;
     const int maxKeyShift = keySyncArmed() ? kMaxKeyShift : 0;
-    // The tracks that fit, from the chosen playlists or from the whole library
+    // The tracks that fit, from the chosen playlists or from all the tracks of the drives
     const auto collect = [&](bool onlyChosenPlaylists) {
         QString sql = QStringLiteral(
                 "SELECT track_locations.location, library.bpm, library.key_id "
                 "FROM library JOIN track_locations ON library.location=track_locations.id "
                 "WHERE library.mixxx_deleted=0 AND track_locations.fs_deleted=0 "
-                "AND library.played=0 AND library.bpm>0");
+                "AND library.played=0 AND library.bpm>0 AND ");
+        sql += kDriveTracksSql;
         Condition condition;
         if (onlyChosenPlaylists) {
             condition = chosenTracksCondition(m_choices, QStringLiteral("library"));
@@ -801,7 +781,7 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) 
         }
     };
     // Chosen playlists first: the whole pool at once, not one after the other.
-    // When no track is left in them (or none fits), back to the whole library.
+    // When no track is left in them (or none fits), back to all the tracks of the drives.
     // The screen is told now, while the playing track still has a long way to
     // go, so the music never stops and the change is not a surprise
     bool leftChosenPlaylists = false;
@@ -816,11 +796,22 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) 
         m_choices.clear();
         emit playlistsChanged();
         emit playlistsExhausted();
-        kLogger.info() << "No track left in the chosen playlists: whole library";
+        kLogger.info() << "No track left in the chosen playlists: all tracks of the drives";
     }
     if (choices.isEmpty()) {
         if (allowFallback) {
-            setStatus(tr("Auto Mix: no compatible track left"));
+            QSqlQuery count(database);
+            const bool drivesHaveTracks = !count.exec(QStringLiteral(
+                                                  "SELECT COUNT(*) FROM library JOIN track_locations "
+                                                  "ON library.location=track_locations.id "
+                                                  "WHERE library.mixxx_deleted=0 "
+                                                  "AND track_locations.fs_deleted=0 "
+                                                  "AND library.bpm>0 AND ") +
+                                                  kDriveTracksSql) ||
+                    (count.next() && count.value(0).toInt() > 0);
+            setStatus(drivesHaveTracks
+                            ? tr("Auto Mix: no compatible track left")
+                            : tr("Auto Mix: plug in a USB drive (it picks from USB tracks only)"));
         }
         return false;
     }

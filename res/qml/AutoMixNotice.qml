@@ -5,7 +5,7 @@ import QtQuick.Controls.Basic
 import "Theme"
 
 // Warning on screen when Auto Mix has no track left in the chosen playlists and goes
-// back to all tracks. Sent when the next track is picked, long before the transition: the
+// back to all the tracks of the USB drive. Sent when the next track is picked, long before the transition: the
 // music never stops. A touch closes it; it takes no focus and is gone after 9 s.
 Popup {
     id: root
@@ -40,7 +40,7 @@ Popup {
             color: Theme.white
             font.family: Theme.fontFamily
             font.pixelSize: 15
-            text: qsTr("No suitable track left: from now on it picks from all tracks.")
+            text: qsTr("No suitable track left: from now on it picks from all the tracks of the USB drive.")
             width: root.availableWidth
             wrapMode: Text.WordWrap
         }

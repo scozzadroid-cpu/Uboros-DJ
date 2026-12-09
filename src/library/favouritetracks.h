@@ -3,8 +3,11 @@
 #include <QHash>
 #include <QMutex>
 #include <QObject>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QString>
+
+#include "track/track_decl.h"
 
 /// The "star" of the Ubøros library: a track is a favourite or it is not (no 1-5 votes).
 /// It is kept in the rating of the track (`library.rating`: 0 = no star, anything above =
@@ -16,8 +19,14 @@
 /// by location its tracks still show their star once they have been starred. Track::setRating
 /// keeps it up to date, so any change of a rating, from wherever it comes, reaches the lists.
 ///
+/// The SKULL is the other mark of a track (09/12/2026): a song that is dangerous to play in an
+/// evening, good but not for dancing. It is not a rating: it is kept apart, by file location, in
+/// the table `uboros_skull` of the library database, so that it never mixes with the stars of
+/// rekordbox or of the files. A track may have the star, the skull, both or none.
+///
 /// Thread safe: Track::setRating can run on any thread; changed() is a queued notification
-/// for the objects that live in the main thread.
+/// for the objects that live in the main thread. The skull is written to the database from the
+/// main thread (a call from another thread is handed over to it).
 class FavouriteTracks : public QObject {
     Q_OBJECT
   public:
@@ -34,6 +43,16 @@ class FavouriteTracks : public QObject {
     /// A rating was set on the track with this location (Track::setRating).
     void ratingSet(const QString& location, int rating);
 
+    /// The skull of the file with this location
+    bool skull(const QString& location) const;
+    /// Puts the skull on the file or takes it off (saved at once; changed() follows)
+    void setSkull(const QString& location, bool on);
+
+    /// The marks of a track in turn, the way the controller does it (SHIFT + BEAT): none ->
+    /// star -> star and skull -> none. With a skull alone (set from the touch screen) the next
+    /// one clears it. Returns what the track has now: bit 0 = star, bit 1 = skull.
+    int cycleMarks(const TrackPointer& pTrack);
+
   signals:
     void changed();
 
@@ -42,5 +61,7 @@ class FavouriteTracks : public QObject {
 
     mutable QMutex m_mutex;
     QHash<QString, bool> m_state;
+    QSet<QString> m_skulls;
+    QSqlDatabase m_database;
     bool m_loaded = false;
 };

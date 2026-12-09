@@ -53,6 +53,8 @@ QtObject {
     property color eqMidColor: white
     // The star (favourite) of a track
     property color favouriteColor: "#ffd24a"
+    // The skull of a track: dangerous to play in an evening (good, but not for dancing)
+    property color skullColor: "#ff6b6b"
     property color gainKnobColor: blue
     property color green: "#85c85b"
     // Frame behind the knobs: the surface of the profile (was a neutral #262626)

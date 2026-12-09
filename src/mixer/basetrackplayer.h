@@ -234,9 +234,15 @@ class BaseTrackPlayerImpl : public BaseTrackPlayer {
     std::unique_ptr<ControlPushButton> m_pStarsUp;
     std::unique_ptr<ControlPushButton> m_pStarsDown;
     // The star (favourite) of the loaded track: `favorite` says whether it has one,
-    // `favorite_toggle` turns it on and off (controller: FLX4 SHIFT + BEAT arrows)
+    // `favorite_toggle` turns it on and off (the controller uses `favorite_cycle`, below)
     std::unique_ptr<ControlObject> m_pFavorite;
     std::unique_ptr<ControlPushButton> m_pFavoriteToggle;
+    // The skull (library/favouritetracks.h): `skull` says whether the track has one,
+    // `skull_toggle` turns it on and off, `favorite_cycle` goes through the marks in turn
+    // (none -> star -> star and skull -> none; controller: FLX4 SHIFT + BEAT arrows)
+    std::unique_ptr<ControlObject> m_pSkull;
+    std::unique_ptr<ControlPushButton> m_pSkullToggle;
+    std::unique_ptr<ControlPushButton> m_pFavoriteCycle;
 
     std::unique_ptr<ControlObject> m_pUpdateReplayGainFromPregain;
 
