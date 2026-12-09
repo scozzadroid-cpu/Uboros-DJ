@@ -28,10 +28,14 @@ Rectangle {
         return match ? match[1] : "";
     }
 
+    // The strip under the artist for the state chips (MASTER, SYNC, MT, STEMS ...): the
+    // chips used to share the artist row and cut its name short (09/12/2026)
+    readonly property int chipStrip: 14
+
     border.width: 1
     border.color: Theme.deckLineColor
     radius: Theme.radiusMedium
-    height: 56
+    height: 56 + 10
 
     // Deck color stripe on the left edge
     Rectangle {
@@ -49,10 +53,10 @@ Rectangle {
     Image {
         id: coverArt
 
-        anchors.top: parent.top
+        anchors.verticalCenter: parent.verticalCenter
         anchors.left: parent.left
-        anchors.bottom: parent.bottom
-        anchors.margins: 5
+        anchors.leftMargin: 5
+        height: 46
         width: height
         source: root.currentTrack ? root.currentTrack.coverArtUrl : ""
         sourceSize.width: 160
@@ -309,6 +313,7 @@ Rectangle {
         anchors.left: coverArt.right
         anchors.right: root.right
         anchors.verticalCenter: root.verticalCenter
+        anchors.verticalCenterOffset: -root.chipStrip / 2
         anchors.margins: 5
         height: 1
         color: root.lineColor
@@ -322,11 +327,11 @@ Rectangle {
 
         visible: progress >= 0 && trackLoadedControl.value != 0
         z: 1
-        anchors.right: infoBarHSeparator1.left
-        anchors.rightMargin: 6
-        anchors.verticalCenter: infoBarArtist.verticalCenter
-        height: analysisText.implicitHeight + 4
-        width: analysisText.implicitWidth + 12
+        anchors.left: infoBarVSeparator.left
+        anchors.bottom: root.bottom
+        anchors.bottomMargin: 3
+        height: analysisText.implicitHeight + 2
+        width: analysisText.implicitWidth + 10
         radius: height / 2
         color: Theme.darkGray2
         border.width: 1
@@ -338,11 +343,22 @@ Rectangle {
             anchors.centerIn: parent
             text: qsTr("Analyzing %1%").arg(Math.round(analysisBadge.progress * 100))
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.textFontPixelSize - 3
+            font.pixelSize: Theme.textFontPixelSize - 5
             font.weight: Theme.weightLabel
             font.features: Theme.numericFeatures
             color: Theme.white
         }
+    }
+
+    // Bottom of the rows of text (artist, time, rate): the chip strip is under it
+    Item {
+        id: lowerEdge
+
+        anchors.left: root.left
+        anchors.right: root.right
+        anchors.bottom: root.bottom
+        anchors.bottomMargin: 5 + root.chipStrip
+        height: 1
     }
 
     Skin.EmbeddedText {
@@ -352,8 +368,7 @@ Rectangle {
         anchors.top: infoBarVSeparator.bottom
         anchors.left: infoBarVSeparator.left
         anchors.right: infoBarHSeparator1.left
-        anchors.bottom: infoBarHSeparator1.bottom
-        anchors.rightMargin: statusChips.visible ? statusChips.width + 10 : 0
+        anchors.bottom: lowerEdge.bottom
         horizontalAlignment: Text.AlignLeft
         font.weight: Theme.weightBody
         font.pixelSize: Theme.textFontPixelSize - 1
@@ -361,16 +376,16 @@ Rectangle {
         elide: Text.ElideRight
     }
 
-    // Deck state like the CDJ display, in the free space of the artist row:
-    // shown only when on (MASTER, SYNC, MT, Q), so the artist keeps the room
+    // Deck state like the CDJ display, on a row of its own under the artist (small chips):
+    // shown only when on (MASTER, SYNC, MT, Q)
     Row {
         id: statusChips
 
         visible: trackLoadedControl.value != 0 && !analysisBadge.visible
-        anchors.right: infoBarHSeparator1.left
-        anchors.rightMargin: 6
-        anchors.verticalCenter: infoBarArtist.verticalCenter
-        spacing: 3
+        anchors.left: infoBarVSeparator.left
+        anchors.bottom: root.bottom
+        anchors.bottomMargin: 3
+        spacing: 2
 
         // The star (favourite) of the loaded track: shown only when it is on, so it takes no
         // room otherwise. The controller turns it on (FLX4: SHIFT + BEAT arrow of the deck);
@@ -709,7 +724,7 @@ Rectangle {
         property real ratio: ((rateRatioControl.value - 1) * 100).toPrecision(2)
 
         anchors.top: infoBarVSeparator.bottom
-        anchors.bottom: infoBarHSeparator1.bottom
+        anchors.bottom: lowerEdge.bottom
         width: root.rightColumnWidth
         anchors.right: root.right
         anchors.rightMargin: 5
@@ -772,7 +787,7 @@ Rectangle {
         property bool blink: false
 
         anchors.top: infoBarVSeparator.bottom
-        anchors.bottom: infoBarHSeparator1.bottom
+        anchors.bottom: lowerEdge.bottom
         anchors.right: infoBarHSeparator2.left
         width: root.keyColumnWidth
         text: {

@@ -13,9 +13,9 @@ Rectangle {
 
     visible: active
 
-    implicitHeight: 15
-    implicitWidth: chipText.implicitWidth + 6
-    radius: 3
+    implicitHeight: 12
+    implicitWidth: chipText.implicitWidth + 5
+    radius: 2.5
     color: active ? Qt.darker(tint, 2.6) : "transparent"
     border.width: 1
     border.color: active ? tint : Qt.rgba(1, 1, 1, 0.14)
@@ -24,7 +24,7 @@ Rectangle {
         id: chipText
 
         anchors.centerIn: parent
-        font.pixelSize: 9
+        font.pixelSize: 8
         font.weight: Theme.weightLabel
         color: root.active ? root.tint : Qt.rgba(1, 1, 1, 0.28)
     }
