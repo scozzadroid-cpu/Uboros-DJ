@@ -207,6 +207,20 @@ class RekordboxFeature : public BaseExternalLibraryFeature {
     bool driveFullyPrepared(const QString& devicePlaylist);
     QElapsedTimer m_recordCheckTimer;
     bool m_recordCheckScheduled = false;
+
+    // Progress that survives an interrupted preparation (09/12/2026): a track is "prepared" when it
+    // is in the library with its waveform, its grid measured against the audio and nothing left to
+    // store on the drive. Its stamp (see RekordboxPlaylistModel::preparedStamp) is then written to
+    // the settings FILE, so the next start leaves it alone even if this preparation never ended
+    // (the app killed, the drive unplugged by a hub drop): the next one only does what is missing.
+    // Before, the stamps lived in memory only and every restart began again with all the tracks.
+    // Stamps of the tracks imported in this pass that are not prepared yet: location -> stamp
+    QHash<QString, QString> m_importStamps;
+    // Tracks of the drive that were already prepared when this pass began (library state)
+    QSet<QString> m_readyLocations;
+    QTimer m_stampTimer;
+    void stampPreparedTracks();
+    void scheduleStamping();
     // Measurement of the current preparation (logged when it is over)
     QElapsedTimer m_prepTimer;
     qint64 m_prepWorkMs = 0;

@@ -2600,6 +2600,8 @@ RekordboxFeature::RekordboxFeature(
             &QTimer::timeout,
             this,
             &RekordboxFeature::preanalyzeNextBatch);
+    m_stampTimer.setSingleShot(true);
+    connect(&m_stampTimer, &QTimer::timeout, this, &RekordboxFeature::stampPreparedTracks);
     m_exportPool.setMaxThreadCount(1);
     m_exportTimer.setSingleShot(true);
     connect(&m_exportTimer,
@@ -3217,6 +3219,28 @@ void RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
     m_prepImported = 0;
     m_prepUnchanged = 0;
     m_prepNeedsExport = false;
+    m_importStamps.clear();
+    m_readyLocations.clear();
+    {
+        // What the library already holds as prepared: the grid measured against the audio and the
+        // waveform. A stamp alone is not enough: loading a track from the drive imports it again.
+        QSqlQuery ready(m_pTrackCollection->database());
+        ready.prepare(
+                "SELECT tl.location FROM library JOIN track_locations tl ON tl.id=library.location"
+                " WHERE library.mixxx_deleted=0 AND (library.beats_sub_version LIKE :aligned"
+                " OR library.beats_sub_version=:unsure) AND EXISTS (SELECT 1 FROM track_analysis"
+                " WHERE track_analysis.track_id=library.id AND track_analysis.type=:type)");
+        ready.bindValue(":aligned", QString(mixxx::rekordboxconstants::alignedPrefix + QChar('%')));
+        ready.bindValue(":unsure", mixxx::rekordboxconstants::unsureSubversion);
+        ready.bindValue(":type", AnalysisDao::TYPE_WAVEFORM);
+        if (ready.exec()) {
+            while (ready.next()) {
+                m_readyLocations.insert(ready.value(0).toString());
+            }
+        } else {
+            LOG_FAILED_QUERY(ready);
+        }
+    }
     m_pPreanalysisModel->setPlaylist(devicePlaylist);
     m_pPreanalysisModel->select();
     m_preanalysisRow = 0;
@@ -3332,7 +3356,9 @@ void RekordboxFeature::preanalyzeNextBatchImpl() {
                         m_pPreanalysisModel->getTrackLocation(index).toUtf8(),
                         QCryptographicHash::Md5)
                                             .toHex()));
-        if (!preparedStamp.isEmpty() && m_pConfig->getValueString(preparedKey) == preparedStamp) {
+        const QString trackLocation = m_pPreanalysisModel->getTrackLocation(index);
+        if (!preparedStamp.isEmpty() && m_pConfig->getValueString(preparedKey) == preparedStamp &&
+                m_readyLocations.contains(trackLocation)) {
             m_prepUnchanged++;
             continue;
         }
@@ -3366,14 +3392,10 @@ void RekordboxFeature::preanalyzeNextBatchImpl() {
                 }
             }
             m_preanalysisTracks.append(AnalyzerScheduledTrack(pTrack->getId()));
-            // Prepared: its waveform is in the library and nothing waits to be stored
-            // on the drive. The next start leaves it alone (see above).
-            if (!preparedStamp.isEmpty() && !m_exportQueued.contains(pTrack->getId()) &&
-                    !analysisDao
-                             .getAnalysisFileRefsForTrackByType(
-                                     pTrack->getId(), AnalysisDao::TYPE_WAVEFORM)
-                             .isEmpty()) {
-                m_pConfig->setValue(preparedKey, preparedStamp);
+            // Prepared later, when its grid has been measured and nothing waits to be stored
+            // on the drive (stampPreparedTracks): the next start then leaves it alone.
+            if (!preparedStamp.isEmpty()) {
+                m_importStamps.insert(trackLocation, preparedStamp);
             }
         }
     }
@@ -3397,6 +3419,7 @@ void RekordboxFeature::preanalyzeNextBatchImpl() {
         emit m_pLibrary->analyzeTracks(m_preanalysisTracks);
     }
     m_preanalysisTracks.clear();
+    scheduleStamping();
     // Analyses made before that are not on the device yet
     if (!m_exportQueue.isEmpty() && !m_exportTimer.isActive()) {
         qInfo() << "Device analysis:" << m_exportQueue.size()
@@ -3499,11 +3522,75 @@ void RekordboxFeature::recordPreparedDrives(bool exportImpossible) {
     }
 }
 
+// At most every 10 s while the work goes on (an analysed track or a finished export asks for it)
+void RekordboxFeature::scheduleStamping() {
+    if (m_importStamps.isEmpty() || m_stampTimer.isActive()) {
+        return;
+    }
+    m_stampTimer.start(10000);
+}
+
+// Remembers, in the settings file, the tracks of this pass that are prepared now: in the library
+// with the waveform, the grid measured against the audio (aligned or "unsure") and nothing left to
+// store on the drive. One query over the tracks that came from a drive.
+void RekordboxFeature::stampPreparedTracks() {
+    if (m_importStamps.isEmpty()) {
+        return;
+    }
+    QSqlQuery query(m_pTrackCollection->database());
+    query.prepare(
+            "SELECT tl.location, library.id, library.beats_sub_version,"
+            " (SELECT COUNT(*) FROM track_analysis WHERE"
+            "  track_analysis.track_id=library.id AND track_analysis.type=:type)"
+            " FROM library JOIN track_locations tl ON tl.id=library.location"
+            " WHERE library.mixxx_deleted=0 AND library.beats_sub_version LIKE :rekordbox");
+    query.bindValue(":type", AnalysisDao::TYPE_WAVEFORM);
+    query.bindValue(":rekordbox", QString(mixxx::rekordboxconstants::beatsSubversion + QChar('%')));
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query);
+        return;
+    }
+    const TrackId writing = m_exportWriteTrack ? m_exportWriteTrack->getId() : TrackId();
+    int stamped = 0;
+    while (query.next()) {
+        const auto it = m_importStamps.constFind(query.value(0).toString());
+        if (it == m_importStamps.constEnd()) {
+            continue;
+        }
+        const TrackId trackId(query.value(1));
+        if (mixxx::rekordboxconstants::needsAlignment(query.value(2).toString()) ||
+                query.value(3).toInt() <= 0 || m_exportQueued.contains(trackId) ||
+                trackId == writing) {
+            continue; // not prepared yet: asked again when something more is done
+        }
+        // (copies: the entry is removed below)
+        const QString location = it.key();
+        const QString stamp = it.value();
+        const ConfigKey key(QStringLiteral("[RekordboxPrepared]"),
+                QString::fromLatin1(QCryptographicHash::hash(
+                        location.toUtf8(), QCryptographicHash::Md5)
+                                            .toHex()));
+        m_pConfig->setValue(key, stamp);
+        m_importStamps.remove(location);
+        ++stamped;
+    }
+    if (stamped > 0) {
+        // Android kills the app without saving the settings
+        m_pConfig->save();
+        qInfo() << "USB cache:" << stamped << "track(s) prepared and remembered,"
+                << m_importStamps.size() << "still to do";
+    }
+    if (!m_importStamps.isEmpty()) {
+        scheduleStamping();
+    }
+}
+
 void RekordboxFeature::onTrackAnalyzerProgress(TrackId trackId, AnalyzerProgress progress) {
     if (progress < kAnalyzerProgressDone || !trackId.isValid()) {
         return;
     }
     onTracksChanged(QSet<TrackId>{trackId});
+    scheduleStamping();
 }
 
 void RekordboxFeature::onTracksChanged(const QSet<TrackId>& trackIds) {
@@ -3576,6 +3663,7 @@ void RekordboxFeature::exportNextAnalysesImpl() {
             }
         }
         m_exportWriteTrack.reset();
+        scheduleStamping();
         if (result == mixxx::deviceanalysis::ExportResult::Failed) {
             qWarning() << "Device analysis: write error (drive unplugged or"
                           " damaged?), no more analyses stored on the device";
