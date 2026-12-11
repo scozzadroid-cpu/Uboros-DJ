@@ -39,6 +39,9 @@ enum Uniform {
     kInvDevicePixelRatio,
     kHalfPixelSize,
     kLength,
+    kLowCurve,
+    kMidCurve,
+    kHighCurve,
 };
 
 class WaveformFilteredGpuMaterial : public Material {
@@ -78,6 +81,9 @@ class WaveformFilteredGpuMaterial : public Material {
                 float,
                 float,
                 float,
+                float,
+                float,
+                float,
                 float>({"ubuf.matrix",
                 "ubuf.lowColor",
                 "ubuf.midColor",
@@ -95,7 +101,10 @@ class WaveformFilteredGpuMaterial : public Material {
                 "ubuf.highGain",
                 "ubuf.invDevicePixelRatio",
                 "ubuf.halfPixelSize",
-                "ubuf.waveformLength"});
+                "ubuf.waveformLength",
+                "ubuf.lowCurve",
+                "ubuf.midCurve",
+                "ubuf.highCurve"});
         return set;
     }
 
@@ -307,6 +316,9 @@ bool WaveformRendererFilteredGpu::preprocessInner() {
     material.setUniform(kInvDevicePixelRatio, 1.f / devicePixelRatio);
     material.setUniform(kHalfPixelSize, 0.5f / devicePixelRatio);
     material.setUniform(kLength, static_cast<float>(length));
+    material.setUniform(kLowCurve, m_bandCurve[0]);
+    material.setUniform(kMidCurve, m_bandCurve[1]);
+    material.setUniform(kHighCurve, m_bandCurve[2]);
     markDirtyMaterial();
     return true;
 }

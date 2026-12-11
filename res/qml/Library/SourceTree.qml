@@ -7,7 +7,7 @@ import "Harmony.js" as Harmony
 Mixxx.LibrarySourceTree {
     id: root
 
-    // Harmonic hints, better than a CDJ: the Key and Bpm columns are
+    // Harmonic hints: the Key and Bpm columns are
     // highlighted when the track can be mixed with the reference deck, i.e.
     // the sync leader if it plays, otherwise the first deck that plays.
     component DeckState: QtObject {
@@ -73,7 +73,8 @@ Mixxx.LibrarySourceTree {
         return null;
     }
     readonly property var referenceKey: referenceDeck ? Harmony.fromChromaticKey(referenceDeck.key.value) : null
-    readonly property color playedTextColor: "#6f8fb0"
+    // (Stage: a neutral gray, the profile has no tinted grays)
+    readonly property color playedTextColor: Theme.isStage ? "#8f8f8f" : "#6f8fb0"
     readonly property real referenceBpm: referenceDeck ? referenceDeck.bpm.value : 0
 
     // Matching (Club): the tracks that fit the deck that plays (the sync
@@ -136,8 +137,8 @@ Mixxx.LibrarySourceTree {
         id: cell
         readonly property var caps: capabilities
         // Tracks already played in this session: dimmer text, like the
-        // history colour of a CDJ browser
-        readonly property color baseTextColor: played ? root.playedTextColor : Theme.textColor
+        // history colour of a player's browser. Stage: white on the selected (blue) row
+        readonly property color baseTextColor: Theme.isStage && selected ? Theme.white : (played ? root.playedTextColor : Theme.textColor)
         property color textColor: baseTextColor
         property bool textBold: false
         // FIXME: https://bugreports.qt.io/browse/QTBUG-111789
@@ -171,10 +172,11 @@ Mixxx.LibrarySourceTree {
         Text {
             id: value
             anchors.fill: parent
-            anchors.leftMargin: Qt.platform.os === "android" ? 6 : 15
+            anchors.leftMargin: Theme.isStage ? 8 : (Qt.platform.os === "android" ? 6 : 15)
             anchors.rightMargin: 4
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.trackFontSize
+            // Stage: 16 dp text in rows of 30 dp (see TrackList.qml)
+            font.pixelSize: Theme.isStage ? 16 : Theme.trackFontSize
             // Columns of numbers (BPM, year, bitrate, duration) line up
             font.features: Theme.numericFeatures
             text: display ?? ""
@@ -238,10 +240,15 @@ Mixxx.LibrarySourceTree {
         Rectangle {
             // (read for the cells of this column only)
             visible: cellData.has_stems
-            anchors.centerIn: parent
+            // Stage: at the start of the cell, square (the end of the column is where the LOAD
+            // buttons of the selected row go, see TrackList.qml)
+            anchors.centerIn: Theme.isStage ? undefined : parent
+            anchors.verticalCenter: Theme.isStage ? parent.verticalCenter : undefined
+            anchors.left: Theme.isStage ? parent.left : undefined
+            anchors.leftMargin: Theme.isStage ? 8 : 0
             width: stemsLabel.implicitWidth + 10
             height: stemsLabel.implicitHeight + 2
-            radius: Theme.radiusSmall - 1
+            radius: Theme.isStage ? 1 : Theme.radiusSmall - 1
             color: "#1f4a2a"
             border.width: 1
             border.color: "#4ee04e"
@@ -292,7 +299,7 @@ Mixxx.LibrarySourceTree {
                     color: starCell.on ? Theme.favouriteColor : Theme.textMutedColor
                     opacity: starCell.on ? 1 : 0.3
                     font.family: Theme.fontFamily
-                    font.pixelSize: Qt.platform.os === "android" ? 13 : 16
+                    font.pixelSize: Theme.isStage ? 17 : (Qt.platform.os === "android" ? 13 : 16)
                 }
             }
             Item {
@@ -310,7 +317,7 @@ Mixxx.LibrarySourceTree {
                     color: starCell.skullOn ? Theme.skullColor : Theme.textMutedColor
                     opacity: starCell.skullOn ? 1 : 0.3
                     font.family: Theme.fontFamily
-                    font.pixelSize: Qt.platform.os === "android" ? 13 : 16
+                    font.pixelSize: Theme.isStage ? 17 : (Qt.platform.os === "android" ? 13 : 16)
                 }
             }
         }

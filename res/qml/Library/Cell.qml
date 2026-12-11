@@ -33,7 +33,8 @@ Rectangle {
     // with a line above and below, while the cursor is on the track list, and
     // dim while it is on the sources
     readonly property bool cursorOnList: tableView.controllerFocus
-    readonly property color rowColor: row % 2 == 0 ? Theme.sunkenBackgroundColor : Theme.backgroundColor
+    // Stage: black and gray rows in turn, like the lists of a stand-alone player's screen
+    readonly property color rowColor: Theme.isStage ? (row % 2 == 0 ? Theme.stageBlack : Theme.stageTab) : (row % 2 == 0 ? Theme.sunkenBackgroundColor : Theme.backgroundColor)
 
     color: selected ? (cursorOnList ? Theme.accent : Qt.tint(rowColor, Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5))) : rowColor
 
@@ -137,10 +138,11 @@ Rectangle {
         }
     }
 
-    // Hairline between the columns
+    // Hairline between the columns (Stage: none, the rows are the zebra)
     Rectangle {
         id: border
         color: Theme.dividerColor
+        visible: !Theme.isStage
         width: 1
         anchors {
             top: parent.top
@@ -150,10 +152,11 @@ Rectangle {
     }
 
     // Lines above and below the row under the controller cursor (created
-    // only for its cells)
+    // only for its cells). Stage: none, the selected row is a plain blue band (it is dim
+    // blue while the cursor is on the sources)
     Loader {
         anchors.fill: parent
-        active: selected && root.cursorOnList
+        active: selected && root.cursorOnList && !Theme.isStage
         sourceComponent: Item {
             Rectangle {
                 anchors.top: parent.top

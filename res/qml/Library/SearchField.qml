@@ -87,11 +87,12 @@ Item {
         id: box
 
         anchors.fill: parent
-        radius: 3
+        // Stage: flat and square, the gray line of the screen's boxes and the blue when it has the keyboard
+        radius: Theme.isStage ? 0 : 3
         visible: root.expanded
         color: Theme.sunkenBackgroundColor
         border.width: 1
-        border.color: input.activeFocus ? Theme.accentColor : Theme.buttonBorderColor
+        border.color: Theme.isStage ? (input.activeFocus ? Theme.stageBlue : Theme.stageTab) : (input.activeFocus ? Theme.accentColor : Theme.buttonBorderColor)
 
         // A tap anywhere on the box (also on the magnifier) opens the keyboard
         MouseArea {
@@ -105,7 +106,7 @@ Item {
     Item {
         id: magnifier
 
-        readonly property color tint: input.activeFocus ? Theme.textColor : Theme.textMutedColor
+        readonly property color tint: input.activeFocus ? Theme.textColor : (Theme.isStage ? Theme.stageLabel : Theme.textMutedColor)
 
         x: root.expanded ? 6 : (root.width - width) / 2
         anchors.verticalCenter: parent.verticalCenter
@@ -148,7 +149,7 @@ Item {
         selectionColor: Theme.accentColor
         selectedTextColor: Theme.white
         font.family: Theme.fontFamily
-        font.pixelSize: root.height < 18 ? 11 : 12
+        font.pixelSize: Theme.isStage ? 14 : (root.height < 18 ? 11 : 12)
         selectByMouse: true
         // No suggestion strip on top of the keyboard; the Enter key says "search"
         inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
@@ -174,9 +175,9 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             visible: input.text.length === 0
             text: root.available ? qsTr("Search") : qsTr("Search n/a")
-            color: Theme.textMutedColor
+            color: Theme.isStage ? Theme.stageDim : Theme.textMutedColor
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Theme.isStage ? 14 : 12
         }
     }
 

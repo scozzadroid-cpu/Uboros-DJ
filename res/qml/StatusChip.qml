@@ -1,13 +1,14 @@
 import QtQuick 2.12
 import "Theme"
 
-// Deck state indicator like the ones on the CDJ display (MASTER, SYNC,
+// Deck state indicator like the ones on a DJ player's display (MASTER, SYNC,
 // KEY LOCK): shown, lit in its color, only while on (the deck bar on a phone
 // has no room for dim indicators).
 Rectangle {
     id: root
 
     property alias text: chipText.text
+    property alias fontFamily: chipText.font.family
     property color tint: Theme.white
     property bool active: false
 

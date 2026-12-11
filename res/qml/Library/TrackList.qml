@@ -28,11 +28,19 @@ Rectangle {
     // opens into a field; Club the field at the end of the line (the library
     // header); Stack a wide bar at the start of the line, always there, the
     // path after it. (Uboros: the line is no taller than it was before.)
-    readonly property int searchRowHeight: Theme.isClub || Theme.isStack ? 20 : Math.max(16, Math.ceil(pathLabel.implicitHeight) + 2)
+    // Stage: a bar of 26 dp (a finger can find the magnifier)
+    readonly property int searchRowHeight: Theme.isStage ? 26 : (Theme.isClub || Theme.isStack ? 20 : Math.max(16, Math.ceil(pathLabel.implicitHeight) + 2))
     readonly property bool searchOnLeft: Theme.isStack
 
     // What the list has been asked to search for (after the pause of the field)
     property string appliedSearch: ""
+
+    // Stage: rows of 30 dp (zebra of black and gray, the selected one blue) and, on the selected
+    // row, the LOAD 1 / LOAD 2 buttons that put its track on a deck. They sit at the end of the
+    // last column that shows, which is made wide enough for them (loadGutter).
+    readonly property int stageRowHeight: 30
+    readonly property int loadButtonWidth: 56
+    readonly property int loadGutter: 2 * loadButtonWidth + 4 + 14
 
     // Every list starts without a filter: the field is emptied
     onModelChanged: {
@@ -82,15 +90,21 @@ Rectangle {
     }
 
     // The path line, as high as the search field that shares it
+    Rectangle {
+        // Stage: the bar over the list is a flat band
+        anchors.fill: pathBar
+        color: Theme.stageRow
+        visible: Theme.isStage
+    }
     Item {
         id: pathBar
 
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: 5
-        anchors.rightMargin: 5
-        anchors.topMargin: 3
+        anchors.leftMargin: Theme.isStage ? 0 : 5
+        anchors.rightMargin: Theme.isStage ? 0 : 5
+        anchors.topMargin: Theme.isStage ? 0 : 3
         height: root.searchRowHeight
 
         Text {
@@ -101,14 +115,14 @@ Rectangle {
             // Room for the search field: at the end of the line, in Stack
             // at the start
             anchors.rightMargin: root.searchOnLeft ? 0 : searchField.width + 8
-            anchors.leftMargin: root.searchOnLeft ? searchField.width + 10 : 10
+            anchors.leftMargin: root.searchOnLeft ? searchField.width + 10 : (Theme.isStage ? 8 : 10)
             anchors.verticalCenter: parent.verticalCenter
             // The end of a long path (the open folder) stays visible
             elide: Text.ElideLeft
             text: root.pathText
-            color: Theme.textMutedColor
+            color: Theme.isStage ? Theme.stageLabel : Theme.textMutedColor
             font.family: Theme.fontFamily
-            font.pixelSize: Qt.platform.os === "android" ? 10 : 12
+            font.pixelSize: Theme.isStage ? 13 : (Qt.platform.os === "android" ? 10 : 12)
             font.weight: Theme.weightBody
         }
     }
@@ -119,12 +133,14 @@ Rectangle {
         z: 2
         iconMode: !(Theme.isClub || Theme.isStack)
         available: root.model ? root.model.searchAvailable : false
+        // Stage: the icon is a bigger target
+        collapsedWidth: Theme.isStage ? 36 : 28
         height: root.searchRowHeight
         expandedWidth: Theme.isStack ? Math.max(140, root.width * 0.5) : Math.min(190, Math.max(120, root.width * 0.38))
         // Uboros and Club: at the end of the line (the icon grows to the
         // left); Stack: at the start
-        x: root.searchOnLeft ? 5 : root.width - width - 5
-        y: 3
+        x: root.searchOnLeft ? 5 : root.width - width - (Theme.isStage ? 4 : 5)
+        y: Theme.isStage ? 0 : 3
 
         onSearchRequested: (text) => {
             root.appliedSearch = text.trim();
@@ -134,13 +150,19 @@ Rectangle {
         onFinished: root.leaveSearch()
     }
 
+    Rectangle {
+        // Stage: the headers are a flat band
+        anchors.fill: horizontalHeader
+        color: Theme.stageTab
+        visible: Theme.isStage
+    }
     HorizontalHeaderView {
         id: horizontalHeader
 
         anchors.top: pathBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.margins: 5
+        anchors.margins: Theme.isStage ? 0 : 5
         syncView: view
 
         property int sortingColumn: -1
@@ -151,7 +173,7 @@ Rectangle {
             required property string display
             required property int index
 
-            implicitHeight: columnName.contentHeight + 5
+            implicitHeight: Theme.isStage ? 26 : columnName.contentHeight + 5
             implicitWidth: columnName.contentWidth + 5
 
             MouseArea {
@@ -176,7 +198,7 @@ Rectangle {
                 anchors.fill: parent
                 // Same start as the text of the cells (SourceTree.qml), room
                 // for the sort arrow at the end
-                anchors.leftMargin: Qt.platform.os === "android" ? 6 : 15
+                anchors.leftMargin: Theme.isStage ? 8 : (Qt.platform.os === "android" ? 6 : 15)
                 anchors.rightMargin: sortIndicator.visible ? 14 : 2
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignLeft
@@ -186,8 +208,8 @@ Rectangle {
                 font.letterSpacing: Theme.capsLetterSpacing
                 font.pixelSize: 11
                 font.weight: horizontalHeader.sortingColumn == index ? Theme.weightStrong : Theme.weightLabel
-                // The sorted column is brighter
-                color: horizontalHeader.sortingColumn == index ? Theme.white : Theme.textMutedColor
+                // The sorted column is brighter (Stage: the label gray of the screen's headers)
+                color: horizontalHeader.sortingColumn == index ? Theme.white : (Theme.isStage ? Theme.stageLabel : Theme.textMutedColor)
             }
 
             Item {
@@ -214,20 +236,21 @@ Rectangle {
                     font.bold: true
                     font.pixelSize: Theme.buttonFontPixelSize
                     // The sorted column: accent color (red read as an error)
-                    color: Theme.accentColor
+                    color: Theme.isStage ? Theme.white : Theme.accentColor
                 }
             }
-            // Line under the headers
+            // Line under the headers (Stage: the band has none)
             Rectangle {
                 anchors.bottom: parent.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
                 color: Theme.buttonBorderColor
                 height: 1
+                visible: !Theme.isStage
             }
             Rectangle {
                 id: columnResizer
-                color: Theme.dividerColor
+                color: Theme.isStage ? Theme.stageBlack : Theme.dividerColor
                 width: 1
                 anchors {
                     top: parent.top
@@ -340,7 +363,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: 5
+        anchors.margins: Theme.isStage ? 0 : 5
         clip: true
         reuseItems: true
         // Touch: scroll vertically only, and give the flick a moment to win
@@ -360,8 +383,41 @@ Rectangle {
         // of the source.
         readonly property var libraryColumnKinds: ["cover", "favourite", "title", "artist", "album", "year", "bpm", "key", "stems", "filetype", "bitrate", "duration"]
 
+        // Stage: the last column that shows (hidden ones have no width) carries the LOAD
+        // buttons of the selected row, its cells stay empty at that end; set by updateColumnSize()
+        property int stageLoadColumn: -1
+
+        function findStageLoadColumn() {
+            if (!Theme.isStage || model == null)
+                return -1;
+            for (let c = model.columns.length - 1; c >= 0; c--) {
+                if (!model.columns[c].hidden && model.columns[c].preferredWidth !== 0)
+                    return c;
+            }
+            return -1;
+        }
+
+        // Stage: the star and skull get a finger each (28 dp), the key its whole text, the
+        // column with the LOAD buttons the room for them
+        function stageWidthOf(c, own) {
+            if (own < 0)
+                return own;
+            if (c === stageLoadColumn)
+                return Math.max(own, root.loadGutter);
+            if (own > 0 && model.columns.length === libraryColumnKinds.length) {
+                const kind = libraryColumnKinds[c];
+                if (kind === "favourite")
+                    return Math.max(own, 56);
+                if (kind === "key")
+                    return Math.max(own, 84);
+            }
+            return own;
+        }
+
         function preferredWidthOf(c) {
             const own = model.columns[c].preferredWidth;
+            if (Theme.isStage)
+                return stageWidthOf(c, own);
             if (!(Theme.isClub || Theme.isStack) || model.columns.length !== libraryColumnKinds.length)
                 return own;
             const kind = libraryColumnKinds[c];
@@ -382,6 +438,7 @@ Rectangle {
         function updateColumnSize() {
             usedWidth = 0;
             dynamicColumnCount = 0;
+            stageLoadColumn = findStageLoadColumn();
             if (model == null) {
                 return;
             }
@@ -414,9 +471,9 @@ Rectangle {
         property int dynamicColumnCount: 0
 
         // Club and Stack have their own row height ("uboros": the height of
-        // the cells, as before)
+        // the cells, as before); Stage 30 dp
         rowHeightProvider: function (row) {
-            return (Theme.isClub || Theme.isStack) ? Theme.trackRowHeight : -1;
+            return Theme.isStage ? root.stageRowHeight : ((Theme.isClub || Theme.isStack) ? Theme.trackRowHeight : -1);
         }
 
         columnWidthProvider: function(column) {
@@ -479,6 +536,95 @@ Rectangle {
         // cells that show them: a required property is fetched from the model
         // for every cell, and the track role loads the whole track.
         readonly property var trackCapabilities: model ? model.getCapabilities() : Mixxx.LibraryTrackListModel.Capability.None
+
+        // Stage: the row of the selected track (-1: none). It is read again when the list is
+        // sorted, reset or changed under the selection (the selection model does not tell)
+        property int selectionEpoch: 0
+        readonly property int selectedRow: {
+            if (!Theme.isStage || selectionEpoch < 0)
+                return -1;
+            const sel = selectionModel;
+            if (!sel || !model || !sel.hasSelection)
+                return -1;
+            const picked = sel.selectedIndexes;
+            return picked.length > 0 ? picked[0].row : -1;
+        }
+
+        Connections {
+            target: Theme.isStage ? view.model : null
+
+            function onLayoutChanged() {
+                view.selectionEpoch++;
+            }
+            function onModelReset() {
+                view.selectionEpoch++;
+            }
+            function onRowsInserted() {
+                view.selectionEpoch++;
+            }
+            function onRowsRemoved() {
+                view.selectionEpoch++;
+            }
+        }
+
+        // Stage: LOAD 1 / LOAD 2 at the end of the selected row, light flat buttons like the ones
+        // of a stand-alone player's browse page. The same action as the LOAD buttons of a
+        // controller: the selected track goes to that deck (stopped: it is not played). Made in
+        // the content of the table so that it moves with the rows; the cells under it are the
+        // empty end of the last column (see stageWidthOf).
+        Item {
+            id: stageLoad
+
+            readonly property bool wanted: Theme.isStage && view.selectedRow >= 0 && (view.trackCapabilities & Mixxx.LibraryTrackListModel.Capability.LoadToDeck) !== 0
+
+            height: root.stageRowHeight
+            visible: wanted
+            width: root.loadGutter
+            // The right end of the view, where the sort bar is (10 dp)
+            x: view.contentX + view.width - width
+            y: view.selectedRow * root.stageRowHeight
+            z: 10
+
+            Row {
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+
+                Repeater {
+                    model: ["[Channel1]", "[Channel2]"]
+
+                    Rectangle {
+                        id: loadButton
+
+                        required property int index
+                        required property string modelData
+
+                        color: loadArea.pressed ? "#b4bcbc" : "#dce4e4"
+                        height: 26
+                        width: root.loadButtonWidth
+
+                        Text {
+                            anchors.centerIn: parent
+                            color: "#1c1c1c"
+                            font.family: Theme.fontFamily
+                            font.features: Theme.numericFeatures
+                            font.pixelSize: 14
+                            font.weight: Theme.weightLabel
+                            text: "LOAD " + (loadButton.index + 1)
+                        }
+                        MouseArea {
+                            id: loadArea
+
+                            // A finger is bigger than the 26 dp of the button: the whole row
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            onClicked: view.loadSelectedTrack(loadButton.modelData, false)
+                        }
+                    }
+                }
+            }
+        }
 
         delegate: Item {
             id: item
@@ -596,10 +742,10 @@ Rectangle {
         anchors.topMargin: 36
         width: busyLabel.implicitWidth + 48
         height: busyLabel.implicitHeight + 18
-        radius: height / 2
-        color: "#e6141c24"
+        radius: Theme.isStage ? 0 : height / 2
+        color: Theme.isStage ? Theme.stageBar : "#e6141c24"
         border.width: 1
-        border.color: Theme.accentColor
+        border.color: Theme.isStage ? Theme.stageBlue : Theme.accentColor
 
         Skin.Spinner {
             id: busyDot

@@ -133,6 +133,7 @@ QmlWaveformRendererFactory::Renderer QmlWaveformRendererFiltered::create(
         auto pRenderer = std::make_unique<allshader::WaveformRendererFilteredGpu>(
                 waveformWidget, m_options);
         setup(pRenderer.get());
+        setBandCurves(pRenderer.get());
         return QmlWaveformRendererFactory::Renderer{pRenderer.get(), std::move(pRenderer)};
     }
     // Not stacked: the second argument is bRgbStacked (it was given
@@ -141,7 +142,26 @@ QmlWaveformRendererFactory::Renderer QmlWaveformRendererFiltered::create(
             waveformWidget, false, m_options);
 
     setup(pRenderer.get());
+    setBandCurves(pRenderer.get());
     return QmlWaveformRendererFactory::Renderer{pRenderer.get(), std::move(pRenderer)};
+}
+
+void QmlWaveformRendererFiltered::setBandCurves(allshader::WaveformRendererSignalBase* pRenderer) const {
+    pRenderer->setBandCurves(static_cast<float>(m_curveLow),
+            static_cast<float>(m_curveMid),
+            static_cast<float>(m_curveHigh));
+    // The renderer is owned by the scene graph (and lives in its thread), the QML object may be
+    // gone first: each lambda takes the value from the signal and touches nothing else of the
+    // sender, as the other renderers of this file do
+    connect(this, &QmlWaveformRendererFiltered::curveLowChanged, pRenderer, [pRenderer](double curve) {
+        pRenderer->setBandCurve(0, static_cast<float>(curve));
+    });
+    connect(this, &QmlWaveformRendererFiltered::curveMidChanged, pRenderer, [pRenderer](double curve) {
+        pRenderer->setBandCurve(1, static_cast<float>(curve));
+    });
+    connect(this, &QmlWaveformRendererFiltered::curveHighChanged, pRenderer, [pRenderer](double curve) {
+        pRenderer->setBandCurve(2, static_cast<float>(curve));
+    });
 }
 
 QmlWaveformRendererFactory::Renderer QmlWaveformRendererHSV::create(
@@ -219,16 +239,26 @@ QmlWaveformRendererFactory::Renderer QmlWaveformRendererBeat::create(
         WaveformWidgetRenderer* waveformWidget) const {
     auto pRenderer = std::make_unique<allshader::WaveformRenderBeat>(
             waveformWidget, m_position);
+    // The slots must not capture the unique_ptr (moved out of this function
+    // below, a reference to it would dangle) but the renderer it holds
+    allshader::WaveformRenderBeat* pBeat = pRenderer.get();
     waveformWidget->setDisplayBeatGridAlpha(m_color.alphaF() * 100);
-    pRenderer->setColor(m_color.rgb());
+    pBeat->setColor(m_color.rgb());
+    pBeat->setTickHeight(static_cast<float>(m_tickHeight));
     connect(this,
             &QmlWaveformRendererBeat::colorChanged,
-            pRenderer.get(),
-            [waveformWidget, &pRenderer](const QColor& color) {
+            pBeat,
+            [waveformWidget, pBeat](const QColor& color) {
                 waveformWidget->setDisplayBeatGridAlpha(color.alphaF() * 100);
-                pRenderer->setColor(color.rgb());
+                pBeat->setColor(color.rgb());
             });
-    return QmlWaveformRendererFactory::Renderer{pRenderer.get(), std::move(pRenderer)};
+    connect(this,
+            &QmlWaveformRendererBeat::tickHeightChanged,
+            pBeat,
+            [pBeat](double height) {
+                pBeat->setTickHeight(static_cast<float>(height));
+            });
+    return QmlWaveformRendererFactory::Renderer{pBeat, std::move(pRenderer)};
 }
 
 QmlWaveformRendererFactory::Renderer QmlWaveformRendererMarkRange::create(

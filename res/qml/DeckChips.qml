@@ -163,7 +163,7 @@ Item {
 
             Skin.StatusChip {
                 anchors.verticalCenter: parent.verticalCenter
-                // Master Tempo, as the CDJ calls keylock
+                // Master Tempo, as DJ players call keylock
                 text: "MT"
                 tint: "#c38bff"
                 active: keylockStateControl.value > 0
@@ -244,7 +244,7 @@ Item {
             Text {
                 id: timeText
 
-                // Remaining time like on a CDJ; red in the last 30 s of a
+                // Remaining time as on a DJ player; red in the last 30 s of a
                 // playing track
                 readonly property real remaining: Math.max(0, durationControl.value * (1 - playPositionControl.value))
                 readonly property bool ending: playControl.value > 0 && durationControl.value > 0 && remaining < 30

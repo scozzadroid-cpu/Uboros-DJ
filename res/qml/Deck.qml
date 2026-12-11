@@ -104,8 +104,8 @@ Item {
     readonly property real padsHeight: padsStrip.wanted
 
     // Minimized (e.g. on a phone): a thin overview of the whole track under
-    // the info bar, with the play position, the cues and the loops, like on
-    // a CDJ. The full deck has its own overview below.
+    // the info bar, with the play position, the cues and the loops, as on
+    // a DJ player. The full deck has its own overview below.
     Rectangle {
         id: miniOverview
 
@@ -166,7 +166,7 @@ Item {
             }
         }
 
-        // Beat counter, like the CDJ: four boxes (beat in the bar) and
+        // Beat counter, as on a DJ player: four boxes (beat in the bar) and
         // "bar.beat" from the first beat of the grid, which Mixxx and
         // Rekordbox put on a downbeat. Assumes 4/4.
         Row {

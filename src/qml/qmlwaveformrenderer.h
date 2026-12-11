@@ -157,6 +157,11 @@ class QmlWaveformRendererFiltered
         : public QmlWaveformRendererSignal {
     Q_OBJECT
     Q_PROPERTY(bool stacked MEMBER m_stacked FINAL)
+    // The power each band is raised to before its gain (1 = linear, the default): below 1 the
+    // quiet mids and highs show, as on the screen of a stand-alone player (Stage)
+    Q_PROPERTY(double curveLow MEMBER m_curveLow NOTIFY curveLowChanged)
+    Q_PROPERTY(double curveMid MEMBER m_curveMid NOTIFY curveMidChanged)
+    Q_PROPERTY(double curveHigh MEMBER m_curveHigh NOTIFY curveHighChanged)
 
     QML_NAMED_ELEMENT(WaveformRendererFiltered)
 
@@ -164,7 +169,19 @@ class QmlWaveformRendererFiltered
     Renderer create(WaveformWidgetRenderer* waveformWidget) const override;
 
   private:
+    /// Gives the renderer the curves and keeps them up to date
+    void setBandCurves(allshader::WaveformRendererSignalBase* pRenderer) const;
+
+  signals:
+    void curveLowChanged(double);
+    void curveMidChanged(double);
+    void curveHighChanged(double);
+
+  private:
     bool m_stacked{false};
+    double m_curveLow{1.0};
+    double m_curveMid{1.0};
+    double m_curveHigh{1.0};
 };
 
 class QmlWaveformRendererHSV
@@ -248,15 +265,20 @@ class QmlWaveformRendererBeat
         : public QmlWaveformRendererFactory {
     Q_OBJECT
     Q_PROPERTY(QColor color MEMBER m_color NOTIFY colorChanged REQUIRED)
+    // Beat ticks of this height (logical pixels) at the top and the bottom of
+    // the waveform instead of lines over its whole height; 0 = lines
+    Q_PROPERTY(double tickHeight MEMBER m_tickHeight NOTIFY tickHeightChanged)
     QML_NAMED_ELEMENT(WaveformRendererBeat)
 
   public:
     Renderer create(WaveformWidgetRenderer* waveformWidget) const override;
   signals:
     void colorChanged(const QColor&);
+    void tickHeightChanged(double);
 
   private:
     QColor m_color;
+    double m_tickHeight{0.0};
     ::WaveformRendererAbstract::PositionSource m_position{::WaveformRendererAbstract::Play};
 };
 

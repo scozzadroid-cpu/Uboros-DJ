@@ -13,6 +13,10 @@ QtObject {
     // value below has the original number as its default branch
     readonly property bool isClub: profile === "club"
     readonly property bool isStack: profile === "stack"
+    // "stage": its own layout (StageLayout.qml, chosen in main.qml): big stacked
+    // waveforms with a column per deck and one for the effects, the decks as
+    // panels at the bottom, Play and Browse pages
+    readonly property bool isStage: profile === "stage"
     // Overview of each deck on its waveform (compact DJ view): Club full width
     // under the waveform, Stack thin above it; 0 = it stays in the deck
     readonly property int waveOverviewHeight: isClub ? 15 : (isStack ? 10 : 0)
@@ -21,14 +25,14 @@ QtObject {
     readonly property int waveHeightMax: isStack ? 150 : 120
     // Share of the width for the sources of the library (0 = the original
     // width: 170 dp max on a phone, 415 dp otherwise)
-    readonly property real librarySidebarShare: isClub ? 0.22 : (isStack ? 0.18 : 0.0)
+    readonly property real librarySidebarShare: (isClub || isStage) ? 0.22 : (isStack ? 0.18 : 0.0)
     // Rows and text of the track list
     readonly property int trackRowHeight: isStack ? 18 : (isClub ? 22 : (Qt.platform.os === "android" ? 22 : 30))
     readonly property int trackFontSize: isStack ? 11 : (Qt.platform.os === "android" ? 12 : 14)
     // OLED burn-in protection (Mixxx.Config.burnInProtection, set by main.qml):
     // the whites that stay on the screen for hours are a bit dimmer
     property bool dimWhites: false
-    property color playMarkerColor: dimWhites ? "#8c8c8c" : "#D9D9D9"
+    property color playMarkerColor: isStage ? (dimWhites ? "#9a9a9a" : "#fcfcf6") : (dimWhites ? "#8c8c8c" : "#D9D9D9")
     property color accent: pal.accent
     property color accentColor: pal.accentColor
     property color backgroundColor: pal.backgroundColor
@@ -110,7 +114,7 @@ QtObject {
     readonly property real capsLetterSpacing: 0.8
     // Second level of text, between white and the muted gray: artists and
     // lines that must stay readable from a distance
-    property color textSecondaryColor: dimWhites ? "#a3a9b1" : "#b4bac3"
+    property color textSecondaryColor: isStage ? (dimWhites ? "#a0a0a0" : "#b8b8b8") : (dimWhites ? "#a3a9b1" : "#b4bac3")
     // Numbers that change while playing (BPM, time, tempo): every digit as
     // wide as the others, so the text does not jitter (OpenType "tnum")
     readonly property var numericFeatures: ({
@@ -136,7 +140,7 @@ QtObject {
     property color waveformMarkerLoopColorDisabled: '#FFFFFF'
     property color waveformPostrollColor: midGray
     property color waveformPrerollColor: midGray
-    property color white: dimWhites ? "#c4c7cb" : "#e4e7eb"
+    property color white: isStage ? (dimWhites ? "#c8c8c8" : "#f6f6f6") : (dimWhites ? "#c4c7cb" : "#e4e7eb")
     property color yellow: "#fca001"
     // Deck colors (uboros: 1 blue, 2 orange, 3 green, 4 magenta), by profile
     readonly property var deckColors: pal.deck
@@ -165,6 +169,45 @@ QtObject {
     property color waveEndOfTrack: pal.waveEndOfTrack
     // Added to the default zoom of the waveform
     property int waveZoomOffset: pal.waveZoomOffset
+    // Where the play marker sits on the waveform (0.5 = in the middle; Stage 24 %: more of what
+    // is coming), the height of the beat ticks at the top and the bottom of the waveform
+    // (0 = lines over the whole height) and the color of a loop on it
+    readonly property real wavePlayMarkerPosition: isStage ? 0.24 : 0.5
+    readonly property real waveBeatTickHeight: isStage ? 9 : 0
+    readonly property real waveGainMid: isStage ? 0.75 : 1.0
+    readonly property real waveGainHigh: isStage ? 0.5 : 1.0
+    // The power each band is raised to before its gain (Mixxx.WaveformRendererFiltered, 1 = linear).
+    // Stage: below 1 lifts the quiet mids and highs, so the three bands show as blue lows outside,
+    // an amber body and a cream core
+    readonly property real waveCurveLow: isStage ? 0.85 : 1.0
+    readonly property real waveCurveMid: isStage ? 0.4 : 1.0
+    readonly property real waveCurveHigh: isStage ? 0.33 : 1.0
+    readonly property color waveLoopColor: isStage ? "#ff6414" : "#00b400"
+    // How much of the loop color covers the waveform (Stage: a brown fill, the bands stay readable)
+    readonly property real waveLoopOpacity: isStage ? 0.42 : 0.7
+    // Stage: black, neutral grays, flat surfaces, square corners, one blue for what is
+    // selected, orange for the leader and the loop, red for the tempo range
+    readonly property color stageBlack: "#000000"
+    // Rows and columns, the top bar and the rail, tabs and headers, light rows
+    readonly property color stageRow: "#1c1c1c"
+    readonly property color stageBar: "#242424"
+    readonly property color stageTab: "#343434"
+    readonly property color stageTab2: "#2c2c2c"
+    // A selected gray tab (the light gray of STATUS)
+    readonly property color stageTabOn: "#7a7a7a"
+    readonly property color stageBlue: "#047ce4"
+    readonly property color stageOrange: "#f4741c"
+    readonly property color stageRed: "#f4441c"
+    readonly property color stageBrown: "#682808"
+    // The line under the tab of a deck and over its panel
+    readonly property color stageTeal: "#17586a"
+    readonly property color stageSteel: "#6b8a8e"
+    readonly property color stageWhite: "#fcfcfc"
+    // Labels (TRACK, TEMPO, REMAIN...) and the dimmed text
+    readonly property color stageLabel: "#b4b4b4"
+    readonly property color stageDim: "#747474"
+    // The eight hot cue colors of the player (A to H)
+    readonly property var stageHotCues: ["#ed0583", "#3e05d5", "#0201cd", "#21d3dd", "#12e949", "#80d218", "#e6ee0c", "#e60403"]
     // Names, descriptions and cycle of the profiles (Settings > Interface, dashboard)
     readonly property var profileIds: Profiles.ids
     function paletteOf(id) {
@@ -181,7 +224,9 @@ QtObject {
     }
     property int buttonFontPixelSize: 10
     property int textFontPixelSize: 14
-    property string fontFamily: "Open Sans"
+    // Stage: Source Sans 3 (res/fonts, SIL OFL), a humanist sans with thin figures; the others
+    // keep Open Sans, the font of the application
+    property string fontFamily: isStage ? "Source Sans 3" : "Open Sans"
     property string imgBpmSliderBackground: "images/slider_bpm.svg"
     property string imgButton: "images/button.svg"
     property string imgButtonPressed: "images/button_pressed.svg"

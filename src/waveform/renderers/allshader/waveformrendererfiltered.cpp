@@ -1,5 +1,7 @@
 #include "waveform/renderers/allshader/waveformrendererfiltered.h"
 
+#include <cmath>
+
 #include "rendergraph/material/rgbmaterial.h"
 #include "rendergraph/vertexupdaters/rgbvertexupdater.h"
 #include "track/track.h"
@@ -175,6 +177,12 @@ bool WaveformRendererFiltered::preprocessInner() {
         // instead of passing constant color as vertex.
 
         for (int bandIndex = 0; bandIndex < 3; bandIndex++) {
+            if (m_bandCurve[bandIndex] != 1.f) {
+                for (int chn = 0; chn < 2; chn++) {
+                    max[bandIndex][chn] = m_maxValue *
+                            std::pow(max[bandIndex][chn] / m_maxValue, m_bandCurve[bandIndex]);
+                }
+            }
             max[bandIndex][0] *= bandGain[bandIndex];
             max[bandIndex][1] *= bandGain[bandIndex];
 

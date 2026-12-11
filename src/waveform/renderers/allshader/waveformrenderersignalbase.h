@@ -37,8 +37,24 @@ class allshader::WaveformRendererSignalBase : public ::WaveformRendererSignalBas
         m_ignoreStem = value;
     }
 
+  public:
+    /// The power each band (0..1) is raised to before its gain: below 1 the quiet mids and highs
+    /// are lifted (the Stage profile); 1 = as it is. Only the filtered renderers use it.
+    void setBandCurves(float low, float mid, float high) {
+        m_bandCurve[0] = low;
+        m_bandCurve[1] = mid;
+        m_bandCurve[2] = high;
+    }
+    /// One band (0 = low, 1 = mid, 2 = high) of setBandCurves()
+    void setBandCurve(int band, float curve) {
+        if (band >= 0 && band < 3) {
+            m_bandCurve[band] = curve;
+        }
+    }
+
   protected:
     bool m_ignoreStem;
+    float m_bandCurve[3]{1.f, 1.f, 1.f};
 
     DISALLOW_COPY_AND_ASSIGN(WaveformRendererSignalBase);
 };

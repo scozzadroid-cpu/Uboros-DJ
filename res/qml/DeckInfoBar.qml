@@ -228,7 +228,7 @@ Rectangle {
         visible: emptyDeckText.visible && emptyDeckText.failure === "" && !(root.deckPlayer && root.deckPlayer.isLoading) && root.height >= 50
     }
 
-    // Track title: scrolls (marquee) when it does not fit, like a CDJ
+    // Track title: scrolls (marquee) when it does not fit, as on a DJ player
     Item {
         id: infoBarTitle
 
@@ -376,7 +376,7 @@ Rectangle {
         elide: Text.ElideRight
     }
 
-    // Deck state like the CDJ display, on a row of its own under the artist (small chips):
+    // Deck state as on a DJ player's display, on a row of its own under the artist (small chips):
     // shown only when on (MASTER, SYNC, MT, Q)
     Row {
         id: statusChips
@@ -487,7 +487,7 @@ Rectangle {
         }
 
         Skin.StatusChip {
-            // Master Tempo, as the CDJ calls keylock
+            // Master Tempo, as DJ players call keylock
             text: "MT"
             tint: "#c38bff"
             active: keylockStateControl.value > 0
@@ -689,7 +689,7 @@ Rectangle {
         anchors.right: root.right
         anchors.rightMargin: 5
         width: root.rightColumnWidth
-        // Current BPM like on a CDJ: the track's BPM times the tempo fader.
+        // Current BPM as on a DJ player: the track's BPM times the tempo fader.
         // Not the local "bpm" of the beat grid, which wanders by a few
         // hundredths on rekordbox grids (one tempo per beat). With SYNC on,
         // the tempo that sync matches (the local "bpm"), so that synced decks
@@ -729,7 +729,7 @@ Rectangle {
         anchors.right: root.right
         anchors.rightMargin: 5
         // Difference from the original BPM of the track and tempo change,
-        // like the CDJ display: "+2.0 (+1.6%)"
+        // as on a DJ player's display: "+2.0 (+1.6%)"
         readonly property real bpmDelta: fileBpmControl.value > 0 ? fileBpmControl.value * (rateRatioControl.value - 1) : 0
         text: {
             const percent = ((ratio > 0) ? "+" : "") + ratio.toFixed(1) + "%";
@@ -739,7 +739,7 @@ Rectangle {
             return ((bpmDelta > 0) ? "+" : "") + bpmDelta.toFixed(2) + " (" + percent + ")" + range;
         }
 
-        // Tap to cycle the tempo range, shown like the CDJ "±10" (SHIFT + BEAT
+        // Tap to cycle the tempo range, shown as "±10" (SHIFT + BEAT
         // SYNC on the FLX4 is keylock now)
         TapHandler {
             onTapped: {
@@ -777,7 +777,7 @@ Rectangle {
         }
     }
 
-    // Remaining time, like on a CDJ: red and blinking during the last 30 s of
+    // Remaining time, as on a DJ player: red and blinking during the last 30 s of
     // a playing track
     Skin.EmbeddedText {
         id: infoBarTime

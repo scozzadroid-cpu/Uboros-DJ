@@ -13,8 +13,15 @@ AbstractButton {
     property color normalColor: Theme.buttonNormalColor
     property color pressedColor: activeColor
     readonly property bool active: root.highlight || root.checked
+    // Stage: the flat, square look of the buttons of a stand-alone player's screen. Only the
+    // toolbar of main.qml turns it on (in that profile); off, the button is the original one.
+    // On: gray fill, label in the label gray; lit (active, pressed) = flatActiveColor fill (the
+    // blue of what is selected) and white label
+    property bool flat: false
+    property color flatActiveColor: Theme.stageBlue
+    property int flatFontPixelSize: 12
     // Color of the text, or of an icon drawn over the button (main.qml toolbar)
-    readonly property color foregroundColor: root.pressed ? root.pressedColor : (root.active ? root.activeColor : root.normalColor)
+    readonly property color foregroundColor: root.flat ? (root.pressed || root.active ? Theme.white : Theme.stageLabel) : (root.pressed ? root.pressedColor : (root.active ? root.activeColor : root.normalColor))
     // Toolbar buttons (white active color) fill with the accent color, the
     // others (hotcues, sync...) with their own color
     readonly property color activeFill: Qt.colorEqual(root.activeColor, Theme.white) ? Theme.accentColor : Qt.darker(root.activeColor, 1.7)
@@ -28,7 +35,7 @@ AbstractButton {
     readonly property real iconSpacing: 6
 
     implicitHeight: 26
-    implicitWidth: Math.max(52, label.implicitWidth + 20)
+    implicitWidth: Math.max(root.flat ? 44 : 52, label.implicitWidth + (root.flat ? 16 : 20))
     // The background is drawn inside the insets: 2 on every side, more above
     // and below when visualHeight is set
     leftInset: 2
@@ -40,16 +47,21 @@ AbstractButton {
     background: Rectangle {
         id: backgroundRect
 
-        radius: Theme.radiusButton
+        radius: root.flat ? 0 : Theme.radiusButton
         // Flat surface; pressed is clearly lighter (it was almost the same
         // color as the normal state)
         color: {
+            if (root.flat) {
+                if (root.pressed)
+                    return root.active ? Qt.lighter(root.flatActiveColor, 1.25) : Theme.stageTab;
+                return root.active ? root.flatActiveColor : Theme.stageTab2;
+            }
             if (root.pressed)
                 return root.active ? Qt.lighter(root.activeFill, 1.25) : Theme.surfacePressedColor;
             return root.active ? root.activeFill : Theme.buttonBackgroundColor;
         }
         border.width: 1
-        border.color: root.active ? Qt.lighter(root.activeFill, 1.4) : (root.hovered && !root.pressed ? Qt.lighter(Theme.buttonBorderColor, 1.5) : Theme.buttonBorderColor)
+        border.color: root.flat ? (root.active ? root.flatActiveColor : Theme.stageTab) : (root.active ? Qt.lighter(root.activeFill, 1.4) : (root.hovered && !root.pressed ? Qt.lighter(Theme.buttonBorderColor, 1.5) : Theme.buttonBorderColor))
 
         Behavior on color {
             ColorAnimation {
@@ -68,8 +80,8 @@ AbstractButton {
             font.weight: Theme.weightLabel
             font.capitalization: Font.AllUppercase
             font.family: Theme.fontFamily
-            font.letterSpacing: Theme.capsLetterSpacing
-            font.pixelSize: Theme.buttonFontPixelSize
+            font.letterSpacing: root.flat ? 0.5 : Theme.capsLetterSpacing
+            font.pixelSize: root.flat ? root.flatFontPixelSize : Theme.buttonFontPixelSize
             horizontalAlignment: Text.AlignHCenter
             text: root.text
             verticalAlignment: Text.AlignVCenter
@@ -91,7 +103,7 @@ AbstractButton {
         ColorOverlay {
             anchors.fill: image
             antialiasing: true
-            color: root.active ? root.activeColor : root.normalColor
+            color: root.flat ? root.foregroundColor : (root.active ? root.activeColor : root.normalColor)
             source: image
             visible: icon.source != null && icon.source != ""
         }

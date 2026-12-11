@@ -99,8 +99,8 @@ Item {
                         startControl: "loop_start_position"
                         endControl: "loop_end_position"
                         enabledControl: "loop_enabled"
-                        color: '#00b400'
-                        opacity: 0.7
+                        color: Theme.waveLoopColor
+                        opacity: Theme.waveLoopOpacity
                         disabledColor: '#FFFFFF'
                         disabledOpacity: 0.6
                     }
@@ -134,8 +134,11 @@ Item {
 
                     gainAll: Theme.waveGain
                     gainLow: 1.0
-                    gainMid: 1.0
-                    gainHigh: 1.0
+                    gainMid: Theme.waveGainMid
+                    gainHigh: Theme.waveGainHigh
+                    curveLow: Theme.waveCurveLow
+                    curveMid: Theme.waveCurveMid
+                    curveHigh: Theme.waveCurveHigh
                 }
 
                 Mixxx.WaveformRendererStem {
@@ -145,6 +148,7 @@ Item {
 
                 Mixxx.WaveformRendererBeat {
                     color: Theme.waveBeat
+                    tickHeight: Theme.waveBeatTickHeight
                 }
 
                 Mixxx.WaveformRendererMark {
@@ -153,7 +157,10 @@ Item {
                     // cue (its number when it has none)
                     hotcueLabels: Theme.isStack ? "name" : "letter"
                     playMarkerColor: Theme.playMarkerColor
-                    playMarkerBackground: Theme.playMarkerColor
+                    // Stage: a thin white line with a dark edge, like the playhead of a
+                    // stand-alone player (the edge is drawn in this color at half opacity)
+                    playMarkerBackground: Theme.isStage ? "#000000" : Theme.playMarkerColor
+                    playMarkerPosition: Theme.wavePlayMarkerPosition
                     defaultMark: Mixxx.WaveformMark {
                         align: "bottom|right"
                         color: "#00d9ff"
@@ -171,7 +178,7 @@ Item {
                         control: "cue_point"
                         text: 'CUE'
                         align: 'top|right'
-                        color: 'red'
+                        color: Theme.isStage ? Theme.stageOrange : 'red'
                         textColor: '#1a1a1a'
                     }
                     Mixxx.WaveformMark {

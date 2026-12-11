@@ -29,6 +29,10 @@ layout(std140, binding = 0) uniform buf {
     highp float invDevicePixelRatio;
     highp float halfPixelSize;
     highp float waveformLength;
+    // The power each band is raised to before its gain (1 = as it is)
+    highp float lowCurve;
+    highp float midCurve;
+    highp float highCurve;
 }
 ubuf;
 
@@ -87,18 +91,26 @@ void main() {
     highp float band = vertexIn.w;
     highp float value;
     highp float gain;
+    highp float curve;
     if (band < 0.5) {
         value = corner.y < 0.0 ? left.r : right.r;
         gain = ubuf.lowGain;
+        curve = ubuf.lowCurve;
         vColor = ubuf.lowColor.rgb;
     } else if (band < 1.5) {
         value = corner.y < 0.0 ? left.g : right.g;
         gain = ubuf.midGain;
+        curve = ubuf.midCurve;
         vColor = ubuf.midColor.rgb;
     } else {
         value = corner.y < 0.0 ? left.b : right.b;
         gain = ubuf.highGain;
+        curve = ubuf.highCurve;
         vColor = ubuf.highColor.rgb;
+    }
+    // A curve other than 1 lifts the quiet bands (the value is 0..1; no change when it is 1)
+    if (curve != 1.0) {
+        value = pow(value, curve);
     }
 
     gl_Position = ubuf.matrix *

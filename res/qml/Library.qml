@@ -37,11 +37,12 @@ Item {
         orientation: Qt.Horizontal
         anchors.fill: parent
 
+        // Stage: a plain black gap (4 dp) with no dots; the touch area stays the 8 dp of the mask
         handle: Rectangle {
             id: handleDelegate
-            implicitWidth: 8
+            implicitWidth: Theme.isStage ? 4 : 8
             implicitHeight: 8
-            color: Theme.panelSplitterBackground
+            color: Theme.isStage ? Theme.stageBlack : Theme.panelSplitterBackground
             clip: true
             property color handleColor: SplitHandle.pressed || SplitHandle.hovered ? Theme.panelSplitterHandleActive : Theme.panelSplitterHandle
             property int handleSize: SplitHandle.pressed || SplitHandle.hovered ? 6 : 5
@@ -49,7 +50,7 @@ Item {
             ColumnLayout {
                 anchors.centerIn: parent
                 Repeater {
-                    model: 3
+                    model: Theme.isStage ? 0 : 3
                     Rectangle {
                         width: handleSize
                         height: handleSize
@@ -79,8 +80,8 @@ Item {
             handle: Rectangle {
                 id: handleDelegate
                 implicitWidth: 8
-                implicitHeight: 8
-                color: Theme.panelSplitterBackground
+                implicitHeight: Theme.isStage ? 4 : 8
+                color: Theme.isStage ? Theme.stageBlack : Theme.panelSplitterBackground
                 clip: true
                 property color handleColor: SplitHandle.pressed || SplitHandle.hovered ? Theme.panelSplitterHandleActive : Theme.panelSplitterHandle
                 property int handleSize: SplitHandle.pressed || SplitHandle.hovered ? 6 : 5
@@ -88,7 +89,7 @@ Item {
                 RowLayout {
                     anchors.centerIn: parent
                     Repeater {
-                        model: 3
+                        model: Theme.isStage ? 0 : 3
                         Rectangle {
                             width: handleSize
                             height: handleSize

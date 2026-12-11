@@ -2,6 +2,8 @@
 
 #include <QDomNode>
 
+#include <algorithm>
+
 #include "moc_waveformrenderbeat.cpp"
 #include "rendergraph/geometry.h"
 #include "rendergraph/material/unicolormaterial.h"
@@ -101,6 +103,12 @@ bool WaveformRenderBeat::preprocessInner() {
     const float rendererBreadth = m_waveformRenderer->getBreadth();
 
     const int numVerticesPerLine = 6; // 2 triangles
+    const float height = m_isSlipRenderer ? rendererBreadth / 2 : rendererBreadth;
+    // Ticks: two short rectangles (at the top and at the bottom) for each beat
+    // instead of one over the whole height
+    const float tickHeight = std::min(m_tickHeight, height / 2);
+    const bool ticks = tickHeight > 0.f;
+    const int linesPerBeat = ticks ? 2 : 1;
 
     // Count the number of beats in the range to reserve space in the m_vertices vector.
     // Note that we could also use
@@ -127,14 +135,13 @@ bool WaveformRenderBeat::preprocessInner() {
         }
     }
 
-    geometry().allocate(numBeatsInRange * numVerticesPerLine);
-    m_pDownbeatNode->geometry().allocate(numDownbeats * numVerticesPerLine);
+    geometry().allocate(numBeatsInRange * numVerticesPerLine * linesPerBeat);
+    m_pDownbeatNode->geometry().allocate(numDownbeats * numVerticesPerLine * linesPerBeat);
 
     VertexUpdater vertexUpdater{geometry().vertexDataAs<Geometry::Point2D>()};
     VertexUpdater downbeatUpdater{
             m_pDownbeatNode->geometry().vertexDataAs<Geometry::Point2D>()};
 
-    const float height = m_isSlipRenderer ? rendererBreadth / 2 : rendererBreadth;
     for (auto it = firstIt; it != trackBeats->cend() && *it <= endPosition; ++it, ++beatIndex) {
         double beatPosition = it->toEngineSamplePos();
         double xBeatPoint =
@@ -145,8 +152,16 @@ bool WaveformRenderBeat::preprocessInner() {
 
         const float x1 = static_cast<float>(xBeatPoint);
         if (((beatIndex % kBeatsPerBar) + kBeatsPerBar) % kBeatsPerBar == 0) {
-            // thick (3 logical px), full height, opaque red
-            downbeatUpdater.addRectangle({x1 - 1.f, 0.f}, {x1 + 2.f, height});
+            // thick (3 logical px), full height (or the ticks), opaque red
+            if (ticks) {
+                downbeatUpdater.addRectangle({x1 - 1.f, 0.f}, {x1 + 2.f, tickHeight});
+                downbeatUpdater.addRectangle({x1 - 1.f, height - tickHeight}, {x1 + 2.f, height});
+            } else {
+                downbeatUpdater.addRectangle({x1 - 1.f, 0.f}, {x1 + 2.f, height});
+            }
+        } else if (ticks) {
+            vertexUpdater.addRectangle({x1, 0.f}, {x1 + 1.f, tickHeight});
+            vertexUpdater.addRectangle({x1, height - tickHeight}, {x1 + 1.f, height});
         } else {
             vertexUpdater.addRectangle({x1, 0.f}, {x1 + 1.f, height});
         }
@@ -156,8 +171,8 @@ bool WaveformRenderBeat::preprocessInner() {
     m_pDownbeatNode->material().setUniform(1, m_downbeatColor);
     m_pDownbeatNode->markDirtyMaterial();
 
-    DEBUG_ASSERT(numBeatsInRange * numVerticesPerLine == vertexUpdater.index());
-    DEBUG_ASSERT(numDownbeats * numVerticesPerLine == downbeatUpdater.index());
+    DEBUG_ASSERT(numBeatsInRange * numVerticesPerLine * linesPerBeat == vertexUpdater.index());
+    DEBUG_ASSERT(numDownbeats * numVerticesPerLine * linesPerBeat == downbeatUpdater.index());
 
     material().setUniform(1, m_color);
     markDirtyMaterial();

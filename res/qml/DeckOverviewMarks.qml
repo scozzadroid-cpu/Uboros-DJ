@@ -48,7 +48,7 @@ Item {
         }
     }
 
-    // Beat counter, like the CDJ: four boxes (beat in the bar) and
+    // Beat counter, as on a DJ player: four boxes (beat in the bar) and
     // "bar.beat" from the first beat of the grid, which Mixxx and
     // Rekordbox put on a downbeat. Assumes 4/4.
     Row {

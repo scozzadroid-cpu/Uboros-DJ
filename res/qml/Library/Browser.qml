@@ -15,8 +15,11 @@ Rectangle {
 
     required property var model
     readonly property var featureSelection: ItemSelectionModel {}
+    // Stage: the lit entry of the rail of a stand-alone player's screen (a neutral gray, between
+    // the tab gray and the selected-tab gray of Theme)
+    readonly property color stageCurrentColor: "#4e4e4e"
 
-    color: Theme.backgroundColor
+    color: Theme.isStage ? Theme.stageRow : Theme.backgroundColor
 
     Component.onCompleted: {
         root.showSource(root.model.index(0, 0))
@@ -40,7 +43,7 @@ Rectangle {
     }
 
     // Controller navigation (e.g. the BROWSE encoder of a DJ controller),
-    // like a CDJ: when [Library],focused_widget is the sidebar, turning only
+    // as on a DJ player: when [Library],focused_widget is the sidebar, turning only
     // moves the cursor (nothing is opened on the way). Pressing opens the
     // source under the cursor: a closed source with children (Rekordbox, a USB
     // drive, a folder) is shown and expanded and the cursor stays here; a
@@ -301,13 +304,13 @@ Rectangle {
         z: 1
         anchors.fill: parent
         anchors.margins: 1
-        border.color: Theme.accentColor
+        border.color: Theme.isStage ? Theme.stageBlue : Theme.accentColor
         border.width: 2
         color: "transparent"
-        radius: Theme.radiusMedium
+        radius: Theme.isStage ? 0 : Theme.radiusMedium
         visible: root.controllerFocus
 
-        // A thin lighter line inside the frame, for depth
+        // A thin lighter line inside the frame, for depth (Stage: flat, none)
         Rectangle {
             anchors.fill: parent
             anchors.margins: 2
@@ -315,17 +318,19 @@ Rectangle {
             border.width: 1
             color: "transparent"
             radius: Theme.radiusMedium - 2
+            visible: !Theme.isStage
         }
     }
 
     Rectangle {
         anchors.fill: parent
-        anchors.topMargin: Qt.platform.os === "android" ? 4 : 7
-        anchors.leftMargin: Qt.platform.os === "android" ? 4 : 7
-        anchors.rightMargin: Qt.platform.os === "android" ? 6 : 25
-        anchors.bottomMargin: 7
-        radius: Theme.radiusMedium
-        color: Theme.sunkenBackgroundColor
+        // Stage: the rail runs to the edges of its zone, flat and square
+        anchors.topMargin: Theme.isStage ? 0 : (Qt.platform.os === "android" ? 4 : 7)
+        anchors.leftMargin: Theme.isStage ? 0 : (Qt.platform.os === "android" ? 4 : 7)
+        anchors.rightMargin: Theme.isStage ? 0 : (Qt.platform.os === "android" ? 6 : 25)
+        anchors.bottomMargin: Theme.isStage ? 0 : 7
+        radius: Theme.isStage ? 0 : Theme.radiusMedium
+        color: Theme.isStage ? Theme.stageRow : Theme.sunkenBackgroundColor
 
         ColumnLayout {
             anchors.fill: parent
@@ -437,14 +442,15 @@ Rectangle {
                         }
 
                         implicitWidth: treeView.width
-                        implicitHeight: Qt.platform.os === "android" ? (depth == 0 ? 30 : 26) : (depth == 0 ? 42 : 35)
+                        // Stage: 34 dp rows (30 for what is inside a source), a finger each
+                        implicitHeight: Theme.isStage ? (depth == 0 ? 34 : 30) : (Qt.platform.os === "android" ? (depth == 0 ? 30 : 26) : (depth == 0 ? 42 : 35))
 
                         // The indicator shows ▶/▼ from the expanded state
 
                         Rectangle {
                             id: background
                             anchors.fill: parent
-                            color: depth == 0 ? Theme.darkGray3 : 'transparent'
+                            color: Theme.isStage ? 'transparent' : (depth == 0 ? Theme.darkGray3 : 'transparent')
 
                             MouseArea {
                                 id: rowMouseArea
@@ -489,19 +495,20 @@ Rectangle {
                                 id: rowHighlight
 
                                 anchors.fill: parent
-                                anchors.leftMargin: 3
-                                anchors.rightMargin: 3
-                                anchors.topMargin: 1
-                                anchors.bottomMargin: 1
-                                radius: Theme.radiusButton
-                                color: current ? Qt.rgba(Theme.accentColor.r, Theme.accentColor.g, Theme.accentColor.b, 0.35) : 'transparent'
-                                border.width: current ? 1 : 0
+                                // Stage: the lit entry is a flat gray band edge to edge
+                                anchors.leftMargin: Theme.isStage ? 0 : 3
+                                anchors.rightMargin: Theme.isStage ? 0 : 3
+                                anchors.topMargin: Theme.isStage ? 0 : 1
+                                anchors.bottomMargin: Theme.isStage ? 0 : 1
+                                radius: Theme.isStage ? 0 : Theme.radiusButton
+                                color: current ? (Theme.isStage ? root.stageCurrentColor : Qt.rgba(Theme.accentColor.r, Theme.accentColor.g, Theme.accentColor.b, 0.35)) : 'transparent'
+                                border.width: current && !Theme.isStage ? 1 : 0
                                 border.color: Theme.accentColor
 
                                 Row {
                                     anchors.left: parent.left
                                     anchors.right: parent.right
-                                    anchors.leftMargin: 6 + 14 * depth
+                                    anchors.leftMargin: (Theme.isStage ? 8 : 6) + 14 * depth
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 5
 
@@ -510,7 +517,7 @@ Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 10
                                         opacity: isTreeNode && hasChildren ? 1 : 0
-                                        color: Theme.textMutedColor
+                                        color: Theme.isStage ? Theme.stageLabel : Theme.textMutedColor
                                         // A chevron: the triangles are color emoji on
                                         // Android or missing from the font
                                         text: "\u203A"
@@ -539,15 +546,15 @@ Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width - x - 6
                                         elide: Text.ElideRight
-                                        font.weight: current ? Theme.weightStrong : (depth == 0 ? Theme.weightLabel : Theme.weightBody)
-                                        font.pixelSize: Qt.platform.os === "android" ? 12 : 14
+                                        font.weight: Theme.isStage ? (current || depth == 0 ? Theme.weightLabel : Theme.weightBody) : (current ? Theme.weightStrong : (depth == 0 ? Theme.weightLabel : Theme.weightBody))
+                                        font.pixelSize: Theme.isStage ? (depth == 0 ? 16 : 15) : (Qt.platform.os === "android" ? 12 : 14)
                                         text: label
-                                        color: current ? Theme.white : (depth == 0 ? Theme.textColor : Theme.textMutedColor)
+                                        color: Theme.isStage ? (current || depth == 0 ? Theme.white : Theme.stageLabel) : (current ? Theme.white : (depth == 0 ? Theme.textColor : Theme.textMutedColor))
                                     }
                                 }
 
                                 Item {
-                                    visible: rowMouseArea.containsMouse && isTreeNode && hasChildren
+                                    visible: !Theme.isStage && rowMouseArea.containsMouse && isTreeNode && hasChildren
                                     id: newItem
                                     height: parent.height
                                     anchors {
@@ -609,6 +616,16 @@ Rectangle {
                                         }
                                     }
                                 }
+                            }
+
+                            // Stage: a black line between the entries, like the rail of the screen
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                color: Theme.stageBlack
+                                height: 1
+                                visible: Theme.isStage
                             }
                         }
                     }

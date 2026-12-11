@@ -5,7 +5,7 @@ import "Theme"
 // the top for each cue, at its position, in the color of the cue (the one
 // imported from the drive or set on the controller); a saved loop also gets a
 // thin band along the bottom. By interface profile the tab is
-//   Club:   a flag with the letter of the pad (A-H), like on a CDJ screen
+//   Club:   a flag with the letter of the pad (A-H), like on a DJ player's screen
 //   Stack:  a plain colored square
 //   Uboros: a plain colored notch
 // Hot cues 9 and up (the memory cues of a rekordbox drive) have no letter,

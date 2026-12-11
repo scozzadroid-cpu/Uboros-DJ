@@ -35,11 +35,17 @@ class allshader::WaveformRenderBeat final
     void setColor(const QColor& color) {
         m_color = color;
     }
+    // Ticks of this height (logical pixels) at the top and the bottom of the
+    // waveform for each beat instead of a line over its whole height; 0 = lines
+    void setTickHeight(float height) {
+        m_tickHeight = height;
+    }
 
   private:
     QColor m_color;
     QColor m_downbeatColor{0xff, 0x3b, 0x30}; // opaque red, bar starts
     rendergraph::GeometryNode* m_pDownbeatNode{};
+    float m_tickHeight{0.f};
     bool m_isSlipRenderer;
 
     bool preprocessInner();

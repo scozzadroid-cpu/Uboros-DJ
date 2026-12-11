@@ -166,6 +166,17 @@ function camelotText(chromaticKey) {
     return camelot ? camelot.n + (camelot.minor ? "A" : "B") : "";
 }
 
+/// Traditional name ("C", "Db", "Bbm") of a ChromaticKey, spelled as on the
+/// Camelot wheel with a plain b and #; "" when unknown
+function traditionalText(chromaticKey) {
+    const key = Math.round(chromaticKey);
+    if (!(key >= 1 && key <= 24))
+        return "";
+    const major = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+    const minor = ["Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "Abm", "Am", "Bbm", "Bm"];
+    return (key > 12 ? minor : major)[(key - 1) % 12];
+}
+
 /// The keys that go with a key: the ones that compatibility() accepts
 /// (same key, relative major/minor, one step on the wheel).
 function compatibleChromaticKeys(chromaticKey) {

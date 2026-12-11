@@ -48,12 +48,16 @@ Rectangle {
     readonly property int fullWidth: Math.ceil(labelText.implicitWidth + Math.ceil(nameMetrics.advanceWidth)
             + (on ? stateText.implicitWidth + row.spacing : 0) + channelsText.implicitWidth + 2 * row.spacing + 20) + 2
 
+    // Stage: a flat band like the BEAT FX of a stand-alone player's screen: gray while the
+    // effect is off, the blue of what is selected while it is on, white name, square corners
+    readonly property color stageDim: on ? Qt.rgba(1, 1, 1, 0.78) : Theme.stageLabel
+
     implicitWidth: fullWidth
     implicitHeight: 30
-    radius: 6
-    color: on ? "#2f6b1f" : Theme.darkGray2
+    radius: Theme.isStage ? 0 : 6
+    color: Theme.isStage ? (on ? Theme.stageBlue : Theme.stageTab) : (on ? "#2f6b1f" : Theme.darkGray2)
     border.width: 1
-    border.color: on ? "#4ee04e" : "#6b6b6b"
+    border.color: Theme.isStage ? (on ? Theme.stageBlue : Theme.stageTab) : (on ? "#4ee04e" : "#6b6b6b")
 
     Mixxx.ControlProxy {
         id: focusedControl
@@ -131,9 +135,9 @@ Rectangle {
 
             visible: root.width >= root.fullWidth
             text: "BEAT FX"
-            color: Theme.textMutedColor
+            color: Theme.isStage ? root.stageDim : Theme.textMutedColor
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.textFontPixelSize - 3
+            font.pixelSize: Theme.isStage ? 12 : Theme.textFontPixelSize - 3
             font.letterSpacing: Theme.capsLetterSpacing
             font.weight: Theme.weightLabel
             anchors.verticalCenter: parent.verticalCenter
@@ -148,10 +152,10 @@ Rectangle {
                     - channelsText.implicitWidth - row.spacing))
             elide: Text.ElideRight
             text: root.effectName
-            color: root.on ? "#b9ff9e" : Theme.white
+            color: Theme.isStage ? Theme.white : (root.on ? "#b9ff9e" : Theme.white)
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.textFontPixelSize
-            font.bold: true
+            font.pixelSize: Theme.isStage ? 16 : Theme.textFontPixelSize
+            font.weight: Theme.isStage ? Font.Normal : Font.Bold
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
@@ -159,9 +163,9 @@ Rectangle {
 
             visible: root.on
             text: "ON"
-            color: "#4ee04e"
+            color: Theme.isStage ? Theme.white : "#4ee04e"
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.textFontPixelSize - 2
+            font.pixelSize: Theme.isStage ? 12 : Theme.textFontPixelSize - 2
             font.weight: Theme.weightLabel
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -169,9 +173,9 @@ Rectangle {
             id: channelsText
 
             text: root.channels + "  " + Math.round(mixControl.value * 100) + "%"
-            color: Theme.textMutedColor
+            color: Theme.isStage ? root.stageDim : Theme.textMutedColor
             font.family: Theme.fontFamily
-            font.pixelSize: Theme.textFontPixelSize - 2
+            font.pixelSize: Theme.isStage ? 13 : Theme.textFontPixelSize - 2
             anchors.verticalCenter: parent.verticalCenter
         }
     }

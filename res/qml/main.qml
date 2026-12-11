@@ -133,6 +133,19 @@ ApplicationWindow {
     // info of the decks over the waveforms. With the library maximized or the
     // on-screen mixer there are no waveforms, the decks are the original ones.
     readonly property bool profileWaves: compact && !showMixer && !maximizeLibrary && (Theme.isClub || Theme.isStack)
+    // Interface profile Stage: its own layout (StageLayout.qml) in the compact
+    // two-deck DJ view. The Play page is the waveform view (library hidden), the
+    // Browse page the library view; the waveforms of the Column and the sampler
+    // and effect rows give way to it. With the on-screen mixer, the maximized
+    // library or four decks the original views are used, and also in a window
+    // smaller than the fixed sizes of its columns and panels need (about
+    // 780 x 388 dp; the phone it was made for has 873 x 392).
+    readonly property bool stageFits: compact && Theme.isStage && width >= 780 && height >= 388
+    readonly property bool stageActive: stageFits && !showMixer && !maximizeLibrary && !show4decks
+    readonly property bool stagePlay: stageActive && showLibraryControl.value === 0
+    // The Browse page of Stage: the library fills the screen under the toolbar and the two deck
+    // panels of the Play page sit under it (StageBrowsePanels.qml), instead of the big deck cards
+    readonly property bool stageBrowse: stageActive && !stagePlay
     readonly property int waveOverviewHeight: profileWaves ? Theme.waveOverviewHeight : 0
     readonly property bool deckRowsHidden: profileWaves && Theme.isStack
     readonly property real waveformHeight: {
@@ -285,16 +298,17 @@ ApplicationWindow {
             id: toolbar
             color: Theme.toolbarBackgroundColor
             height: root.compact ? 40 : 36
-            radius: 1
+            radius: Theme.isStage ? 0 : 1
             width: parent.width
 
             // Hairline under the bar: separates it from the decks without a bevel
+            // (Stage: a black line of 2 dp, like the gaps between the zones of the screen)
             Rectangle {
                 anchors.bottom: parent.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
-                color: Theme.dividerColor
-                height: 1
+                color: Theme.isStage ? Theme.stageBlack : Theme.dividerColor
+                height: Theme.isStage ? 2 : 1
             }
 
             // Drag the bar down: the quick settings (as the notification shade of Android;
@@ -312,9 +326,13 @@ ApplicationWindow {
 
             RowLayout {
                 anchors.fill: parent
+                // Stage: closer together (the buttons are wider with their larger text)
+                spacing: Theme.isStage ? 2 : 5
 
                 Skin.Button {
                     id: show4DecksButton
+                    // Stage: the flat look of the toolbar (Button.qml)
+                    flat: Theme.isStage
                     // Toolbar: the whole height of the bar is the touch target,
                     // the drawn button is a little smaller
                     Layout.fillHeight: true
@@ -327,6 +345,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: maximizeLibraryButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: Theme.white
@@ -352,6 +371,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: showEffectsButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: Theme.white
@@ -362,6 +382,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: showSamplersButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: Theme.white
@@ -372,6 +393,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: showMixerButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: Theme.white
@@ -396,6 +418,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: waveformViewButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: Theme.white
@@ -415,6 +438,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: autoMixButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: "#4ee04e"
@@ -428,11 +452,12 @@ ApplicationWindow {
 
                     Rectangle {
                         // A choice made (not all the tracks of the drives): a green dot
+                        // (Stage: the orange of the counters)
                         anchors.right: parent.right
                         anchors.rightMargin: 5
                         anchors.top: parent.top
                         anchors.topMargin: Math.max(2, Math.round((parent.height - 28) / 2)) + 2
-                        color: "#4ee04e"
+                        color: Theme.isStage ? Theme.stageOrange : "#4ee04e"
                         height: 7
                         radius: 4
                         visible: Mixxx.AutoMix.playlists.length > 0
@@ -441,6 +466,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: liveStemsButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     // Separate the stems of every track without stems as
@@ -461,6 +487,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: perfModeButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     // Performance mode: waveforms always at full rate, clocks
@@ -484,7 +511,8 @@ ApplicationWindow {
                         anchors.centerIn: parent
                         asynchronous: true
                         height: 18
-                        source: "images/perf_gauge.svg"
+                        // (Stage: the same symbol in the label gray, not the blue-gray one)
+                        source: Theme.isStage ? "images/perf_gauge_stage.svg" : "images/perf_gauge.svg"
                         sourceSize: Qt.size(64, 64)
                         visible: !perfModeButton.checked
                         width: 18
@@ -570,7 +598,7 @@ ApplicationWindow {
                     opacity: width >= 56 ? 1 : 0
                     visible: Mixxx.AutoMix.active
                     text: Mixxx.AutoMix.status
-                    color: "#a6e36b"
+                    color: Theme.isStage ? Theme.stageOrange : "#a6e36b"
                     elide: Text.ElideRight
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.textFontPixelSize - 1
@@ -597,6 +625,9 @@ ApplicationWindow {
                     // Dashboard and "?" at the right end never go off screen. Not
                     // fillWidth: the free space of the bar is given up first, so the
                     // effect name is only shortened when the bar is really full
+                    // (Stage: fillWidth is what lets it shrink; the other profiles keep the
+                    // size it asks for)
+                    Layout.fillWidth: Theme.isStage
                     Layout.preferredWidth: implicitWidth
                     Layout.maximumWidth: implicitWidth
                     Layout.minimumWidth: 120
@@ -604,6 +635,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: showDevToolsButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: Theme.white
@@ -639,14 +671,19 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: "#ff5a5a"
-                    highlight: recording && blinkOn
-                    implicitWidth: recording ? 96 : 60
+                    // Stage: the flat look; it keeps the gray fill while it records (no blue: the
+                    // blinking red dot below says it, the label turns white)
+                    checked: Theme.isStage && recording
+                    flat: Theme.isStage
+                    flatActiveColor: Theme.stageTab2
+                    highlight: !Theme.isStage && recording && blinkOn
+                    implicitWidth: recording ? (Theme.isStage ? 84 : 96) : 60
                     text: {
                         if (!recording)
                             return "Rec";
                         const m = Math.floor(seconds / 60);
                         const sec = seconds % 60;
-                        return "\u25CF " + (m < 10 ? "0" : "") + m + ":" + (sec < 10 ? "0" : "") + sec;
+                        return (Theme.isStage ? "" : "\u25CF ") + (m < 10 ? "0" : "") + m + ":" + (sec < 10 ? "0" : "") + sec;
                     }
 
                     onClicked: {
@@ -657,6 +694,18 @@ ApplicationWindow {
                         startedAt = Date.now();
                         seconds = 0;
                         blinkOn = true;
+                    }
+
+                    // Stage: the red dot with the time, blinking, like the recording time of a
+                    // stand-alone player's screen (the other profiles have the glyph in the text)
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.stageRed
+                        height: 8
+                        radius: 4
+                        visible: Theme.isStage && recButton.recording && recButton.blinkOn
+                        width: 8
+                        x: 8
                     }
 
                     Mixxx.ControlProxy {
@@ -684,6 +733,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: exportButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: Theme.white
@@ -693,6 +743,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: showDashboardButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: Theme.white
@@ -712,6 +763,7 @@ ApplicationWindow {
                 // Help: the guided tour again, always visible
                 Skin.Button {
                     id: helpButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     activeColor: Theme.white
@@ -724,6 +776,7 @@ ApplicationWindow {
                 }
                 Skin.Button {
                     id: showPreferencesButton
+                    flat: Theme.isStage
                     Layout.fillHeight: true
                     visualHeight: 28
                     Layout.rightMargin: 8
@@ -747,14 +800,31 @@ ApplicationWindow {
                 }
             }
         }
+        // The Play page of the Stage profile, deck panels included (the deck row
+        // above is hidden then). A Column leaves room for an item that has a size
+        // even if it is hidden: so the height is 0 when it is off. It takes all
+        // that is left under the toolbar. It stays loaded while the profile is
+        // in use and is only hidden on the other views: made anew at each press
+        // of Browse / Waves it would reset the zoom of the waveforms.
+        Loader {
+            id: stageLoader
+
+            active: root.stageFits
+            height: root.stagePlay ? Math.max(0, root.height - toolbar.height) : 0
+            source: "StageLayout.qml"
+            visible: root.stagePlay
+            width: parent.width
+
+            onLoaded: item.host = root
+        }
         Skin.WaveformDisplay {
             id: deck3waveform
             group: "[Channel3]"
-            height: root.waveformHeight
+            height: root.stageActive ? 0 : root.waveformHeight
             infoChips: root.profileWaves && Theme.isStack && root.show4decks
             overviewAbove: Theme.isStack
             overviewHeight: root.waveOverviewHeight
-            visible: root.show4decks && !root.maximizeLibrary && root.waveformHeight > 0
+            visible: root.show4decks && !root.maximizeLibrary && root.waveformHeight > 0 && !root.stageActive
             width: root.width
 
             FadeBehavior on visible  {
@@ -764,11 +834,11 @@ ApplicationWindow {
         Skin.WaveformDisplay {
             id: deck1waveform
             group: "[Channel1]"
-            height: root.waveformHeight
+            height: root.stageActive ? 0 : root.waveformHeight
             infoChips: root.profileWaves && Theme.isStack
             overviewAbove: Theme.isStack
             overviewHeight: root.waveOverviewHeight
-            visible: !root.maximizeLibrary && root.waveformHeight > 0
+            visible: !root.maximizeLibrary && root.waveformHeight > 0 && !root.stageActive
             width: root.width
 
             FadeBehavior on visible  {
@@ -778,11 +848,11 @@ ApplicationWindow {
         Skin.WaveformDisplay {
             id: deck2waveform
             group: "[Channel2]"
-            height: root.waveformHeight
+            height: root.stageActive ? 0 : root.waveformHeight
             infoChips: root.profileWaves && Theme.isStack
             overviewAbove: Theme.isStack
             overviewHeight: root.waveOverviewHeight
-            visible: !root.maximizeLibrary && root.waveformHeight > 0
+            visible: !root.maximizeLibrary && root.waveformHeight > 0 && !root.stageActive
             width: root.width
 
             FadeBehavior on visible  {
@@ -792,11 +862,11 @@ ApplicationWindow {
         Skin.WaveformDisplay {
             id: deck4waveform
             group: "[Channel4]"
-            height: root.waveformHeight
+            height: root.stageActive ? 0 : root.waveformHeight
             infoChips: root.profileWaves && Theme.isStack && root.show4decks
             overviewAbove: Theme.isStack
             overviewHeight: root.waveOverviewHeight
-            visible: root.show4decks && !root.maximizeLibrary && root.waveformHeight > 0
+            visible: root.show4decks && !root.maximizeLibrary && root.waveformHeight > 0 && !root.stageActive
             width: root.width
 
             FadeBehavior on visible  {
@@ -809,8 +879,9 @@ ApplicationWindow {
             minimized: root.decksMinimized
             overviewOnWave: root.profileWaves
             rightDeckGroup: "[Channel2]"
-            // Stack: the info of the decks is over the waveforms
-            visible: !root.deckRowsHidden
+            // Stack: the info of the decks is over the waveforms; Stage: the deck panels of
+            // StageLayout (Play) or of the Browse page replace it
+            visible: !root.deckRowsHidden && !root.stagePlay && !root.stageBrowse
             width: parent.width
         }
         Skin.CrossfaderRow {
@@ -838,7 +909,7 @@ ApplicationWindow {
         }
         Skin.SamplerRow {
             id: samplers
-            visible: root.showSamplers
+            visible: root.showSamplers && !root.stageActive
             width: parent.width
 
             Skin.FadeBehavior on visible  {
@@ -847,7 +918,7 @@ ApplicationWindow {
         }
         Skin.EffectRow {
             id: effects
-            visible: root.showEffects
+            visible: root.showEffects && !root.stageActive
             width: parent.width
 
             Skin.FadeBehavior on visible  {
@@ -897,11 +968,31 @@ ApplicationWindow {
         id: library
 
         anchors.bottom: parent.bottom
+        // Stage Browse: the two deck panels are under the library
+        anchors.bottomMargin: root.stageBrowse ? stageBrowseLoader.height : 0
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: content.bottom
         compact: root.compact
         visible: !root.dashboardMode && !root.screenAsleep && !(root.compact && (root.showMixer || root.waveformView))
+        transform: Translate {
+            x: root.orbitX
+            y: root.orbitY
+        }
+    }
+    // The Browse page of Stage: the deck panels of the Play page under the library. Only made
+    // while that page is shown (like the deck row it replaces); the height is the one of the
+    // panels, as in StageLayout.qml
+    Loader {
+        id: stageBrowseLoader
+
+        active: root.stageBrowse
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: item ? item.implicitHeight : 0
+        source: "StageBrowsePanels.qml"
+        visible: !root.dashboardMode && !root.screenAsleep
         transform: Translate {
             x: root.orbitX
             y: root.orbitY
