@@ -83,8 +83,9 @@ Category {
                     border.width: 1
                     color: preview.pal.darkGray
                     height: 17
-                    width: preview.width - 10
-                    x: 5
+                    // Stage: a column for the deck on the left, one for the effects on the right
+                    width: preview.profile === "stage" ? preview.width - 48 : preview.width - 10
+                    x: preview.profile === "stage" ? 21 : 5
                     y: 13 + index * 20
 
                     Repeater {
@@ -169,9 +170,100 @@ Category {
                     color: index === 0 ? preview.pal.accent : preview.pal.darkGray2
                     height: 4
                     radius: 1
+                    visible: preview.profile !== "stage"
                     width: preview.width - 10 - index * 14
                     x: 5
                     y: 54 + index * 6
+                }
+            }
+
+            // Stage: the deck columns, the effects column and the two deck panels
+            Repeater {
+                model: preview.profile === "stage" ? 2 : 0
+
+                Rectangle {
+                    required property int index
+
+                    border.color: preview.pal.deckLineColor
+                    border.width: 1
+                    color: preview.pal.darkGray2
+                    height: 17
+                    radius: 2
+                    width: 13
+                    x: 5
+                    y: 13 + index * 20
+
+                    Rectangle {
+                        color: preview.pal.deck[parent.index]
+                        height: 3
+                        radius: 1
+                        width: parent.width - 4
+                        x: 2
+                        y: 2
+                    }
+                }
+            }
+            Rectangle {
+                border.color: preview.pal.deckLineColor
+                border.width: 1
+                color: preview.pal.darkGray2
+                height: 37
+                radius: 2
+                visible: preview.profile === "stage"
+                width: 20
+                x: preview.width - 25
+                y: 13
+
+                Rectangle {
+                    color: preview.pal.accent
+                    height: 5
+                    radius: 1
+                    width: parent.width - 6
+                    x: 3
+                    y: 4
+                }
+                Rectangle {
+                    color: preview.pal.buttonBackgroundColor
+                    height: 5
+                    radius: 1
+                    width: parent.width - 6
+                    x: 3
+                    y: 12
+                }
+            }
+            Repeater {
+                model: preview.profile === "stage" ? 2 : 0
+
+                Rectangle {
+                    required property int index
+
+                    border.color: preview.pal.deckLineColor
+                    border.width: 1
+                    color: preview.pal.darkGray2
+                    height: 19
+                    radius: 2
+                    width: Math.floor((preview.width - 14) / 2)
+                    x: 5 + index * (width + 4)
+                    y: 53
+
+                    Rectangle {
+                        border.color: preview.pal.accentColor
+                        border.width: 1
+                        color: "transparent"
+                        height: 6
+                        radius: 1
+                        width: 14
+                        x: parent.width - 17
+                        y: 3
+                    }
+                    Rectangle {
+                        color: preview.pal.waveLow
+                        height: 4
+                        opacity: 0.8
+                        width: parent.width - 6
+                        x: 3
+                        y: 12
+                    }
                 }
             }
         }
@@ -289,12 +381,13 @@ Category {
             }
             GridLayout {
                 columnSpacing: 10
-                columns: flickable.wideLayout ? 3 : 1
+                columns: flickable.wideLayout ? 2 : 1
                 rowSpacing: 10
                 width: parent.width
 
                 Repeater {
-                    model: Theme.profileIds
+                    // The build without the Stage profile (Play) does not offer its card
+                    model: Theme.profileIds.filter(id => id !== "stage" || Mixxx.Config.stageProfile)
 
                     ProfileCard {
                         required property string modelData
@@ -303,7 +396,7 @@ Category {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 100
                         profile: modelData
-                        wide: flickable.wideLayout
+                        wide: false
                     }
                 }
             }

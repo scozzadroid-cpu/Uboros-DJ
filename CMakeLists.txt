@@ -393,6 +393,7 @@ option(QT6 "Build with Qt6" ON)
 # website, downloads and installs the APK). Google Play forbids updating the
 # app outside Play: turn it OFF for a Play build (see PLAY_STORE.md).
 option(ENABLE_SELF_UPDATE "Android: update the app from the website" ON)
+option(ENABLE_STAGE_PROFILE "Android: include the Stage interface profile (the Play build leaves it out)" ON)
 cmake_dependent_option(
   QML
   "Build with QML"
@@ -3919,6 +3920,9 @@ if(QML)
   if(ANDROID AND ENABLE_SELF_UPDATE)
     target_compile_definitions(mixxx-qml-lib PUBLIC __SELF_UPDATE__)
   endif()
+  if(NOT ENABLE_STAGE_PROFILE)
+    target_compile_definitions(mixxx-qml-lib PUBLIC __NO_STAGE_PROFILE__)
+  endif()
   qt_add_qml_module(mixxx-qml-lib
     URI Mixxx
     VERSION 1.0
@@ -4051,10 +4055,20 @@ if(QML)
   # and :/mixxx.org/imports/Mixxx/Controls are placed into beginning of the binary
   qt_finalize_target(mixxx)
 
-  install(
-    DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/res/qml"
-    DESTINATION "${MIXXX_INSTALL_DATADIR}"
-  )
+  if(ENABLE_STAGE_PROFILE)
+    install(
+      DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/res/qml"
+      DESTINATION "${MIXXX_INSTALL_DATADIR}"
+    )
+  else()
+    # Without the Stage profile its files are not packaged either
+    install(
+      DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/res/qml"
+      DESTINATION "${MIXXX_INSTALL_DATADIR}"
+      PATTERN "Stage*.qml" EXCLUDE
+      PATTERN "perf_gauge_stage.svg" EXCLUDE
+    )
+  endif()
 endif()
 
 option(DEBUG_ASSERTIONS_FATAL "Fail if debug become true assertions" OFF)

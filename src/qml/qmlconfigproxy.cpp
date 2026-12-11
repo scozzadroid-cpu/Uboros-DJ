@@ -50,6 +50,11 @@ const QString kInterfaceProfileDefault = QStringLiteral("uboros");
 
 /// The interface profiles QML knows about
 bool isValidInterfaceProfile(const QString& profile) {
+#ifndef __NO_STAGE_PROFILE__
+    if (profile == QStringLiteral("stage")) {
+        return true;
+    }
+#endif
     return profile == QStringLiteral("uboros") ||
             profile == QStringLiteral("club") ||
             profile == QStringLiteral("stack");
@@ -332,6 +337,14 @@ void QmlConfigProxy::setScreenOffMinutes(int minutes) {
     m_pConfig->setValue(ConfigKey(kScreenGroup, kScreenOffMinutesKey), minutes);
     m_pConfig->save();
     emit screenOffMinutesChanged(minutes);
+}
+
+bool QmlConfigProxy::stageProfile() const {
+#ifdef __NO_STAGE_PROFILE__
+    return false;
+#else
+    return true;
+#endif
 }
 
 QString QmlConfigProxy::interfaceProfile() const {

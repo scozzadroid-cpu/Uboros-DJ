@@ -51,8 +51,11 @@ class QmlConfigProxy : public QObject {
     // swallowed (does not press what is under the finger)
     Q_PROPERTY(bool screenAsleep READ screenAsleep WRITE setScreenAsleep NOTIFY screenAsleepChanged)
     // Interface profile ([Skin],interface_profile): "uboros" (default),
-    // "club" or "stack". Anything else is ignored. Applied at once, no restart.
+    // "club", "stack" or "stage". Anything else is ignored. Applied at once, no restart.
     Q_PROPERTY(QString interfaceProfile READ interfaceProfile WRITE setInterfaceProfile NOTIFY interfaceProfileChanged)
+    // False in the build without the Stage profile (Play): its card is hidden and
+    // "stage" is refused as a value.
+    Q_PROPERTY(bool stageProfile READ stageProfile CONSTANT)
   public:
     explicit QmlConfigProxy(
             UserSettingsPointer pConfig,
@@ -106,6 +109,7 @@ class QmlConfigProxy : public QObject {
     }
     void setScreenAsleep(bool asleep);
     QString interfaceProfile() const;
+    bool stageProfile() const;
     void setInterfaceProfile(const QString& profile);
 
     static QmlConfigProxy* create(QQmlEngine* pQmlEngine, QJSEngine* pJsEngine);
