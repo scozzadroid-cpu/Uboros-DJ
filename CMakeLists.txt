@@ -2462,7 +2462,8 @@ if(QT6)
         ${CMAKE_CURRENT_BINARY_DIR}/android-build/assets
       COMMAND
         ${CMAKE_COMMAND}
-        -DASSETS_DIR=${CMAKE_CURRENT_BINARY_DIR}/android-build/assets -P
+        -DASSETS_DIR=${CMAKE_CURRENT_BINARY_DIR}/android-build/assets
+        -DENABLE_STAGE_PROFILE=${ENABLE_STAGE_PROFILE} -P
         ${CMAKE_SOURCE_DIR}/cmake/modules/AndroidPruneAssets.cmake
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     )

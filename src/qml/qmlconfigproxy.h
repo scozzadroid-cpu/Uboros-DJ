@@ -56,6 +56,15 @@ class QmlConfigProxy : public QObject {
     // False in the build without the Stage profile (Play): its card is hidden and
     // "stage" is refused as a value.
     Q_PROPERTY(bool stageProfile READ stageProfile CONSTANT)
+    // How the PREVIOUS run of the app ended, read once at start from Android
+    // (ApplicationExitInfo). lastExitReason is the Android reason code (-1: not
+    // known: first start, no record, not Android). lastExitUnexpected is true
+    // only when the app did not end on purpose (crash, native crash, ANR, killed
+    // for memory, signal, unknown); a stop by the user, "force-stop", an update
+    // or the app quitting by itself count as on purpose. Lets QML keep a
+    // session's state across a crash but drop it across a deliberate restart.
+    Q_PROPERTY(int lastExitReason READ lastExitReason CONSTANT)
+    Q_PROPERTY(bool lastExitUnexpected READ lastExitUnexpected CONSTANT)
   public:
     explicit QmlConfigProxy(
             UserSettingsPointer pConfig,
@@ -110,6 +119,8 @@ class QmlConfigProxy : public QObject {
     void setScreenAsleep(bool asleep);
     QString interfaceProfile() const;
     bool stageProfile() const;
+    int lastExitReason() const;
+    bool lastExitUnexpected() const;
     void setInterfaceProfile(const QString& profile);
 
     static QmlConfigProxy* create(QQmlEngine* pQmlEngine, QJSEngine* pJsEngine);

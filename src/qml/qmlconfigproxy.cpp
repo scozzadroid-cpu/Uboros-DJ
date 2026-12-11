@@ -17,6 +17,7 @@
 
 #ifdef __ANDROID__
 #include <QCoreApplication>
+#include <QJniEnvironment>
 #include <QJniObject>
 #endif
 
@@ -47,6 +48,40 @@ const QString kScreenOffMinutesKey = QStringLiteral("ScreenOffMinutes");
 const QString kSkinGroup = QStringLiteral("[Skin]");
 const QString kInterfaceProfileKey = QStringLiteral("interface_profile");
 const QString kInterfaceProfileDefault = QStringLiteral("uboros");
+
+#ifdef __ANDROID__
+// ApplicationExitInfo.REASON_* of the previous run of this app, or -1.
+int readPreviousExitReason() {
+    QJniEnvironment env;
+    QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (!activity.isValid()) {
+        return -1;
+    }
+    QJniObject service = activity.callObjectMethod("getSystemService",
+            "(Ljava/lang/String;)Ljava/lang/Object;",
+            QJniObject::fromString(QStringLiteral("activity")).object<jstring>());
+    int reason = -1;
+    if (service.isValid()) {
+        // The running process is not in the history yet: entry 0 is the last one
+        // that died.
+        QJniObject list = service.callObjectMethod("getHistoricalProcessExitReasons",
+                "(Ljava/lang/String;II)Ljava/util/List;",
+                activity.callObjectMethod<jstring>("getPackageName").object<jstring>(),
+                0,
+                1);
+        if (list.isValid() && !list.callMethod<jboolean>("isEmpty")) {
+            QJniObject info = list.callObjectMethod("get", "(I)Ljava/lang/Object;", 0);
+            if (info.isValid()) {
+                reason = info.callMethod<jint>("getReason");
+            }
+        }
+    }
+    if (env.checkAndClearExceptions()) {
+        return -1;
+    }
+    return reason;
+}
+#endif
 
 /// The interface profiles QML knows about
 bool isValidInterfaceProfile(const QString& profile) {
@@ -345,6 +380,37 @@ bool QmlConfigProxy::stageProfile() const {
 #else
     return true;
 #endif
+}
+
+int QmlConfigProxy::lastExitReason() const {
+#ifdef __ANDROID__
+    static const int reason = []() {
+        const int r = readPreviousExitReason();
+        kLogger.info() << "previous run ended with Android exit reason" << r;
+        return r;
+    }();
+    return reason;
+#else
+    return -1;
+#endif
+}
+
+bool QmlConfigProxy::lastExitUnexpected() const {
+    // ApplicationExitInfo: 1 EXIT_SELF, 8 PERMISSION_CHANGE, 10 USER_REQUESTED,
+    // 11 USER_STOPPED, 15 PACKAGE_STATE_CHANGE, 16 PACKAGE_UPDATED are on
+    // purpose. -1 = no information: treated as on purpose (nothing is restored).
+    switch (lastExitReason()) {
+    case -1:
+    case 1:
+    case 8:
+    case 10:
+    case 11:
+    case 15:
+    case 16:
+        return false;
+    default:
+        return true;
+    }
 }
 
 QString QmlConfigProxy::interfaceProfile() const {
