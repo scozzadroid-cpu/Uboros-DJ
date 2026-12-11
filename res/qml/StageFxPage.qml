@@ -4,14 +4,21 @@ import QtQuick 2.12
 import QtQuick.Controls.Basic
 import "Theme"
 
-// Interface profile "Stage", effects page of the right panel, laid out like the
-// BEAT FX column of the screen of a stand-alone DJ player. The focused effect of
-// unit 1 (the one the BEAT FX of the toolbar and the controller work on) is the
-// big blue box with its name: a tap switches it on or off, the arrows at its
-// sides load the previous or next effect, a long press lists them all. Under it
-// the decks the unit works on (CH SELECT), the META knob of the effect, the tempo
-// the effect follows (the leader's, else the deck that plays) with the length of
-// a beat in milliseconds, and the MIX of the unit.
+// Interface profile "Stage", effects page of the right panel: the BEAT FX of the
+// other interfaces (effect unit 1: the three effects the BEAT FX buttons of the
+// DDJ-FLX4 and the BEAT FX indicator of the toolbar work on) with the same rules.
+// At the top the three effects of the unit side by side (what BEAT ◀▶ walks
+// through): the name of each, lit blue while it is on, a lighter gray for the one
+// the page works on (the focused one). Under them the focused effect in a big box:
+// a tap switches it on or off, the arrows at its sides load the previous or next
+// effect (BEAT FX SELECT), a long press lists them all. Then the decks the unit
+// works on (CH SELECT), the META knob of the effect, the tempo the effect follows
+// (the leader's, else the deck that plays) with the length of a beat in
+// milliseconds, and the MIX of the unit (LEVEL/DEPTH).
+//
+// The rules are those of the controller script and of the indicator: one effect
+// at a time (switching on one switches the others off) and a change of effect or
+// of slot switches the running one off.
 Item {
     id: root
 
@@ -21,19 +28,9 @@ Item {
     readonly property string slotGroup: "[EffectRack1_EffectUnit1_Effect" + root.effectNumber + "]"
     readonly property var slot: Mixxx.EffectsManager.getEffectSlot(1, root.effectNumber)
     readonly property bool effectOn: enabledControl.value > 0
-    readonly property string effectName: {
-        const id = root.slot ? root.slot.effectId : "";
-        if (!id)
-            return "No effect";
-        const model = Mixxx.EffectsManager.visibleEffectsModel;
-        for (let i = 0; model && i < model.rowCount(); i++) {
-            const entry = model.get(i);
-            if (entry && entry.effectId === id)
-                return entry.display;
-        }
-        const last = id.split(/[.#\/]/).pop();
-        return last.charAt(0).toUpperCase() + last.slice(1);
-    }
+    readonly property string effectName: root.labelOf(root.slot ? root.slot.effectId : "")
+    // The enabled switches of the three effects of the unit
+    readonly property var enabledSwitches: [enabled1, enabled2, enabled3]
     // The tempo: the leader's, else the deck that plays (the first when both or
     // none do)
     readonly property var tempoDeck: deck1.leader ? deck1 : (deck2.leader ? deck2 : (!deck1.playing && deck2.playing ? deck2 : deck1))
@@ -53,19 +50,59 @@ Item {
     readonly property int labelHeight: root.roomy ? 11 : 0
     readonly property int controlsHeight: Math.round((root.roomy ? 30 : 28) * root.grow)
     readonly property int bpmHeight: Math.round((root.roomy ? 35 : 30) * root.grow)
-    readonly property int beatHeight: Math.round((root.roomy ? 22 : 20) * root.grow)
+    readonly property int tabsHeight: Math.round((root.roomy ? 22 : 20) * root.grow)
     readonly property int mixHeight: Math.round((root.roomy ? 24 : 22) * root.grow)
     // The blocks are spread over the height, 2 to 5 dp apart
     readonly property int gap: {
-        const blocks = root.nameHeight + root.labelHeight + root.controlsHeight + root.bpmHeight + root.beatHeight + root.mixHeight;
+        const blocks = root.tabsHeight + root.nameHeight + root.labelHeight + root.controlsHeight + root.bpmHeight + root.mixHeight;
         const gaps = root.roomy ? 5 : 4;
         return Math.max(2, Math.min(5, Math.floor((root.height - root.topMargin - root.bottomMargin - blocks) / gaps)));
     }
     readonly property int arrowWidth: 28
 
-    // The next or previous effect: the push buttons of the slot (the engine
-    // loads on the press and wraps around the visible list)
+    // The name of an effect, as the list shows it ("No effect" for none)
+    function labelOf(id) {
+        if (!id)
+            return "No effect";
+        const model = Mixxx.EffectsManager.visibleEffectsModel;
+        for (let i = 0; model && i < model.rowCount(); i++) {
+            const entry = model.get(i);
+            if (entry && entry.effectId === id)
+                return entry.display;
+        }
+        const last = id.split(/[.#\/]/).pop();
+        return last.charAt(0).toUpperCase() + last.slice(1);
+    }
+    // One effect at a time, like a DJM: the three effects off
+    function allOff() {
+        enabled1.value = 0;
+        enabled2.value = 0;
+        enabled3.value = 0;
+    }
+    // 0 = none focused: the first one, as the controller does at its first use
+    function ensureFocus() {
+        if (focusedControl.value < 1)
+            focusedControl.value = 1;
+    }
+    // BEAT ◀▶: another of the three effects; the running one goes off
+    function focusSlot(number) {
+        root.allOff();
+        focusedControl.value = number;
+    }
+    // BEAT FX ON/OFF: switching on switches the others off
+    function toggleFocused() {
+        root.ensureFocus();
+        const turnOn = enabledControl.value <= 0;
+        if (turnOn)
+            root.allOff();
+        enabledControl.value = turnOn ? 1 : 0;
+    }
+    // BEAT FX SELECT: the next or previous effect in the focused slot (the push buttons
+    // of the slot: the engine loads on the press and wraps around the visible list); the
+    // running effect goes off
     function step(control) {
+        root.ensureFocus();
+        root.allOff();
         control.value = 1;
         control.value = 0;
     }
@@ -80,6 +117,24 @@ Item {
         id: enabledControl
 
         group: root.slotGroup
+        key: "enabled"
+    }
+    Mixxx.ControlProxy {
+        id: enabled1
+
+        group: "[EffectRack1_EffectUnit1_Effect1]"
+        key: "enabled"
+    }
+    Mixxx.ControlProxy {
+        id: enabled2
+
+        group: "[EffectRack1_EffectUnit1_Effect2]"
+        key: "enabled"
+    }
+    Mixxx.ControlProxy {
+        id: enabled3
+
+        group: "[EffectRack1_EffectUnit1_Effect3]"
         key: "enabled"
     }
     Mixxx.ControlProxy {
@@ -123,7 +178,50 @@ Item {
         anchors.topMargin: root.topMargin
         spacing: root.gap
 
-        // The effect: lit blue while it is on
+        // The three effects of the unit: the name of each, blue while it is on, lighter gray
+        // for the one the page works on; a tap works on that one (BEAT ◀▶)
+        Item {
+            height: root.tabsHeight
+            width: parent.width
+
+            Repeater {
+                model: 3
+
+                Skin.StageRightButton {
+                    id: tab
+
+                    required property int index
+                    readonly property int number: tab.index + 1
+                    readonly property var tabSlot: Mixxx.EffectsManager.getEffectSlot(1, tab.number)
+                    readonly property bool focusedTab: root.effectNumber === tab.number
+
+                    fillColor: tab.focusedTab ? Theme.stageTabOn : Theme.stageTab2
+                    height: parent.height
+                    highlight: root.enabledSwitches[tab.index].value > 0
+                    pixelSize: root.roomy ? 11 : 10
+                    text: root.labelOf(tab.tabSlot ? tab.tabSlot.effectId : "").toUpperCase()
+                    textColor: tab.focusedTab ? Theme.white : Theme.stageLabel
+                    width: Math.round((tab.index + 1) * (parent.width + 2) / 3) - Math.round(tab.index * (parent.width + 2) / 3)
+                    x: Math.round(tab.index * (parent.width + 2) / 3) - 1
+
+                    onClicked: root.focusSlot(tab.number)
+
+                    // The one the page works on: a white line at its foot
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 1
+                        anchors.left: parent.left
+                        anchors.leftMargin: 1
+                        anchors.right: parent.right
+                        anchors.rightMargin: 1
+                        color: Theme.white
+                        height: 2
+                        visible: tab.focusedTab
+                    }
+                }
+            }
+        }
+        // The focused effect: lit blue while it is on
         Rectangle {
             id: nameBox
 
@@ -187,7 +285,7 @@ Item {
                 anchors.rightMargin: root.arrowWidth
                 anchors.top: parent.top
 
-                onClicked: enabledControl.value = enabledControl.value > 0 ? 0 : 1
+                onClicked: root.toggleFocused()
                 onPressAndHold: {
                     effectPopup.open();
                 }
@@ -305,40 +403,27 @@ Item {
                 width: root.controlsHeight
             }
         }
-        // The tempo, in a black box
+        // The tempo, in a black box, and one beat of it in milliseconds
         Rectangle {
             color: Theme.stageBlack
             height: root.bpmHeight
             width: parent.width
 
             Skin.StageRightReadout {
-                anchors.centerIn: parent
-                unit: "BPM"
-                value: root.bpm > 0 ? root.bpm.toFixed(1) : "--"
-                valueSize: Math.round(root.bpmHeight * 0.94)
-            }
-        }
-        // One beat of that tempo in milliseconds
-        Rectangle {
-            color: Theme.stageBlack
-            height: root.beatHeight
-            width: parent.width
-
-            Skin.StageRightReadout {
                 anchors.left: parent.left
                 anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                unit: "msec"
-                value: root.beatMs > 0 ? String(root.beatMs) : "--"
-                valueSize: root.beatHeight - 2
+                unit: "BPM"
+                value: root.bpm > 0 ? root.bpm.toFixed(1) : "--"
+                valueSize: Math.round(root.bpmHeight * 0.94)
             }
             Skin.StageRightReadout {
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                unit: "BEAT"
-                value: "1"
-                valueSize: root.beatHeight - 2
+                unit: "msec"
+                value: root.beatMs > 0 ? String(root.beatMs) : "--"
+                valueSize: Math.round(root.bpmHeight * 0.5)
             }
         }
         // MIX: a bar that follows the finger
@@ -421,8 +506,11 @@ Item {
             currentId: root.slot ? root.slot.effectId : ""
 
             onPicked: effectId => {
-                if (root.slot && root.slot.effectId !== effectId)
+                if (root.slot && root.slot.effectId !== effectId) {
+                    root.ensureFocus();
+                    root.allOff();
                     root.slot.effectId = effectId;
+                }
                 effectPopup.close();
             }
         }

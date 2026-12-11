@@ -804,12 +804,13 @@ ApplicationWindow {
         // above is hidden then). A Column leaves room for an item that has a size
         // even if it is hidden: so the height is 0 when it is off. It takes all
         // that is left under the toolbar. It stays loaded while the profile is
-        // in use and is only hidden on the other views: made anew at each press
-        // of Browse / Waves it would reset the zoom of the waveforms.
+        // in use and is only hidden on the other views (and in a window or a
+        // Dashboard it does not fit): made anew each time it would reset the zoom of
+        // the waveforms, as the waveforms of the other interfaces keep theirs.
         Loader {
             id: stageLoader
 
-            active: root.stageFits
+            active: Theme.isStage
             height: root.stagePlay ? Math.max(0, root.height - toolbar.height) : 0
             source: "StageLayout.qml"
             visible: root.stagePlay

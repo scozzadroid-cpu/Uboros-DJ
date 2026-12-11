@@ -30,12 +30,24 @@ Rectangle {
     readonly property real duration: durationControl.value
     readonly property real elapsed: Math.max(0, duration * playPositionControl.value)
     readonly property real remaining: Math.max(0, duration * (1 - playPositionControl.value))
-    // The choice of the desktop preferences, shared by both decks and kept in
-    // the settings: 0 time played, 1 time left, 2 both (shown as time left,
-    // like the other deck views). If the control does not exist the panel
-    // keeps its own flag.
-    property bool remainWhenAlone: true
-    readonly property bool showRemaining: timeModeControl.initialized ? timeModeControl.value !== 0 : remainWhenAlone
+    // The time left, as the deck bar of the other interfaces shows it; a tap on the time
+    // shows the time played instead, on both decks, until the app is closed (a view choice:
+    // the position display of the preferences is left as it is)
+    readonly property bool showRemaining: !Theme.stageTimeElapsed
+    // A track is on the deck
+    readonly property bool loaded: trackLoadedControl.value != 0
+    // A track that could not be opened: said in the title band for a while
+    property string failure: ""
+    // What the title band says: the title, or what is going on with an empty deck
+    readonly property string titleLabel: {
+        if (root.loaded)
+            return root.currentTrack ? root.currentTrack.title : "";
+        if (root.deckPlayer && root.deckPlayer.isLoading)
+            return qsTr("Loading…");
+        if (root.failure !== "")
+            return root.failure.indexOf("File not found") === 0 ? root.failure : qsTr("Couldn't load track: %1").arg(root.failure);
+        return qsTr("Load a track");
+    }
     // The time shown, in tenths of a second: cut like a clock, not rounded
     readonly property int tenths: Math.floor((showRemaining ? remaining : elapsed) * 10 + 1e-6)
     // The last 30 s warn in both modes: they say the track ends, whatever the
@@ -80,10 +92,7 @@ Rectangle {
     readonly property color unlitColor: "#6c6c6c"
 
     function toggleTimeMode() {
-        if (timeModeControl.initialized)
-            timeModeControl.value = showRemaining ? 0 : 1;
-        else
-            remainWhenAlone = !remainWhenAlone;
+        Theme.stageTimeElapsed = !Theme.stageTimeElapsed;
     }
 
     color: Theme.stageBlack
@@ -119,10 +128,30 @@ Rectangle {
         updateInterval: !root.visible ? 1000 : (Qt.platform.os === "android" ? 100 : 0)
     }
     Mixxx.ControlProxy {
-        id: timeModeControl
+        id: trackLoadedControl
 
-        group: "[Controls]"
-        key: "ShowDurationRemaining"
+        group: root.group
+        key: "track_loaded"
+    }
+    // The failure of a load stays on for a while
+    Timer {
+        id: failureTimer
+
+        interval: 8000
+
+        onTriggered: root.failure = ""
+    }
+    Connections {
+        function onLoadFailed(reason) {
+            root.failure = reason;
+            failureTimer.restart();
+        }
+        function onTrackLoading() {
+            root.failure = "";
+        }
+
+        ignoreUnknownSignals: true
+        target: root.deckPlayer
     }
     Mixxx.ControlProxy {
         id: bpmControl
@@ -234,38 +263,59 @@ Rectangle {
                 color: Theme.white
                 font.pixelSize: 17
                 text: "♪"
-                visible: titleText.text !== ""
+                visible: root.loaded && titleText.text !== ""
             }
             Skin.StageText {
                 id: titleText
 
-                anchors.left: note.right
-                anchors.leftMargin: 4
+                anchors.left: note.visible ? note.right : parent.left
+                anchors.leftMargin: note.visible ? 4 : 8
                 anchors.verticalCenter: parent.verticalCenter
-                color: Theme.white
+                color: root.loaded ? Theme.white : (root.failure !== "" ? Theme.errorColor : Theme.stageDim)
                 elide: Text.ElideRight
+                font.italic: !root.loaded && root.failure === ""
                 font.pixelSize: 17
                 font.weight: Font.Light
-                text: root.currentTrack ? root.currentTrack.title : ""
-                width: Math.min(implicitWidth, (parent.width - 24) * 0.66)
+                text: root.titleLabel
+                width: Math.min(implicitWidth, (parent.width - 24 - chips.width) * 0.66)
             }
             Skin.StageText {
                 anchors.left: titleText.right
                 anchors.leftMargin: 10
                 anchors.right: parent.right
-                anchors.rightMargin: 8
+                anchors.rightMargin: chips.width > 0 ? chips.width + 14 : 8
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.stageLabel
                 elide: Text.ElideRight
                 font.pixelSize: 14
-                text: root.currentTrack ? root.currentTrack.artist : ""
+                text: root.loaded && root.currentTrack ? root.currentTrack.artist : ""
             }
-            TapHandler {
-                id: titleTap
+            // The state chips of the deck bar of the other interfaces
+            Skin.StageDeckChips {
+                id: chips
 
-                enabled: root.titleTappable
+                anchors.right: parent.right
+                anchors.rightMargin: 6
+                anchors.verticalCenter: parent.verticalCenter
+                group: root.group
+                stemPanelUp: stemPanel.visible && stemPanel.hasStems
+            }
+            // The title and the artist open the details of the track (not the chips)
+            Item {
+                id: titleHit
 
-                onTapped: root.titleTapped()
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: chips.left
+                anchors.top: parent.top
+
+                TapHandler {
+                    id: titleTap
+
+                    enabled: root.titleTappable
+
+                    onTapped: root.titleTapped()
+                }
             }
         }
 
@@ -501,6 +551,15 @@ Rectangle {
                 width: Math.max(tempoValue.width, 88)
                 x: Math.min(timeBlock.x + 108 + (bpmBox.x - timeBlock.x - 108 - width) / 2, bpmBox.x - 10 - width)
 
+                // A tap cycles the range of the tempo fader (6, 10, 16, 25 %), as a tap on
+                // the tempo does in the deck bar of the other interfaces
+                TapHandler {
+                    onTapped: {
+                        const ranges = [0.06, 0.10, 0.16, 0.25];
+                        const current = ranges.findIndex(r => Math.abs(r - rateRangeControl.value) < 0.001);
+                        rateRangeControl.value = ranges[(current + 1) % ranges.length];
+                    }
+                }
                 Skin.StageText {
                     color: Theme.stageLabel
                     font.letterSpacing: 0.3
@@ -611,7 +670,7 @@ Rectangle {
                         font.features: Theme.numericFeatures
                         font.pixelSize: 30
                         font.weight: Font.Light
-                        text: root.displayBpm > 0 ? root.displayBpm.toFixed(1).split(".")[0] : "-"
+                        text: root.displayBpm > 0 ? root.displayBpm.toFixed(2).split(".")[0] : "-"
                     }
                     Skin.StageText {
                         anchors.baseline: bpmInt.baseline
@@ -619,12 +678,13 @@ Rectangle {
                         font.features: Theme.numericFeatures
                         font.pixelSize: 20
                         font.weight: Font.Light
-                        text: root.displayBpm > 0 ? "." + root.displayBpm.toFixed(1).split(".")[1] : ""
+                        text: root.displayBpm > 0 ? "." + root.displayBpm.toFixed(2).split(".")[1] : ""
                     }
                     Skin.StageText {
                         anchors.baseline: bpmInt.baseline
-                        color: Theme.stageLabel
+                        color: Theme.yellow
                         font.pixelSize: 14
+                        font.weight: Theme.weightStrong
                         text: "?"
                         visible: root.displayBpm > 0 && root.unsure
                     }
@@ -684,6 +744,56 @@ Rectangle {
             width: 1
             x: root.stripX + root.playX
             y: root.barY - 1
+        }
+
+        // A track dropped on the panel goes to the deck (desktop), as on the deck of the
+        // other interfaces
+        Mixxx.PlayerDropArea {
+            anchors.fill: parent
+            group: root.group
+        }
+
+        // What the deck bar and the deck of the other interfaces say over their numbers
+        // (the same components, the same controls): the stem mode of the SMART CFX, the
+        // tempo tapped on the controller, "STEMS OFF" after its double press, and the
+        // panel of a track that is on its way (a plugin download, a load that failed)
+        Skin.StageStemPanel {
+            id: stemPanel
+
+            group: root.group
+            height: root.numbersHeight
+            width: frame.width - root.leftWidth - 8
+            x: root.leftWidth + 4
+            y: root.numbersY
+        }
+        Skin.DeckTapNotice {
+            anchors.horizontalCenter: numbersArea.horizontalCenter
+            anchors.verticalCenter: numbersArea.verticalCenter
+            group: root.group
+            z: 25
+        }
+        Skin.StemResetNotice {
+            anchors.horizontalCenter: numbersArea.horizontalCenter
+            anchors.verticalCenter: numbersArea.verticalCenter
+            visible: shown && root.loaded
+            z: 25
+        }
+        Skin.DeckLoadingOverlay {
+            group: root.group
+            height: root.bandHeight + root.numbersHeight + 2
+            width: frame.width - root.leftWidth
+            x: root.leftWidth
+            y: root.lineHeight
+            z: 30
+        }
+        // Where the notices sit: the middle of the numbers
+        Item {
+            id: numbersArea
+
+            height: root.numbersHeight
+            width: frame.width - root.leftWidth
+            x: root.leftWidth
+            y: root.numbersY
         }
     }
 }

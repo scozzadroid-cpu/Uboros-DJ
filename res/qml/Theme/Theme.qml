@@ -187,6 +187,9 @@ QtObject {
     readonly property real waveLoopOpacity: isStage ? 0.42 : 0.7
     // Stage: black, neutral grays, flat surfaces, square corners, one blue for what is
     // selected, orange for the leader and the loop, red for the tempo range
+    // Stage: the deck panels show the time played instead of the time left while this is on (a tap
+    // on the time, both decks); a view choice that lasts until the app is closed, not a setting
+    property bool stageTimeElapsed: false
     readonly property color stageBlack: "#000000"
     // Rows and columns, the top bar and the rail, tabs and headers, light rows
     readonly property color stageRow: "#1c1c1c"

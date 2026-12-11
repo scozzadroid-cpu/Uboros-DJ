@@ -16,7 +16,6 @@ Rectangle {
     property var deckPlayer: Mixxx.PlayerManager.getPlayer(group)
     property var track: deckPlayer ? deckPlayer.currentTrack : null
     readonly property real fileBpm: fileBpmControl.value
-    readonly property int stars: track && track.stars ? Math.max(0, Math.min(5, track.stars)) : 0
     // Label and text of each row; empty values show "--"
     readonly property var rows: [
         {
@@ -121,7 +120,7 @@ Rectangle {
                 }
             }
         }
-        // The rating: five stars
+        // The marks of the library: the star (favourite) and the skull (dangerous to play)
         Rectangle {
             color: Theme.stageBar
             height: Math.floor((list.height - (root.rows.length + 1) * list.spacing) / (root.rows.length + 1))
@@ -134,26 +133,37 @@ Rectangle {
                 color: Theme.stageLabel
                 font.pixelSize: 10
                 font.weight: Theme.weightLabel
-                text: "RATING"
+                text: "MARKS"
                 width: 46
             }
             Row {
                 anchors.left: parent.left
                 anchors.leftMargin: 58
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
+                spacing: 8
 
-                Repeater {
-                    model: 5
-
-                    Skin.StageText {
-                        required property int index
-
-                        color: index < root.stars ? Theme.stageOrange : Theme.stageDim
-                        font.pixelSize: 18
-                        text: "★"
-                    }
+                Skin.StageText {
+                    color: favouriteControl.value > 0 ? Theme.favouriteColor : Theme.stageDim
+                    font.pixelSize: 18
+                    text: "\u2605"
                 }
+                Skin.StageText {
+                    color: skullControl.value > 0 ? Theme.skullColor : Theme.stageDim
+                    font.pixelSize: 18
+                    text: "\u2620"
+                }
+            }
+            Mixxx.ControlProxy {
+                id: favouriteControl
+
+                group: root.group
+                key: "favorite"
+            }
+            Mixxx.ControlProxy {
+                id: skullControl
+
+                group: root.group
+                key: "skull"
             }
         }
     }
