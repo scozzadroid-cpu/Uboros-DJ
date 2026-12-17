@@ -1,8 +1,12 @@
 #include "effects/effectslot.h"
 
 #include <QDebug>
+#include <algorithm>
+#include <cmath>
+#include <iterator>
 
 #include "control/controlencoder.h"
+#include "control/controlproxy.h"
 #include "control/controlpushbutton.h"
 #include "effects/backends/effectmanifest.h"
 #include "effects/defs.h"
@@ -21,6 +25,35 @@
 
 // The maximum number of effect parameters we're going to support.
 constexpr unsigned int kDefaultMaxParameters = 16;
+
+namespace {
+
+// BEAT ◀▶ (rekordbox): the beat fractions it steps through
+constexpr double kBeatSteps[] = {1.0 / 8, 1.0 / 4, 1.0 / 2, 3.0 / 4, 1, 2, 4, 8, 16, 32};
+constexpr double kBeatEpsilon = 1e-6;
+
+// Effects whose time in beats has no UnitsHint::Beats in the manifest
+const QHash<QString, QString>& beatParameterIds() {
+    static const QHash<QString, QString> ids = {
+            {QStringLiteral("org.mixxx.effects.flanger"), QStringLiteral("speed")},
+    };
+    return ids;
+}
+
+// Steps the effect really plays: Echo rounds its time to 1/4 beat (Quantize is
+// on by default), Flanger its speed to 1/2 beat with 1/4 as the shortest
+bool isBeatStepPlayed(const QString& effectId, double beats) {
+    if (effectId == QStringLiteral("org.mixxx.effects.echo")) {
+        return beats >= 1.0 / 4 - kBeatEpsilon;
+    }
+    if (effectId == QStringLiteral("org.mixxx.effects.flanger")) {
+        return std::abs(beats - 1.0 / 4) < kBeatEpsilon ||
+                std::abs(beats * 2 - std::round(beats * 2)) < kBeatEpsilon;
+    }
+    return true;
+}
+
+} // namespace
 
 EffectSlot::EffectSlot(const QString& group,
         EffectsManager* pEffectsManager,
@@ -130,6 +163,20 @@ EffectSlot::EffectSlot(const QString& group,
             [=, this](double value) { slotEffectMetaParameter(value); });
     m_pControlMetaParameter->set(0.0);
     m_pControlMetaParameter->setDefaultValue(0.0);
+
+    // BEAT ◀▶: "beats" is the time of the effect in beats (0 = the effect has none)
+    m_pControlBeats = std::make_unique<ControlObject>(ConfigKey(m_group, "beats"));
+    m_pControlBeats->setReadOnly();
+    m_pControlBeatsUp = std::make_unique<ControlPushButton>(ConfigKey(m_group, "beats_up"));
+    connect(m_pControlBeatsUp.get(),
+            &ControlObject::valueChanged,
+            this,
+            &EffectSlot::slotBeatsUp);
+    m_pControlBeatsDown = std::make_unique<ControlPushButton>(ConfigKey(m_group, "beats_down"));
+    connect(m_pControlBeatsDown.get(),
+            &ControlObject::valueChanged,
+            this,
+            &EffectSlot::slotBeatsDown);
 
     m_pControlLoaded->forceSet(0.0);
 }
@@ -342,6 +389,7 @@ void EffectSlot::loadEffectInner(const EffectManifestPointer pManifest,
     }
 
     loadParameters();
+    connectBeatParameterKnob();
 
     m_pControlMetaParameter->setDefaultValue(pManifest->metaknobDefault());
 
@@ -399,6 +447,9 @@ void EffectSlot::unloadEffect() {
 
     m_pControlMetaParameter->setDefaultValue(0.0);
 
+    m_pBeatParameterKnob.reset();
+    m_pControlBeats->forceSet(0.0);
+
     m_pManifest.clear();
 
     removeFromEngine();
@@ -445,6 +496,10 @@ void EffectSlot::loadParameters() {
                 m_hiddenParameters[parameterType].append(pParameter);
             }
         }
+    }
+    // A parameter moved, hidden or shown: the beat parameter may be in another knob
+    if (isLoaded()) {
+        connectBeatParameterKnob();
     }
 }
 
@@ -564,6 +619,116 @@ void EffectSlot::setMetaParameter(double v, bool force) {
         m_pControlMetaParameter->set(v);
         slotEffectMetaParameter(v, force);
     }
+}
+
+void EffectSlot::slotBeatsUp(double v) {
+    if (v > 0) {
+        stepBeats(1);
+    }
+}
+
+void EffectSlot::slotBeatsDown(double v) {
+    if (v > 0) {
+        stepBeats(-1);
+    }
+}
+
+EffectParameterPointer EffectSlot::beatParameter() const {
+    if (!isLoaded() || !m_pManifest) {
+        return {};
+    }
+    const QString id = beatParameterIds().value(m_pManifest->id());
+    const auto& knobs = m_allParameters.value(EffectParameterType::Knob);
+    for (const auto& pParameter : knobs) {
+        const auto& pManifestParameter = pParameter->manifest();
+        if (id.isEmpty()
+                        ? pManifestParameter->unitsHint() ==
+                                EffectManifestParameter::UnitsHint::Beats
+                        : pManifestParameter->id() == id) {
+            return pParameter;
+        }
+    }
+    return {};
+}
+
+void EffectSlot::stepBeats(int direction) {
+    if (!isLoaded() || !m_pManifest) {
+        return;
+    }
+    const EffectParameterPointer pParameter = beatParameter();
+    if (!pParameter) {
+        // No time in beats: the meta knob, a tenth per press (Reverb send,
+        // Bitcrusher depth), as the BEAT ◀▶ set the level of these in rekordbox
+        const double meta = m_pControlMetaParameter->get();
+        const double target = std::clamp(direction > 0
+                        ? std::floor(meta * 10 + kBeatEpsilon) / 10 + 0.1
+                        : std::ceil(meta * 10 - kBeatEpsilon) / 10 - 0.1,
+                0.0,
+                1.0);
+        if (std::abs(target - meta) > kBeatEpsilon) {
+            setMetaParameter(target, true);
+        }
+        return;
+    }
+    const auto& pManifestParameter = pParameter->manifest();
+    const QString& effectId = m_pManifest->id();
+    const double current = pParameter->getValue();
+    const auto isStep = [&](double beats) {
+        return beats >= pManifestParameter->getMinimum() - kBeatEpsilon &&
+                beats <= pManifestParameter->getMaximum() + kBeatEpsilon &&
+                isBeatStepPlayed(effectId, beats);
+    };
+    double target = -1;
+    if (direction > 0) {
+        for (const double beats : kBeatSteps) {
+            if (beats > current + kBeatEpsilon && isStep(beats)) {
+                target = beats;
+                break;
+            }
+        }
+    } else {
+        for (auto it = std::rbegin(kBeatSteps); it != std::rend(kBeatSteps); ++it) {
+            if (*it < current - kBeatEpsilon && isStep(*it)) {
+                target = *it;
+                break;
+            }
+        }
+    }
+    if (target < 0) {
+        return;
+    }
+    // Through the knob when the parameter is in one, so that screens follow
+    if (m_pBeatParameterKnob && m_pBeatParameterKnob->valid()) {
+        m_pBeatParameterKnob->set(target);
+    } else {
+        pParameter->setValue(target);
+    }
+    updateBeatsControl();
+}
+
+void EffectSlot::updateBeatsControl() {
+    const EffectParameterPointer pParameter = beatParameter();
+    m_pControlBeats->forceSet(pParameter ? pParameter->getValue() : 0.0);
+}
+
+void EffectSlot::connectBeatParameterKnob() {
+    m_pBeatParameterKnob.reset();
+    const EffectParameterPointer pParameter = beatParameter();
+    if (pParameter) {
+        const int index = static_cast<int>(
+                m_loadedParameters.value(EffectParameterType::Knob).indexOf(pParameter));
+        if (index >= 0 && static_cast<unsigned int>(index) < kDefaultMaxParameters) {
+            m_pBeatParameterKnob = std::make_unique<ControlProxy>(
+                    ConfigKey(m_group, EffectKnobParameterSlot::formatItemPrefix(index)),
+                    this);
+            m_pBeatParameterKnob->connectValueChanged(this, [this](double value) {
+                if (beatParameter()) {
+                    m_pControlBeats->forceSet(value);
+                }
+            });
+        }
+    }
+    updateBeatsControl();
 }
 
 void EffectSlot::slotEffectMetaParameter(double v, bool force) {

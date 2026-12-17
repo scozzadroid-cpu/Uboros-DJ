@@ -165,7 +165,7 @@ Item {
             view: "none",
             targets: ["beatFxIndicator"],
             title: tr("Effetti", "Effects"),
-            text: flx ? tr("Qui vedi l'effetto Beat FX attivo. Sulla FLX4 BEAT FX suona un effetto alla volta a tempo con il brano: scegli l'effetto e regola il livello dal controller.", "Here you see the active Beat FX effect. On the FLX4 BEAT FX plays one effect at a time in time with the track: pick the effect and set the level from the controller.") : tr("Qui vedi l'effetto Beat FX attivo, a tempo con il brano. Scegli e regola gli effetti dal controller.", "Here you see the active Beat FX effect, in time with the track. Pick and adjust effects from the controller.")
+            text: flx ? tr("Qui vedi l'effetto Beat FX attivo e la sua battuta. Sulla FLX4 BEAT FX suona un effetto alla volta a tempo con il brano, come in rekordbox: BEAT FX SELECT sceglie l'effetto, BEAT ◀▶ la battuta (1/2, 3/4, 1...), LEVEL/DEPTH il livello.", "Here you see the active Beat FX effect and its beat. On the FLX4 BEAT FX plays one effect at a time in time with the track, as in rekordbox: BEAT FX SELECT picks the effect, BEAT ◀▶ the beat (1/2, 3/4, 1...), LEVEL/DEPTH the level.") : tr("Qui vedi l'effetto Beat FX attivo, a tempo con il brano. Scegli e regola gli effetti dal controller.", "Here you see the active Beat FX effect, in time with the track. Pick and adjust effects from the controller.")
         },
         {
             view: "mixer",

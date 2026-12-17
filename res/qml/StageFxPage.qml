@@ -7,18 +7,19 @@ import "Theme"
 // Interface profile "Stage", effects page of the right panel: the BEAT FX of the
 // other interfaces (effect unit 1: the three effects the BEAT FX buttons of the
 // DDJ-FLX4 and the BEAT FX indicator of the toolbar work on) with the same rules.
-// At the top the three effects of the unit side by side (what BEAT ◀▶ walks
-// through): the name of each, lit blue while it is on, a lighter gray for the one
-// the page works on (the focused one). Under them the focused effect in a big box:
-// a tap switches it on or off, the arrows at its sides load the previous or next
-// effect (BEAT FX SELECT), a long press lists them all. Then the decks the unit
-// works on (CH SELECT), the META knob of the effect, the tempo the effect follows
-// (the leader's, else the deck that plays) with the length of a beat in
-// milliseconds, and the MIX of the unit (LEVEL/DEPTH).
+// At the top the three effects of the unit side by side (a tap picks the one
+// the page and the BEAT FX buttons work on): the name of each, lit blue while it
+// is on, a lighter gray for the focused one. Under them the focused effect in a
+// big box: a tap switches it on or off, the arrows at its sides load the previous
+// or next effect (BEAT FX SELECT), a long press lists them all. Then the decks
+// the unit works on (CH SELECT), the META knob of the effect, the tempo the
+// effect follows (the leader's, else the deck that plays) with the beat of the
+// effect in the middle (BEAT ◀▶ as in rekordbox: a tap on its left or right half
+// steps it) and its length in milliseconds, and the MIX of the unit (LEVEL/DEPTH).
 //
 // The rules are those of the controller script and of the indicator: one effect
 // at a time (switching on one switches the others off) and a change of effect or
-// of slot switches the running one off.
+// of slot switches the running one off; a change of beat does not.
 Item {
     id: root
 
@@ -37,6 +38,8 @@ Item {
     readonly property real bpm: root.tempoDeck.bpm
     // One beat in milliseconds
     readonly property int beatMs: root.bpm > 0 ? Math.round(60000 / root.bpm) : 0
+    // BEAT ◀▶: the time of the effect in beats (0 = it has none: Reverb, Bitcrusher)
+    readonly property real effectBeats: root.slot && root.slot.effectId ? beatsControl.value : 0
 
     // The page is about 154 dp tall on the phone (a 392 dp window) and 150 on the
     // smallest window Stage is used in (388 dp): there the small labels over the
@@ -84,7 +87,7 @@ Item {
         if (focusedControl.value < 1)
             focusedControl.value = 1;
     }
-    // BEAT ◀▶: another of the three effects; the running one goes off
+    // A tap on a tab: another of the three effects; the running one goes off
     function focusSlot(number) {
         root.allOff();
         focusedControl.value = number;
@@ -106,12 +109,52 @@ Item {
         control.value = 1;
         control.value = 0;
     }
+    // BEAT ◀▶: one step of the beat (a tenth of the depth for an effect without one);
+    // the effect keeps playing
+    function stepBeat(control) {
+        root.ensureFocus();
+        control.value = 1;
+        control.value = 0;
+    }
+    // 0.5 -> "1/2", 2 -> "2" (as the BEAT FX screens of rekordbox)
+    function beatFraction(beats) {
+        const names = {
+            "0.125": "1/8",
+            "0.25": "1/4",
+            "0.5": "1/2",
+            "0.75": "3/4"
+        };
+        const key = String(Math.round(beats * 1000) / 1000);
+        if (names[key] !== undefined)
+            return names[key];
+        if (Math.abs(beats - Math.round(beats)) < 0.001)
+            return String(Math.round(beats));
+        return beats.toFixed(2);
+    }
 
     Mixxx.ControlProxy {
         id: focusedControl
 
         group: root.unitGroup
         key: "focused_effect"
+    }
+    Mixxx.ControlProxy {
+        id: beatsControl
+
+        group: root.slotGroup
+        key: "beats"
+    }
+    Mixxx.ControlProxy {
+        id: beatsUpControl
+
+        group: root.slotGroup
+        key: "beats_up"
+    }
+    Mixxx.ControlProxy {
+        id: beatsDownControl
+
+        group: root.slotGroup
+        key: "beats_down"
     }
     Mixxx.ControlProxy {
         id: enabledControl
@@ -403,7 +446,9 @@ Item {
                 width: root.controlsHeight
             }
         }
-        // The tempo, in a black box, and one beat of it in milliseconds
+        // The tempo, in a black box; on the right the beat of the effect between two
+        // arrows (BEAT ◀▶ as in rekordbox: a tap on the left half steps it down, on the
+        // right half up) or, for an effect without one, one beat in milliseconds
         Rectangle {
             color: Theme.stageBlack
             height: root.bpmHeight
@@ -417,6 +462,46 @@ Item {
                 value: root.bpm > 0 ? root.bpm.toFixed(1) : "--"
                 valueSize: Math.round(root.bpmHeight * 0.94)
             }
+            Row {
+                id: beatRow
+
+                anchors.right: parent.right
+                anchors.rightMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                visible: root.effectBeats > 0
+
+                Skin.StageText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.stageLabel
+                    font.pixelSize: Math.round(root.bpmHeight * 0.6)
+                    text: "‹"
+                }
+                Skin.StageRightReadout {
+                    anchors.verticalCenter: parent.verticalCenter
+                    unit: "BEAT"
+                    value: root.effectBeats > 0 ? root.beatFraction(root.effectBeats) : ""
+                    valueSize: Math.round(root.bpmHeight * 0.5)
+                }
+                Skin.StageText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.stageLabel
+                    font.pixelSize: Math.round(root.bpmHeight * 0.6)
+                    text: "›"
+                }
+            }
+            // The right part of the box, the same width whatever the beat says ("1/2" or
+            // "2"): its left half one step down, its right half one step up (on the
+            // emulator a fitted area moved under the finger as the text changed)
+            MouseArea {
+                anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                anchors.top: parent.top
+                enabled: beatRow.visible
+                width: Math.max(beatRow.width + 12, Math.round(parent.width * 0.45))
+
+                onClicked: mouse => root.stepBeat(mouse.x < width / 2 ? beatsDownControl : beatsUpControl)
+            }
             Skin.StageRightReadout {
                 anchors.right: parent.right
                 anchors.rightMargin: 8
@@ -424,6 +509,7 @@ Item {
                 unit: "msec"
                 value: root.beatMs > 0 ? String(root.beatMs) : "--"
                 valueSize: Math.round(root.bpmHeight * 0.5)
+                visible: !beatRow.visible
             }
         }
         // MIX: a bar that follows the finger

@@ -134,6 +134,11 @@ class EffectSlot : public QObject {
     void slotClear(double v);
     void slotEffectSelector(double v);
     void slotEffectMetaParameter(double v, bool force = false);
+    // BEAT ◀▶ as in rekordbox: one step of the beat fraction of the effect
+    // (Echo time, Flanger speed...), or a tenth of the meta knob for an
+    // effect without a time in beats (Reverb, Bitcrusher)
+    void slotBeatsUp(double v);
+    void slotBeatsDown(double v);
 
   signals:
     void effectChanged();
@@ -158,6 +163,13 @@ class EffectSlot : public QObject {
 
     void loadParameters();
     void unloadEffect();
+
+    // The parameter of the loaded effect that is a time in beats, or null
+    EffectParameterPointer beatParameter() const;
+    void stepBeats(int direction);
+    // "beats": the value of beatParameter(), 0 without one; follows the knob
+    void updateBeatsControl();
+    void connectBeatParameterKnob();
 
     const unsigned int m_iEffectNumber;
     QHash<EffectParameterType, unsigned int> m_iNumParameterSlots;
@@ -188,6 +200,11 @@ class EffectSlot : public QObject {
     std::unique_ptr<ControlEncoder> m_pControlEffectSelector;
     std::unique_ptr<ControlObject> m_pControlClear;
     std::unique_ptr<ControlPotmeter> m_pControlMetaParameter;
+    std::unique_ptr<ControlObject> m_pControlBeats;
+    std::unique_ptr<ControlPushButton> m_pControlBeatsUp;
+    std::unique_ptr<ControlPushButton> m_pControlBeatsDown;
+    // The knob slot ("parameterN") that shows beatParameter(), if it is in one
+    std::unique_ptr<ControlProxy> m_pBeatParameterKnob;
 
     SoftTakeover m_metaknobSoftTakeover;
 

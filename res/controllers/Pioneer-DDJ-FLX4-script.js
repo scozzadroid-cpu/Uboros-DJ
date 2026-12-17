@@ -21,8 +21,9 @@
 //      * BeatFX: Assigned Effect Unit 1
 //                v FX_SELECT Load next effect.
 //                SHIFT + v FX_SELECT Load previous effect.
-//                < LEFT Cycle effect focus leftward
-//                > RIGHT Cycle effect focus rightward
+//                < LEFT / > RIGHT (BEAT ◀▶) as in rekordbox: the beat
+//                  fraction of the effect (Echo 1/4-2 beats, Flanger 1/4-32),
+//                  a tenth of its depth for Reverb and Bitcrusher
 //                ON/OFF toggles focused effect slot
 //                SHIFT + ON/OFF disables all three effect slots.
 //
@@ -478,26 +479,9 @@ PioneerDDJFLX4.beatFxLevelDepthRotate = function(_channel, _control, value) {
     }
 };
 
-PioneerDDJFLX4.changeFocusedEffectBy = function(numberOfSteps) {
-    PioneerDDJFLX4.beatFxAllOff();
-    let focusedEffect = engine.getValue("[EffectRack1_EffectUnit1]", "focused_effect");
-
-    // Convert to zero-based index
-    focusedEffect -= 1;
-
-    // Standard Euclidean modulo by use of two plain modulos
-    const numberOfEffectsPerEffectUnit = 3;
-    focusedEffect = (((focusedEffect + numberOfSteps) % numberOfEffectsPerEffectUnit) + numberOfEffectsPerEffectUnit) % numberOfEffectsPerEffectUnit;
-
-    // Convert back to one-based index
-    focusedEffect += 1;
-
-    engine.setValue("[EffectRack1_EffectUnit1]", "focused_effect", focusedEffect);
-};
-
 // One BEAT FX at a time, like a DJM: switching on the armed effect switches
-// the others off, and choosing another effect (BEAT FX SELECT) or slot
-// (BEAT ◀▶) switches the running one off.
+// the others off, and choosing another effect (BEAT FX SELECT) switches the
+// running one off. BEAT ◀▶ changes the beat while the effect plays.
 PioneerDDJFLX4.beatFxAllOff = function() {
     for (let i = 1; i <= 3; i++) {
         engine.setValue("[EffectRack1_EffectUnit1_Effect" + i + "]", "enabled", 0);
@@ -520,16 +504,15 @@ PioneerDDJFLX4.beatFxSelectShiftPressed = function(_channel, _control, value) {
     engine.setValue(PioneerDDJFLX4.focusedFxGroup(), "prev_effect", value);
 };
 
+// BEAT ◀▶ as in rekordbox: the beat fraction of the armed effect, one step per
+// press (the engine knows the steps of each effect: "beats_down"/"beats_up" of
+// the slot); before 17/12/2026 they moved between the three slots of the unit
 PioneerDDJFLX4.beatFxLeftPressed = function(_channel, _control, value) {
-    if (value === 0) { return; }
-
-    PioneerDDJFLX4.changeFocusedEffectBy(-1);
+    engine.setValue(PioneerDDJFLX4.focusedFxGroup(), "beats_down", value > 0 ? 1 : 0);
 };
 
 PioneerDDJFLX4.beatFxRightPressed = function(_channel, _control, value) {
-    if (value === 0) { return; }
-
-    PioneerDDJFLX4.changeFocusedEffectBy(1);
+    engine.setValue(PioneerDDJFLX4.focusedFxGroup(), "beats_up", value > 0 ? 1 : 0);
 };
 
 PioneerDDJFLX4.beatFxOnOffPressed = function(_channel, _control, value) {

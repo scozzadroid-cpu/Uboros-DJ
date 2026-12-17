@@ -3,9 +3,9 @@ import QtQuick 2.12
 import "Theme"
 
 // BEAT FX of the DDJ-FLX4 (effect unit 1) in the toolbar: the effect armed
-// by BEAT FX SELECT / BEAT ◀▶, whether it is on, the channels of the CH
-// SELECT switch and the LEVEL/DEPTH. A tap switches the effect on/off like
-// the BEAT FX ON/OFF button.
+// by BEAT FX SELECT, its beat (BEAT ◀▶, as in rekordbox), whether it is on,
+// the channels of the CH SELECT switch and the LEVEL/DEPTH. A tap switches
+// the effect on/off like the BEAT FX ON/OFF button.
 Rectangle {
     id: root
 
@@ -27,6 +27,26 @@ Rectangle {
         const last = id.split(/[.#\/]/).pop();
         return last.charAt(0).toUpperCase() + last.slice(1);
     }
+    // BEAT ◀▶ (as in rekordbox): the beat fraction of the effect, "" for an effect
+    // without a time in beats (Reverb, Bitcrusher: there BEAT ◀▶ move its depth)
+    readonly property string beatsLabel: effectSlot && effectSlot.effectId && beatsControl.value > 0
+            ? root.beatFraction(beatsControl.value) : ""
+
+    function beatFraction(beats) {
+        const names = {
+            "0.125": "1/8",
+            "0.25": "1/4",
+            "0.5": "1/2",
+            "0.75": "3/4"
+        };
+        const key = String(Math.round(beats * 1000) / 1000);
+        if (names[key] !== undefined)
+            return names[key];
+        if (Math.abs(beats - Math.round(beats)) < 0.001)
+            return String(Math.round(beats));
+        return beats.toFixed(2);
+    }
+
     readonly property string channels: {
         const ch1 = ch1Control.value > 0;
         const ch2 = ch2Control.value > 0;
@@ -46,6 +66,7 @@ Rectangle {
     // Rounded up with 2 px to spare: an int that drops a fraction of a pixel
     // made the name a hair too narrow and "Echo" became "Ec…"
     readonly property int fullWidth: Math.ceil(labelText.implicitWidth + Math.ceil(nameMetrics.advanceWidth)
+            + (beatsText.visible ? beatsText.implicitWidth + row.spacing : 0)
             + (on ? stateText.implicitWidth + row.spacing : 0) + channelsText.implicitWidth + 2 * row.spacing + 20) + 2
 
     // Stage: a flat band like the BEAT FX of a stand-alone player's screen: gray while the
@@ -71,6 +92,13 @@ Rectangle {
 
         group: root.slotGroup
         key: "enabled"
+    }
+
+    Mixxx.ControlProxy {
+        id: beatsControl
+
+        group: root.slotGroup
+        key: "beats"
     }
 
     Mixxx.ControlProxy {
@@ -148,6 +176,7 @@ Rectangle {
             // Shortened (with ...) only when the toolbar is too narrow
             width: Math.max(24, Math.min(Math.ceil(nameMetrics.advanceWidth), root.width - 20
                     - (labelText.visible ? labelText.implicitWidth + row.spacing : 0)
+                    - (beatsText.visible ? beatsText.implicitWidth + row.spacing : 0)
                     - (root.on ? stateText.implicitWidth + row.spacing : 0)
                     - channelsText.implicitWidth - row.spacing))
             elide: Text.ElideRight
@@ -156,6 +185,18 @@ Rectangle {
             font.family: Theme.fontFamily
             font.pixelSize: Theme.isStage ? 16 : Theme.textFontPixelSize
             font.weight: Theme.isStage ? Font.Normal : Font.Bold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        // The beat of BEAT ◀▶ (1/2, 3/4, 2...)
+        Text {
+            id: beatsText
+
+            visible: root.beatsLabel !== ""
+            text: root.beatsLabel
+            color: Theme.isStage ? Theme.white : (root.on ? "#b9ff9e" : Theme.white)
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.isStage ? 14 : Theme.textFontPixelSize - 1
+            font.weight: Theme.weightLabel
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
