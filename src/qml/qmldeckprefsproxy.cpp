@@ -14,6 +14,7 @@ const QString kControls = QStringLiteral("[Controls]");
 constexpr int kDefaultRateRangePercent = 8;   // as the desktop dialog
 constexpr int kDefaultSpeedAutoReset = 1;     // RESET_PITCH (basetrackplayer.h)
 constexpr int kDefaultLoadPoint = 3;          // intro start (cuecontrol.cpp)
+constexpr int kDefaultCueMode = 1;            // Pioneer: CUE and PLAY lights as on a CDJ / rekordbox (17/12/2026)
 constexpr int kRateRanges[] = {4, 6, 8, 10, 16, 24, 50, 90};
 } // namespace
 
@@ -65,9 +66,8 @@ void QmlDeckPrefsProxy::applySaved() {
     const auto exists = [this](const char* item) {
         return m_pConfig->exists(ConfigKey(kControls, QString::fromLatin1(item)));
     };
-    if (exists("CueDefault")) {
-        applyToDecks("cue_mode", cueMode());
-    }
+    // The CUE mode is applied also when nothing is saved: the engine's own default is the Mixxx mode
+    applyToDecks("cue_mode", cueMode());
     if (exists("keylockMode")) {
         applyToDecks("keylockMode", keylockMode());
     }
@@ -80,7 +80,7 @@ void QmlDeckPrefsProxy::applySaved() {
 }
 
 int QmlDeckPrefsProxy::cueMode() const {
-    return std::clamp(value("CueDefault", 0), 0, 5);
+    return std::clamp(value("CueDefault", kDefaultCueMode), 0, 5);
 }
 int QmlDeckPrefsProxy::keylockMode() const {
     return std::clamp(value("keylockMode", 0), 0, 1);
@@ -97,6 +97,10 @@ int QmlDeckPrefsProxy::speedAutoReset() const {
 }
 int QmlDeckPrefsProxy::loadPoint() const {
     return std::clamp(value("CueRecall", kDefaultLoadPoint), 0, 4);
+}
+
+bool QmlDeckPrefsProxy::allowLoadToPlayingDeck() {
+    return s_pInstance && s_pInstance->value("AllowTrackLoadToPlayingDeck", 0) != 0;
 }
 
 void QmlDeckPrefsProxy::setCueMode(int mode) {

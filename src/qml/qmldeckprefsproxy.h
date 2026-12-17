@@ -58,6 +58,10 @@ class QmlDeckPrefsProxy : public QObject {
     void setSpeedAutoReset(int mode);
     void setLoadPoint(int mode);
 
+    /// [Controls],AllowTrackLoadToPlayingDeck (default no, like the rekordbox Load Lock):
+    /// may the library load a track into a deck that is playing?
+    static bool allowLoadToPlayingDeck();
+
   signals:
     void changed();
 

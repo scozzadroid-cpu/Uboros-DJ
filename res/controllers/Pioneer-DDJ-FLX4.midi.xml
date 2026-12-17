@@ -211,9 +211,9 @@
                 </options>
             </control>
             <control>
-                <description>CUE +SHIFT (DECK1) - press - Jump to track start</description>
+                <description>CUE +SHIFT (DECK1) - press - Back to the track start, play state kept (as rekordbox and the CDJ track search)</description>
                 <group>[Channel1]</group>
-                <key>start_play</key>
+                <key>start</key>
                 <status>0x90</status>
                 <midino>0x48</midino>
                 <options>
@@ -231,9 +231,9 @@
                 </options>
             </control>
             <control>
-                <description>CUE +SHIFT (DECK2) - press - Jump to track start</description>
+                <description>CUE +SHIFT (DECK2) - press - Back to the track start, play state kept (as rekordbox and the CDJ track search)</description>
                 <group>[Channel2]</group>
-                <key>start_play</key>
+                <key>start</key>
                 <status>0x91</status>
                 <midino>0x48</midino>
                 <options>

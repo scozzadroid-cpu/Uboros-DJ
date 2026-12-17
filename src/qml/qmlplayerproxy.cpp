@@ -1,10 +1,13 @@
 #include "qml/qmlplayerproxy.h"
 
 #include <QBuffer>
+#include <QFileInfo>
 #include <QQmlEngine>
 
+#include "control/controlobject.h"
 #include "mixer/basetrackplayer.h"
 #include "moc_qmlplayerproxy.cpp"
+#include "qml/qmldeckprefsproxy.h"
 #include "qmltrackproxy.h"
 #include "track/track.h"
 
@@ -44,8 +47,31 @@ QmlPlayerProxy::QmlPlayerProxy(BaseTrackPlayer* pTrackPlayer, QObject* parent)
     }
 }
 
+// A deck that plays keeps its track (17/12/2026): as the rekordbox Load Lock and the
+// [Controls],AllowTrackLoadToPlayingDeck rule of the classic Mixxx widgets, which the QML
+// library (the LOAD buttons of the screen and of the controller) did not follow
+bool QmlPlayerProxy::refuseLoadWhilePlaying(const QString& trackName) {
+    if (!m_pTrackPlayer) {
+        return false;
+    }
+    const QString group = m_pTrackPlayer->getGroup();
+    if (!group.startsWith(QStringLiteral("[Channel")) ||
+            ControlObject::get(ConfigKey(group, QStringLiteral("play"))) <= 0.0 ||
+            QmlDeckPrefsProxy::allowLoadToPlayingDeck()) {
+        return false;
+    }
+    qInfo() << "QmlPlayerProxy: not loading into" << group << "while it plays";
+    // Cleared first, so the same refusal twice shows again
+    setLoadError(QString());
+    setLoadError(tr("The deck is playing: stop it first"), trackName);
+    return true;
+}
+
 void QmlPlayerProxy::loadTrack(QmlTrackProxy* track, bool play) {
     if (track == nullptr || track->internal() == nullptr) {
+        return;
+    }
+    if (refuseLoadWhilePlaying(track->internal()->getInfo())) {
         return;
     }
     emit loadTrackRequested(track->internal(),
@@ -56,6 +82,9 @@ void QmlPlayerProxy::loadTrack(QmlTrackProxy* track, bool play) {
 }
 
 void QmlPlayerProxy::loadTrackFromLocation(const QString& trackLocation, bool play) {
+    if (refuseLoadWhilePlaying(QFileInfo(trackLocation).completeBaseName())) {
+        return;
+    }
     emit loadTrackFromLocationRequested(trackLocation, play);
 }
 

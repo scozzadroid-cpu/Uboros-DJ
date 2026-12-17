@@ -92,6 +92,8 @@ class QmlPlayerProxy : public QObject {
     // builds the beat, cue and stem models of the whole track
     QPointer<QmlTrackProxy> m_pCurrentTrackProxy;
     void setLoadError(const QString& reason, const QString& trackName = QString());
+    /// True (and the deck says why) when a deck that plays must not get another track
+    bool refuseLoadWhilePlaying(const QString& trackName);
 
     QString m_loadError;
     QString m_loadErrorTrack;

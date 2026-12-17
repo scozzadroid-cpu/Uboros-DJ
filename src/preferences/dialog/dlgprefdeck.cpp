@@ -56,9 +56,9 @@ DlgPrefDeck::DlgPrefDeck(QWidget* parent, UserSettingsPointer pConfig)
     slotNumSamplersChanged(m_pNumSamplers->get(), true);
 
     // Set default value in config file and control objects, if not present
-    // Default is "0" = Mixxx Mode
+    // Default is Pioneer mode (CDJ / rekordbox lights), as in the QML dashboard (17/12/2026)
     int cueDefaultValue = m_pConfig->getValue(
-            ConfigKey(kControlsGroup, QStringLiteral("CueDefault")), 0);
+            ConfigKey(kControlsGroup, QStringLiteral("CueDefault")), static_cast<int>(CueMode::Pioneer));
 
     // Update combo box
     ComboBoxCueMode->addItem(tr("Mixxx mode"), static_cast<int>(CueMode::Mixxx));
