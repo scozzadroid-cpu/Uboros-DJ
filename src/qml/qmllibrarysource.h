@@ -30,17 +30,25 @@ class PlaylistTableModel;
 class TreeItemModel;
 class TreeItem;
 
-/// Library tracks grouped by artist or by folder: the sidebar lists the
-/// groups, selecting one shows its tracks (a library search on that group)
+/// Library tracks grouped by artist, by folder or by genre (17/12/2026): the
+/// sidebar lists the groups, selecting one shows its tracks (a library search
+/// on that group)
 class GroupedTrackFeature final : public LibraryFeature {
     Q_OBJECT
   public:
-    enum class Mode { Artist, Folder };
+    enum class Mode { Artist, Folder, Genre };
     GroupedTrackFeature(Library* pLibrary, UserSettingsPointer pConfig, Mode mode);
     ~GroupedTrackFeature() override = default;
 
     QVariant title() override {
-        return m_mode == Mode::Artist ? tr("Artists") : tr("Folders");
+        switch (m_mode) {
+        case Mode::Artist:
+            return tr("Artists");
+        case Mode::Genre:
+            return tr("Genres");
+        default:
+            return tr("Folders");
+        }
     }
     TreeItemModel* sidebarModel() const override {
         return m_pSidebarModel;
@@ -402,6 +410,21 @@ class QmlLibraryFolderSource : public QmlLibrarySource {
     QML_NAMED_ELEMENT(LibraryFolderSource)
   public:
     explicit QmlLibraryFolderSource(QObject* parent = nullptr,
+            const QList<QmlLibraryTrackListColumn*>& columns = {});
+    LibraryFeature* internal() override {
+        return m_pLibraryFeature.get();
+    }
+
+  private:
+    std::unique_ptr<GroupedTrackFeature> m_pLibraryFeature;
+};
+
+/// The library tracks by genre (the genre tag), see GroupedTrackFeature
+class QmlLibraryGenreSource : public QmlLibrarySource {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(LibraryGenreSource)
+  public:
+    explicit QmlLibraryGenreSource(QObject* parent = nullptr,
             const QList<QmlLibraryTrackListColumn*>& columns = {});
     LibraryFeature* internal() override {
         return m_pLibraryFeature.get();

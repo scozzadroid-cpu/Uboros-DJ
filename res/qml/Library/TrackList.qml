@@ -36,10 +36,12 @@ Rectangle {
     property string appliedSearch: ""
 
     // Stage: rows of 30 dp (zebra of black and gray, the selected one blue) and, on the selected
-    // row, the LOAD 1 / LOAD 2 buttons that put its track on a deck. They sit at the end of the
-    // last column that shows, which is made wide enough for them (loadGutter).
+    // row, the D1 / D2 buttons (load on deck 1 / 2) that put its track on a deck. They sit in a strip of their
+    // own (loadGutter) after the last column that shows: that column keeps its width and its cells.
     readonly property int stageRowHeight: 30
-    readonly property int loadButtonWidth: 56
+    // Narrow on purpose ("D1"/"D2", 11/12): the room that the old "LOAD 1" / "LOAD 2" buttons took
+    // goes to the dynamic columns, title (3 parts) and artist (2 parts)
+    readonly property int loadButtonWidth: 32
     readonly property int loadGutter: 2 * loadButtonWidth + 4 + 14
 
     // Every list starts without a filter: the field is emptied
@@ -172,6 +174,11 @@ Rectangle {
             id: column
             required property string display
             required property int index
+            // Stage: the strip of the LOAD buttons is the end of the last column; its header
+            // keeps the label, the sort arrow and the width of the column itself before the strip
+            readonly property int loadStrip: Theme.isStage && index === view.stageLoadColumn ? root.loadGutter : 0
+            // The title column keeps 16 dp at its start for the tick of a played track (SourceTree.qml)
+            readonly property int markRoom: view.model && view.model.columns.length === view.libraryColumnKinds.length && view.libraryColumnKinds[index] === "title" ? 16 : 0
 
             implicitHeight: Theme.isStage ? 26 : columnName.contentHeight + 5
             implicitWidth: columnName.contentWidth + 5
@@ -198,8 +205,8 @@ Rectangle {
                 anchors.fill: parent
                 // Same start as the text of the cells (SourceTree.qml), room
                 // for the sort arrow at the end
-                anchors.leftMargin: Theme.isStage ? 8 : (Qt.platform.os === "android" ? 6 : 15)
-                anchors.rightMargin: sortIndicator.visible ? 14 : 2
+                anchors.leftMargin: (Theme.isStage ? 8 : (Qt.platform.os === "android" ? 6 : 15)) + column.markRoom
+                anchors.rightMargin: (sortIndicator.visible ? 14 : 2) + column.loadStrip
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignLeft
                 verticalAlignment: Text.AlignVCenter
@@ -215,7 +222,7 @@ Rectangle {
             Item {
                 anchors {
                     right: parent.right
-                    rightMargin: 9
+                    rightMargin: 9 + column.loadStrip
                     top: parent.top
                     bottom: parent.bottom
                 }
@@ -270,7 +277,7 @@ Rectangle {
                         threshold: 2
                         onActiveChanged: {
                             if (!drag.active && columnResizeHandler.sizeOffset !== 0) {
-                                view.model.columns[index].preferredWidth = column.width
+                                view.model.columns[index].preferredWidth = column.width - column.loadStrip
                                 columnResizeHandler.sizeOffset = 0
                                 view.updateColumnSize()
                                 view.forceLayout()
@@ -383,56 +390,56 @@ Rectangle {
         // of the source.
         readonly property var libraryColumnKinds: ["cover", "favourite", "title", "artist", "album", "year", "bpm", "key", "stems", "filetype", "bitrate", "duration"]
 
-        // Stage: the last column that shows (hidden ones have no width) carries the LOAD
-        // buttons of the selected row, its cells stay empty at that end; set by updateColumnSize()
+        // Stage: the LOAD buttons of the selected row sit in a strip after the last column that
+        // shows (hidden ones have no width): that column keeps its own width and its own cells,
+        // the strip is added to it and stays empty. Set by updateColumnSize()
         property int stageLoadColumn: -1
 
         function findStageLoadColumn() {
             if (!Theme.isStage || model == null)
                 return -1;
             for (let c = model.columns.length - 1; c >= 0; c--) {
-                if (!model.columns[c].hidden && model.columns[c].preferredWidth !== 0)
+                if (!model.columns[c].hidden && profileWidthOf(c) !== 0)
                     return c;
             }
             return -1;
         }
 
-        // Stage: the star and skull get a finger each (28 dp), the key its whole text, the
-        // column with the LOAD buttons the room for them
-        function stageWidthOf(c, own) {
-            if (own < 0)
+        // The width a column has in the interface profile, before the strip of the LOAD buttons
+        // (Stage). "uboros": the width of the source. Every profile shows the length of the
+        // track (hidden in the source): Club 52 dp, the others 56 dp. A source with other
+        // columns (Browse) is left as it is.
+        function profileWidthOf(c) {
+            const own = model.columns[c].preferredWidth;
+            if (model.columns.length !== libraryColumnKinds.length)
                 return own;
-            if (c === stageLoadColumn)
-                return Math.max(own, root.loadGutter);
-            if (own > 0 && model.columns.length === libraryColumnKinds.length) {
-                const kind = libraryColumnKinds[c];
-                if (kind === "favourite")
+            const kind = libraryColumnKinds[c];
+            if (kind === "duration")
+                return Theme.isClub ? 52 : 56;
+            if (Theme.isStage) {
+                // The star and skull get a finger each (28 dp), the key its whole text
+                if (own > 0 && kind === "favourite")
                     return Math.max(own, 56);
-                if (kind === "key")
+                if (own > 0 && kind === "key")
                     return Math.max(own, 84);
+            } else if (Theme.isClub) {
+                // Title, artist, BPM, key, duration (and the stems badge). No
+                // cover in the list (it made scrolling stutter): decision 19/11
+                if (kind === "cover" || kind === "album" || kind === "year" || kind === "filetype" || kind === "bitrate")
+                    return 0;
+            } else if (Theme.isStack && kind === "cover") {
+                // Stack: dense rows, no room for a cover
+                return 0;
             }
             return own;
         }
 
         function preferredWidthOf(c) {
-            const own = model.columns[c].preferredWidth;
-            if (Theme.isStage)
-                return stageWidthOf(c, own);
-            if (!(Theme.isClub || Theme.isStack) || model.columns.length !== libraryColumnKinds.length)
-                return own;
-            const kind = libraryColumnKinds[c];
-            if (Theme.isClub) {
-                // Title, artist, BPM, key, duration (and the stems badge). No
-                // cover in the list (it made scrolling stutter): decision 19/11
-                if (kind === "duration")
-                    return 52;
-                if (kind === "cover" || kind === "album" || kind === "year" || kind === "filetype" || kind === "bitrate")
-                    return 0;
-            } else if (kind === "cover") {
-                // Stack: dense rows, no room for a cover
-                return 0;
-            }
-            return own;
+            const width = profileWidthOf(c);
+            // Stage: the strip of the LOAD buttons comes after the last column's own width
+            if (c === stageLoadColumn && width >= 0)
+                return width + root.loadGutter;
+            return width;
         }
 
         function updateColumnSize() {
@@ -567,11 +574,11 @@ Rectangle {
             }
         }
 
-        // Stage: LOAD 1 / LOAD 2 at the end of the selected row, light flat buttons like the ones
+        // Stage: D1 / D2 (load on deck 1 / 2) at the end of the selected row, light flat buttons like the ones
         // of a stand-alone player's browse page. The same action as the LOAD buttons of a
         // controller: the selected track goes to that deck (stopped: it is not played). Made in
         // the content of the table so that it moves with the rows; the cells under it are the
-        // empty end of the last column (see stageWidthOf).
+        // empty strip at the end of the last column (see preferredWidthOf).
         Item {
             id: stageLoad
 
@@ -611,7 +618,7 @@ Rectangle {
                             font.features: Theme.numericFeatures
                             font.pixelSize: 14
                             font.weight: Theme.weightLabel
-                            text: "LOAD " + (loadButton.index + 1)
+                            text: "D" + (loadButton.index + 1)
                         }
                         MouseArea {
                             id: loadArea

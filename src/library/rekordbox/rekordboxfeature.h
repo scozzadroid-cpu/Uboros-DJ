@@ -203,6 +203,15 @@ class RekordboxFeature : public BaseExternalLibraryFeature {
         bool needsExport = false;
     };
     QList<DriveRecord> m_driveRecords;
+    // Life of the caches of the drives (10/12/2026, user): what the app keeps of a drive (its record
+    // here, the analyses of its tracks in the library, the progress of the preparation) is deleted
+    // when the drive was rewritten, when it was not used for two months, and, the least recently
+    // used first, when the storage of the app runs short. The tracks themselves (cues, grids and
+    // stars the user made) stay. See sweepDriveCaches() and purgeDriveCache() in the .cpp.
+    void sweepDriveCaches();
+    int purgeDriveCache(const QString& devicePath, const QString& why);
+    void touchDriveUsed(const QString& devicePath);
+    bool m_driveCachesSwept = false;
     void recordPreparedDrives(bool exportImpossible = false);
     bool driveFullyPrepared(const QString& devicePlaylist);
     QElapsedTimer m_recordCheckTimer;

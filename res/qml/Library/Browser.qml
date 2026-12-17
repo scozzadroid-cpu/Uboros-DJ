@@ -57,11 +57,11 @@ Rectangle {
     readonly property bool controllerFocus: focusedWidget.value == Skin.FocusedWidgetControl.WidgetKind.Sidebar
 
     // Top-level entries that only appear when there is something inside
-    // (a source with no playlists, no crates, no artists or no folders is
+    // (a source with no playlists, no crates, no artists, no genres or no folders is
     // just a dead button). The labels are the ones of SourceTree.qml.
     // History is empty until a track has been played (its sessions are listed
     // only when they have tracks).
-    readonly property var hideWhenEmpty: [qsTr("Playlists"), qsTr("Crates"), qsTr("Artists"), qsTr("Folders"), qsTr("History")]
+    readonly property var hideWhenEmpty: [qsTr("Playlists"), qsTr("Crates"), qsTr("Artists"), qsTr("Genres"), qsTr("Folders"), qsTr("History")]
     // Only in the Club profile (Matching: tracks that fit the deck, like the
     // related tracks of rekordbox)
     readonly property string clubOnlyLabel: qsTr("Matching")

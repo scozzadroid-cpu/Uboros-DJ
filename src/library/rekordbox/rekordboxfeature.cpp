@@ -1000,6 +1000,53 @@ ConfigKey driveCacheKey(const QString& devicePlaylist) {
                                         .toHex()));
 }
 
+// The life of the cache of a drive (10/12/2026, user): when it was last used and where the drive is
+// (kept apart from the fingerprint, which is removed while a preparation goes on): "seconds since the
+// epoch|path of the drive"
+ConfigKey driveUsedKey(const QString& devicePlaylist) {
+    return ConfigKey(QStringLiteral("[RekordboxDriveUsed]"), driveCacheKey(devicePlaylist).item);
+}
+
+// A drive that nobody used for two months loses its cache
+constexpr qint64 kDriveCacheMaxAgeSecs = 60LL * 24 * 3600;
+// Below this much free space in the storage of the app the caches of the drives that are not
+// plugged in go, the least recently used first
+constexpr qint64 kDriveCacheMinFreeBytes = 3LL * 1024 * 1024 * 1024;
+
+// "volume=/storage/6CB9-F667,..." of a stored fingerprint: the path of the drive
+QString drivePathOfFingerprint(const QString& fingerprint) {
+    const QStringList tokens = fingerprint.split(QChar('|'));
+    for (const QString& token : tokens) {
+        if (token.startsWith(QStringLiteral("volume="))) {
+            return token.mid(7).section(QChar(','), 0, 0);
+        }
+    }
+    return QString();
+}
+
+// The drive was written to (rekordbox export or volume changed), not only changed by what the app does
+// itself (cache version, grid table, storing on the drive) or by a file copied into it
+bool driveRewritten(const QString& stored, const QString& current) {
+    if (stored.isEmpty()) {
+        return false;
+    }
+    static const QStringList kContent = {QStringLiteral("volume"),
+            QStringLiteral("export.pdb"),
+            QStringLiteral("exportExt.pdb"),
+            QStringLiteral("exportLibrary.db")};
+    QMap<QString, QString> before;
+    for (const QString& token : stored.split(QChar('|'))) {
+        before.insert(token.section(QChar('='), 0, 0), token);
+    }
+    for (const QString& token : current.split(QChar('|'))) {
+        const QString name = token.section(QChar('='), 0, 0);
+        if (kContent.contains(name) && before.contains(name) && before.value(name) != token) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // What differs between two fingerprints, for the log
 QString fingerprintDifference(const QString& stored, const QString& current) {
     if (stored.isEmpty()) {
@@ -1092,6 +1139,99 @@ void appendHandCopiedTracks(QSqlDatabase& database,
             << "file(s) in Contents/ that are not in export.pdb," << timer.elapsed()
             << "ms (listing" << listedMs << "ms, stat of the files for the USB cache"
             << tokenMs << "ms)";
+}
+
+// Worker thread. The genres of a drive (17/12/2026, user: filter the tracks by
+// genre too): an entry "Genres" after the lists of the drive with one child per
+// genre and its number of tracks, each a list of the drive's tracks of that genre
+// (the tag of the file, or the genre of the rekordbox export) in the order of the
+// drive; "Genres" itself lists every track that has a genre. Built again with the
+// other lists at every load and removed with them (names "<drive>-->::genres::...").
+void appendGenreEntries(QSqlDatabase& database,
+        TreeItem* deviceItem,
+        const QString& devicePath,
+        int devicePlaylistId) {
+    if (!deviceItem || devicePlaylistId == kInvalidPlaylistId) {
+        return;
+    }
+    QSqlQuery query(database);
+    query.prepare("SELECT l.id, l.genre FROM " + kRekordboxLibraryTable + " l JOIN " +
+            kRekordboxPlaylistTracksTable +
+            " pt ON pt.track_id=l.id"
+            " WHERE pt.playlist_id=:playlist AND TRIM(IFNULL(l.genre, ''))<>''"
+            " ORDER BY pt.position");
+    query.bindValue(":playlist", devicePlaylistId);
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query) << "devicePath:" << devicePath;
+        return;
+    }
+    // Grouped without regard to case, sorted by name; the first spelling is shown
+    struct Genre {
+        QString name;
+        QList<int> trackIds;
+        QSet<int> seen;
+    };
+    QMap<QString, Genre> genres;
+    QList<int> allTrackIds;
+    QSet<int> allSeen;
+    while (query.next()) {
+        const int trackId = query.value(0).toInt();
+        const QString name = query.value(1).toString().trimmed();
+        Genre& genre = genres[name.toLower()];
+        if (genre.name.isEmpty()) {
+            genre.name = name;
+        }
+        if (!genre.seen.contains(trackId)) {
+            genre.seen.insert(trackId);
+            genre.trackIds.append(trackId);
+        }
+        if (!allSeen.contains(trackId)) {
+            allSeen.insert(trackId);
+            allTrackIds.append(trackId);
+        }
+    }
+    if (genres.isEmpty()) {
+        return;
+    }
+    ScopedTransaction transaction(database);
+    QSqlQuery insert(database);
+    insert.prepare("INSERT INTO " + kRekordboxPlaylistTracksTable +
+            " (playlist_id, track_id, position) VALUES (:playlist_id, :track_id, :position)");
+    const auto fill = [&insert](int playlistId, const QList<int>& trackIds) {
+        int position = 0;
+        for (const int trackId : trackIds) {
+            insert.bindValue(":playlist_id", playlistId);
+            insert.bindValue(":track_id", trackId);
+            insert.bindValue(":position", position++);
+            if (!insert.exec()) {
+                LOG_FAILED_QUERY(insert);
+            }
+        }
+    };
+    // Not "<drive>-->Genres": that may be a playlist of the export
+    const QString parentName =
+            devicePath + kPLaylistPathDelimiter + QStringLiteral("::genres::");
+    const int allPlaylistId = createDevicePlaylist(database, parentName);
+    if (allPlaylistId == kInvalidPlaylistId) {
+        return;
+    }
+    fill(allPlaylistId, allTrackIds);
+    TreeItem* pGenresItem = deviceItem->appendChild(QObject::tr("Genres"),
+            QVariant(QList<QString>{parentName, IS_NOT_RECORDBOX_DEVICE}));
+    for (const Genre& genre : std::as_const(genres)) {
+        const QString name = parentName + kPLaylistPathDelimiter + genre.name;
+        const int playlistId = createDevicePlaylist(database, name);
+        if (playlistId == kInvalidPlaylistId) {
+            continue;
+        }
+        fill(playlistId, genre.trackIds);
+        pGenresItem->appendChild(
+                QStringLiteral("%1 (%2)").arg(genre.name).arg(genre.trackIds.size()),
+                QVariant(QList<QString>{name, IS_NOT_RECORDBOX_DEVICE}));
+    }
+    transaction.commit();
+    qInfo() << "Drive" << devicePath << ":" << genres.size() << "genre(s) listed for"
+            << allTrackIds.size() << "track(s)";
 }
 
 // Worker thread. Lists every audio file of a drive without rekordbox export
@@ -1190,6 +1330,7 @@ QString scanPlainDevice(QSqlDatabase& database,
     qInfo() << "Plain drive" << device << ":" << count << "track(s) listed," << tagsRead
             << "read from the files," << folderPlaylists.size() << "folder(s),"
             << timer.elapsed() << "ms";
+    appendGenreEntries(database, deviceItem, devicePath, devicePlaylistId);
     return devicePath;
 }
 
@@ -1444,6 +1585,8 @@ QString parseDeviceDB(mixxx::DbConnectionPoolPtr dbConnectionPool,
         setLoadFingerprint(devicePath,
                 fingerprintHead + QStringLiteral("|Contents=") + contentsFingerprint);
     }
+    // After the tracks copied by hand: they are in the drive's list too
+    appendGenreEntries(database, deviceItem, devicePath, playlistID);
     qInfo() << "Rekordbox device" << device << ": loaded in" << loadTimer.elapsed()
             << "ms (fingerprint of the folders" << headMs << "ms, export read and imported"
             << importedMs - headMs << "ms," << audioFilesCount << "track(s))";
@@ -3158,8 +3301,125 @@ bool anyDeckPlaying() {
 }
 } // namespace
 
+void RekordboxFeature::touchDriveUsed(const QString& devicePath) {
+    m_pConfig->setValue(driveUsedKey(devicePath),
+            QString(QString::number(QDateTime::currentSecsSinceEpoch()) + QChar('|') + devicePath));
+}
+
+// Deletes what the app keeps of a drive: the record of its complete preparation, the progress of the
+// preparation and the analyses (waveforms) of its tracks in the library. The tracks stay in the
+// library (cues, grids and stars made by the user are in them); what goes is made again from the drive
+// (its analysis files) or by analyzing, the next time the drive is prepared. Returns the number of
+// tracks whose analyses went.
+int RekordboxFeature::purgeDriveCache(const QString& devicePath, const QString& why) {
+    QString like = devicePath + QChar('/');
+    like.replace(QChar('\\'), QStringLiteral("\\\\"));
+    like.replace(QChar('%'), QStringLiteral("\\%"));
+    like.replace(QChar('_'), QStringLiteral("\\_"));
+    like += QChar('%');
+    QList<TrackId> trackIds;
+    int records = 0;
+    QSqlQuery query(m_pTrackCollection->database());
+    query.prepare(
+            "SELECT library.id, tl.location FROM library JOIN track_locations tl ON "
+            "tl.id=library.location WHERE tl.location LIKE :prefix ESCAPE '\\'");
+    query.bindValue(":prefix", like);
+    if (query.exec()) {
+        while (query.next()) {
+            trackIds.append(TrackId(query.value(0)));
+            const ConfigKey preparedKey(QStringLiteral("[RekordboxPrepared]"),
+                    QString::fromLatin1(QCryptographicHash::hash(
+                            query.value(1).toString().toUtf8(), QCryptographicHash::Md5)
+                                                .toHex()));
+            if (m_pConfig->exists(preparedKey)) {
+                m_pConfig->remove(preparedKey);
+                ++records;
+            }
+        }
+    } else {
+        LOG_FAILED_QUERY(query);
+    }
+    if (!trackIds.isEmpty()) {
+        m_pLibrary->trackCollectionManager()->internalCollection()->getAnalysisDAO().deleteAnalyses(
+                trackIds);
+    }
+    m_pConfig->remove(driveCacheKey(devicePath));
+    m_pConfig->remove(driveUsedKey(devicePath));
+    // Android kills the app without saving the settings
+    m_pConfig->save();
+    qInfo() << "USB cache: deleted for" << devicePath << "-" << why << "-" << trackIds.size()
+            << "track(s) lost their analyses," << records << "preparation record(s)";
+    return trackIds.size();
+}
+
+// Once per run, before the first drive is prepared: the caches of the drives that are not plugged in
+// and are older than two months go; then, if the storage of the app is short of space, the least
+// recently used of the others, until there is room (or none is left).
+void RekordboxFeature::sweepDriveCaches() {
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    // The drives that have a record from before this rule: their time starts now
+    for (const ConfigKey& key : m_pConfig->getKeysWithGroup(QStringLiteral("[RekordboxDrive]"))) {
+        const ConfigKey usedKey(QStringLiteral("[RekordboxDriveUsed]"), key.item);
+        const QString path = drivePathOfFingerprint(m_pConfig->getValueString(key));
+        if (!path.isEmpty() && !m_pConfig->exists(usedKey)) {
+            m_pConfig->setValue(usedKey, QString(QString::number(now) + QChar('|') + path));
+        }
+    }
+    struct Entry {
+        QString path;
+        qint64 used;
+    };
+    QList<Entry> absent;
+    for (const ConfigKey& key : m_pConfig->getKeysWithGroup(QStringLiteral("[RekordboxDriveUsed]"))) {
+        const QString value = m_pConfig->getValueString(key);
+        const qint64 used = value.section(QChar('|'), 0, 0).toLongLong();
+        const QString path = value.section(QChar('|'), 1);
+        if (path.isEmpty() || used <= 0) {
+            m_pConfig->remove(key);
+            continue;
+        }
+        if (QFileInfo::exists(path)) {
+            continue; // plugged in: in use
+        }
+        absent.append({path, used});
+    }
+    std::sort(absent.begin(), absent.end(), [](const Entry& a, const Entry& b) {
+        return a.used < b.used;
+    });
+    for (int i = 0; i < absent.size();) {
+        const qint64 days = (now - absent.at(i).used) / 86400;
+        if (now - absent.at(i).used > kDriveCacheMaxAgeSecs) {
+            purgeDriveCache(absent.at(i).path,
+                    QStringLiteral("not used for %1 days (more than two months)").arg(days));
+            absent.removeAt(i);
+        } else {
+            ++i;
+        }
+    }
+    QStorageInfo storage(m_pConfig->getSettingsPath());
+    while (storage.isValid() && storage.bytesAvailable() < kDriveCacheMinFreeBytes) {
+        if (absent.isEmpty()) {
+            qInfo() << "USB cache: only" << storage.bytesAvailable() / (1024 * 1024)
+                    << "MB free in the storage of the app and no cache of a drive that is not "
+                       "plugged in to delete";
+            break;
+        }
+        const Entry oldest = absent.takeFirst();
+        purgeDriveCache(oldest.path,
+                QStringLiteral("only %1 MB free in the storage of the app (least recently used)")
+                        .arg(storage.bytesAvailable() / (1024 * 1024)));
+        storage.refresh();
+    }
+    m_pConfig->save();
+}
+
 void RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
     m_preanalysisPlaylist = devicePlaylist;
+    if (!m_driveCachesSwept) {
+        m_driveCachesSwept = true;
+        sweepDriveCaches();
+    }
+    touchDriveUsed(devicePlaylist);
     // A drive whose earlier preparation did not finish has no valid record
     m_driveRecords.removeIf([&devicePlaylist](const DriveRecord& record) {
         return record.devicePlaylist == devicePlaylist;
@@ -3200,6 +3460,12 @@ void RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
             return;
         }
         qInfo() << "USB cache: changed because" << reason << "- preparing" << devicePlaylist;
+        // The same drive written to again (export or volume changed): what the app kept of the old
+        // content is deleted, not reused (10/12/2026, user)
+        if (stored != fingerprint && driveRewritten(stored, fingerprint)) {
+            purgeDriveCache(devicePlaylist, QStringLiteral("the drive was rewritten (%1)").arg(reason));
+            touchDriveUsed(devicePlaylist);
+        }
         // The preparation that starts now is not complete until it ends: no
         // fingerprint meanwhile, also in the file (Android kills the app without
         // saving the settings)

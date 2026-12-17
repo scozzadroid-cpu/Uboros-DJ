@@ -112,8 +112,10 @@ GroupedTrackFeature::GroupedTrackFeature(
           m_mode(mode),
           m_pTableModel(new LibraryTableModel(this,
                   pLibrary->trackCollectionManager(),
-                  mode == Mode::Artist ? "mixxx.db.model.group_artist"
-                                       : "mixxx.db.model.group_folder")),
+                  mode == Mode::Artist
+                          ? "mixxx.db.model.group_artist"
+                          : (mode == Mode::Genre ? "mixxx.db.model.group_genre"
+                                                 : "mixxx.db.model.group_folder"))),
           m_pSidebarModel(make_parented<TreeItemModel>(this)) {
     m_pSidebarModel->setRootItem(TreeItem::newRoot(this));
     m_reloadTimer.setSingleShot(true);
@@ -163,6 +165,11 @@ void GroupedTrackFeature::reloadGroups() {
                 "SELECT artist, COUNT(*) FROM library "
                 "WHERE mixxx_deleted=0 AND artist<>'' "
                 "GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE NOCASE"));
+    } else if (m_mode == Mode::Genre) {
+        query.prepare(QStringLiteral(
+                "SELECT TRIM(genre), COUNT(*) FROM library "
+                "WHERE mixxx_deleted=0 AND TRIM(IFNULL(genre, ''))<>'' "
+                "GROUP BY TRIM(genre) COLLATE NOCASE ORDER BY TRIM(genre) COLLATE NOCASE"));
     } else {
         query.prepare(QStringLiteral(
                 "SELECT tl.directory, COUNT(*) FROM library l "
@@ -252,6 +259,14 @@ void GroupedTrackFeature::activateChild(const QModelIndex& index) {
     }
     QString value = item->getData().toString();
     value.replace('"', ' ');
+    if (m_mode == Mode::Genre) {
+        // The whole genre ("=": Disco is not Italo Disco nor Disco lento)
+        m_pTableModel->setExtraFilter(QStringLiteral("genre:=\"%1\"").arg(value));
+        m_pTableModel->setSearch(QString());
+        m_pTableModel->select();
+        emit showTrackModel(m_pTableModel);
+        return;
+    }
     const QString field = m_mode == Mode::Artist ? QStringLiteral("artist")
                                                  : QStringLiteral("location");
     m_pTableModel->setExtraFilter(QStringLiteral("%1:\"%2\"").arg(
@@ -614,6 +629,19 @@ QmlLibraryFolderSource::QmlLibraryFolderSource(
                   QmlLibraryProxy::get(),
                   QmlConfigProxy::get(),
                   GroupedTrackFeature::Mode::Folder)) {
+    connect(m_pLibraryFeature.get(),
+            &LibraryFeature::showTrackModel,
+            this,
+            &QmlLibrarySource::slotShowTrackModel);
+}
+
+QmlLibraryGenreSource::QmlLibraryGenreSource(
+        QObject* parent, const QList<QmlLibraryTrackListColumn*>& columns)
+        : QmlLibrarySource(parent, columns),
+          m_pLibraryFeature(std::make_unique<GroupedTrackFeature>(
+                  QmlLibraryProxy::get(),
+                  QmlConfigProxy::get(),
+                  GroupedTrackFeature::Mode::Genre)) {
     connect(m_pLibraryFeature.get(),
             &LibraryFeature::showTrackModel,
             this,

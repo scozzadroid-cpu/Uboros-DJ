@@ -75,7 +75,115 @@ Mixxx.LibrarySourceTree {
     readonly property var referenceKey: referenceDeck ? Harmony.fromChromaticKey(referenceDeck.key.value) : null
     // (Stage: a neutral gray, the profile has no tinted grays)
     readonly property color playedTextColor: Theme.isStage ? "#8f8f8f" : "#6f8fb0"
+    // The tick before the title of a played track
+    readonly property color playedMarkColor: Theme.isStage ? "#d6d6d6" : "#9cc0e4"
     readonly property real referenceBpm: referenceDeck ? referenceDeck.bpm.value : 0
+
+    // Played tonight (11/12/2026). The "played" flag of the library is never set for the tracks of
+    // a rekordbox stick (they are not in the library, and not in the history either), so the list
+    // keeps its own count: a track that a deck has played for 20 seconds is "played" until nothing
+    // has played for 8 hours (a new evening starts clean). It is kept in the settings of the app, but
+    // only a crash keeps it: when the app was closed on purpose (the user closed it, force-stop, an
+    // update) the next start is a clean evening. Android tells how the previous run ended
+    // (Config.lastExitUnexpected). The key of a track is its file name, which is the same on the row
+    // of the library and on the deck.
+    property var playedMap: ({})
+    property int playedRevision: 0
+    property var playedHeard: ({})
+    property double playedLastMs: 0
+    property var playedStore: null
+    readonly property int playedAfterSeconds: 20
+    readonly property double playedGapMs: 8 * 3600 * 1000
+
+    function playedKey(url) {
+        const text = String(url);
+        const name = text.substring(text.lastIndexOf("/") + 1);
+        try {
+            return decodeURIComponent(name).toLowerCase();
+        } catch (e) {
+            return name.toLowerCase();
+        }
+    }
+
+    // (reads playedRevision: a binding that calls this is told when the set changes)
+    function isPlayedTonight(url) {
+        return playedRevision >= 0 && playedMap[playedKey(url)] === true;
+    }
+
+    function savePlayed() {
+        if (!playedStore)
+            return;
+        playedStore.urls = JSON.stringify(Object.keys(playedMap));
+        playedStore.lastMs = playedLastMs;
+    }
+
+    function markPlayed(key) {
+        playedMap[key] = true;
+        playedRevision++;
+        savePlayed();
+    }
+
+    function restorePlayed() {
+        try {
+            playedStore = Qt.createQmlObject('import QtCore\nSettings { category: "playedTonight"; property string urls: "[]"; property double lastMs: 0 }', root, "playedStore");
+        } catch (e) {
+            // Without the settings the list still works, it only forgets at a restart
+            console.warn("Played tonight is not kept between starts:", e);
+            return;
+        }
+        // A deliberate restart starts a clean evening: the marks survive a crash, not a restart
+        if (!Mixxx.Config.lastExitUnexpected) {
+            playedStore.urls = "[]";
+            playedStore.lastMs = 0;
+            return;
+        }
+        if (Date.now() - playedStore.lastMs > playedGapMs)
+            return;
+        try {
+            const map = ({});
+            for (const key of JSON.parse(playedStore.urls))
+                map[key] = true;
+            playedMap = map;
+            playedLastMs = playedStore.lastMs;
+            playedRevision++;
+        } catch (e) {
+            console.warn("Played tonight could not be read:", e);
+        }
+    }
+
+    function playedTick() {
+        const now = Date.now();
+        if (now - playedLastMs > playedGapMs && Object.keys(playedMap).length > 0) {
+            // A new evening: yesterday's tracks are not "played" any more
+            playedMap = ({});
+            playedRevision++;
+            savePlayed();
+        }
+        playedLastMs = now;
+        for (let i = 0; i < decks.length; i++) {
+            const deck = decks[i];
+            if (deck.play.value <= 0)
+                continue;
+            const player = Mixxx.PlayerManager.getPlayer(deck.group);
+            if (!player || !player.isLoaded || !player.currentTrack)
+                continue;
+            const key = playedKey(player.currentTrack.trackLocationUrl);
+            if (key === "")
+                continue;
+            const seconds = (playedHeard[key] || 0) + 1;
+            playedHeard[key] = seconds;
+            if (seconds === playedAfterSeconds && playedMap[key] !== true)
+                markPlayed(key);
+        }
+    }
+
+    // (a property, not a child: the default property of this item takes library sources only)
+    readonly property Timer playedTimer: Timer {
+        interval: 1000
+        repeat: true
+        running: root.decks[0].play.value > 0 || root.decks[1].play.value > 0 || root.decks[2].play.value > 0 || root.decks[3].play.value > 0
+        onTriggered: root.playedTick()
+    }
 
     // Matching (Club): the tracks that fit the deck that plays (the sync
     // leader first), otherwise the deck that loaded a track last. The list
@@ -131,15 +239,23 @@ Mixxx.LibrarySourceTree {
         }
     }
 
-    Component.onCompleted: matchTimer.restart()
+    Component.onCompleted: {
+        matchTimer.restart();
+        restorePlayed();
+    }
 
     component DefaultDelegate: LibraryComponent.Cell {
         id: cell
         readonly property var caps: capabilities
-        // Tracks already played in this session: dimmer text, like the
-        // history colour of a player's browser. Stage: white on the selected (blue) row
-        readonly property color baseTextColor: Theme.isStage && selected ? Theme.white : (played ? root.playedTextColor : Theme.textColor)
+        // Tracks already played: dimmer text, like the history colour of a player's browser, and
+        // a tick before the title. The flag of the library, or what a deck played tonight (see
+        // playedKey). Stage: white on the selected (blue) row
+        readonly property bool playedNow: played || root.isPlayedTonight(file_url)
+        readonly property color baseTextColor: Theme.isStage && selected ? Theme.white : (playedNow ? root.playedTextColor : Theme.textColor)
         property color textColor: baseTextColor
+        // Room for the tick at the start of the cell (the title column: TrackList.qml keeps the
+        // header in line)
+        property int markRoom: 0
         property bool textBold: false
         // FIXME: https://bugreports.qt.io/browse/QTBUG-111789
         Binding on Drag.active {
@@ -170,9 +286,21 @@ Mixxx.LibrarySourceTree {
         }
 
         Text {
+            visible: cell.markRoom > 0 && cell.playedNow
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.isStage ? 8 : (Qt.platform.os === "android" ? 6 : 15)
+            anchors.verticalCenter: parent.verticalCenter
+            text: "✓"
+            color: Theme.isStage && cell.selected ? Theme.white : root.playedMarkColor
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.isStage ? 16 : Theme.trackFontSize
+            font.weight: Theme.weightStrong
+        }
+
+        Text {
             id: value
             anchors.fill: parent
-            anchors.leftMargin: Theme.isStage ? 8 : (Qt.platform.os === "android" ? 6 : 15)
+            anchors.leftMargin: (Theme.isStage ? 8 : (Qt.platform.os === "android" ? 6 : 15)) + cell.markRoom
             anchors.rightMargin: 4
             font.family: Theme.fontFamily
             // Stage: 16 dp text in rows of 30 dp (see TrackList.qml)
@@ -198,7 +326,7 @@ Mixxx.LibrarySourceTree {
         readonly property int match: Harmony.compatibility(camelot, root.referenceKey)
         readonly property var syncSteps: Harmony.keySyncSteps(camelot, root.referenceKey)
         readonly property bool syncable: match === 0 && syncSteps !== null && Math.abs(syncSteps) <= 1
-        textColor: Theme.isStack && camelot ? (played ? Qt.darker(Theme.camelotColor(camelot.n), 1.5) : Theme.camelotColor(camelot.n)) : (match == 2 ? "#4ee04e" : (match == 1 ? "#a6e36b" : (syncable ? "#e3c85a" : baseTextColor)))
+        textColor: Theme.isStack && camelot ? (playedNow ? Qt.darker(Theme.camelotColor(camelot.n), 1.5) : Theme.camelotColor(camelot.n)) : (match == 2 ? "#4ee04e" : (match == 1 ? "#a6e36b" : (syncable ? "#e3c85a" : baseTextColor)))
         textBold: match > 0 || syncable || (Theme.isStack && camelot !== null)
 
         Rectangle {
@@ -431,7 +559,8 @@ Mixxx.LibrarySourceTree {
             fillSpan: 3
             columnIdx: Mixxx.TrackListColumn.SQLColumns.Title
 
-            delegate: DefaultDelegate { }
+            // 16 dp at the start for the tick of a played track (the header: TrackList.qml)
+            delegate: DefaultDelegate { markRoom: 16 }
         },
         Mixxx.TrackListColumn {
             label: qsTr("Artist")
@@ -492,8 +621,8 @@ Mixxx.LibrarySourceTree {
             delegate: DefaultDelegate { }
         },
         // Track length (ColumnCache COLUMN_LIBRARYTABLE_DURATION = 12, not in
-        // the SQLColumns enum). Hidden (0 width) except in the Club profile,
-        // see TrackList.qml (preferredWidthOf). Keep it last, and the order of
+        // the SQLColumns enum). Hidden here (0 width); every interface profile shows
+        // it, the width is set in TrackList.qml (profileWidthOf). Keep it last, and the order of
         // these columns in step with libraryColumnKinds there.
         Mixxx.TrackListColumn {
             label: qsTr("Time")
@@ -539,6 +668,12 @@ Mixxx.LibrarySourceTree {
     }
     Mixxx.LibraryArtistSource {
         label: qsTr("Artists")
+        columns: root.defaultColumns
+    }
+    // The tracks by genre (genre tag), one entry per genre with its number of
+    // tracks (17/12/2026); a USB drive has its own "Genres" entry
+    Mixxx.LibraryGenreSource {
+        label: qsTr("Genres")
         columns: root.defaultColumns
     }
     Mixxx.LibraryFolderSource {
