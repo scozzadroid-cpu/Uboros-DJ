@@ -135,6 +135,9 @@ void FavouriteTracks::setSkull(const QString& location, bool on) {
         }
     }
     if (m_database.isValid() && m_database.isOpen()) {
+        // The table is made again if it is not there (a first run, a database from a backup)
+        QSqlQuery(m_database).exec(QStringLiteral(
+                "CREATE TABLE IF NOT EXISTS uboros_skull (location TEXT PRIMARY KEY)"));
         QSqlQuery query(m_database);
         query.prepare(on ? QStringLiteral("INSERT OR IGNORE INTO uboros_skull (location) VALUES (?)")
                          : QStringLiteral("DELETE FROM uboros_skull WHERE location=?"));

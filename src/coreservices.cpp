@@ -32,6 +32,7 @@
 #include "engine/bufferscalers/rubberbandworkerpool.h"
 #endif
 #include "library/coverartcache.h"
+#include "library/favouritetracks.h"
 #include "library/library.h"
 #include "library/library_decl.h"
 #include "library/library_prefs.h"
@@ -686,6 +687,10 @@ void CoreServices::initialize(QApplication* pApp) {
             [this](Qt::ApplicationState state) {
                 if (state != Qt::ApplicationActive) {
                     saveLoadedTracks();
+                    // The effects in the slots too (BEAT FX), else a kill brings back the old ones
+                    if (m_pEffectsManager) {
+                        m_pEffectsManager->saveEffectsXml();
+                    }
                 }
             });
 
@@ -1038,6 +1043,11 @@ void CoreServices::initializeQMLSingletons() {
     mixxx::qml::QmlPlayerManagerProxy::registerPlayerManager(getPlayerManager());
     mixxx::qml::QmlConfigProxy::registerUserSettings(getSettings());
     mixxx::qml::QmlLibraryProxy::registerLibrary(getLibrary());
+    // The stars and the skulls are read from (and the skulls written to) the library database from
+    // the start, not only when a track list is first shown: a mark made on a deck (controller,
+    // chip) used to stay in memory and was lost at every restart ("Skull not saved", 12/12/2026)
+    FavouriteTracks::instance()->load(
+            getTrackCollectionManager()->internalCollection()->database());
     mixxx::qml::QmlSoundManagerProxy::registerManager(getSoundManager());
     mixxx::qml::QmlControllerManagerProxy::registerManager(
             getControllerManager(),

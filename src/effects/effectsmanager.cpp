@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QMetaType>
+#include <QSaveFile>
 
 #include "effects/chains/equalizereffectchain.h"
 #include "effects/chains/outputeffectchain.h"
@@ -405,11 +406,14 @@ void EffectsManager::saveEffectsXml() {
     if (!settingsPath.exists()) {
         return;
     }
-    QFile file(settingsPath.absoluteFilePath(kEffectsXmlFile));
-    if (!file.open(QIODevice::Truncate | QIODevice::WriteOnly)) {
+    // QSaveFile: a kill while writing leaves the previous file instead of a cut one
+    QSaveFile file(settingsPath.absoluteFilePath(kEffectsXmlFile));
+    if (!file.open(QIODevice::WriteOnly)) {
         qWarning() << "EffectsManager: could not save effects.xml file";
         return;
     }
     file.write(doc.toString().toUtf8());
-    file.close();
+    if (!file.commit()) {
+        qWarning() << "EffectsManager: could not save effects.xml file";
+    }
 }

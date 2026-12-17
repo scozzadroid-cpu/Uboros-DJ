@@ -81,6 +81,10 @@ class EffectsManager {
 
     bool isAdoptMetaknobSettingEnabled() const;
 
+    // Writes effects.xml (the effects loaded in the slots, chain presets, the visible list).
+    // Public for Android, where the app is killed instead of shut down (17/12/2026).
+    void saveEffectsXml();
+
   private:
     void addStandardEffectChains();
     void addOutputEffectChain();
@@ -91,7 +95,6 @@ class EffectsManager {
     void readEffectsXml();
     void readEffectsXmlSingleDeck(const QString& deckGroup);
     void readEffectsXmlSingleDeckStem(const QString& deckStemGroup);
-    void saveEffectsXml();
 
     QSet<ChannelHandleAndGroup> m_registeredInputChannels;
     QSet<ChannelHandleAndGroup> m_registeredOutputChannels;
