@@ -706,6 +706,18 @@ Rectangle {
                 anchors.fill: parent
                 group: root.group
             }
+            // What the pads of the controller do now (17/12/2026, parity with the other
+            // interfaces: the same DeckPads, compact as in Stack): hot cue A-H and beat
+            // loop cells, the name of the other modes; nothing until the controller
+            // reports its pad mode
+            Skin.DeckPads {
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 1
+                anchors.left: parent.left
+                anchors.leftMargin: 2
+                compact: true
+                group: root.group
+            }
         }
         // The progress bar: gray, with the lit part from the start to the play
         // point (the time played) or from the play point to the end (the time

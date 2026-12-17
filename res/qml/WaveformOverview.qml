@@ -121,14 +121,15 @@ Item {
         key: "passthrough"
     }
 
-    // Hot cues (and, on the Club profile, the phrases of the track) to draw
+    // Hot cues (and the phrases of the track: every profile but Stage, which has its own strip,
+    // 17/12/2026 parity) to draw
     // over the overview: built once when the track is loaded or its cues
-    // change. The phrases are read from the drive only for Club.
+    // change. The phrases are read from the drive for every profile but Stage.
     Mixxx.TrackMarks {
         id: trackMarks
 
         track: root.deckPlayer.currentTrack
-        readPhrases: Theme.isClub
+        readPhrases: !Theme.isStage
     }
 
     Mixxx.ControlProxy {
@@ -151,10 +152,10 @@ Item {
         anchors.fill: parent
         color: Theme.deckBackgroundColor
 
-        // Club: the faint bands of the phrases, behind the overview
+        // The faint bands of the phrases, behind the overview (not in Stage)
         Loader {
             anchors.fill: parent
-            active: Theme.isClub
+            active: !Theme.isStage
 
             sourceComponent: Skin.PhraseBar {
                 phrases: trackMarks.phrases
@@ -193,10 +194,10 @@ Item {
             }
         }
 
-        // Club: the strip and the codes of the phrases, over the overview
+        // The strip and the codes of the phrases, over the overview (not in Stage)
         Loader {
             anchors.fill: parent
-            active: Theme.isClub
+            active: !Theme.isStage
 
             sourceComponent: Skin.PhraseBar {
                 phrases: trackMarks.phrases

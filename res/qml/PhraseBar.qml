@@ -3,7 +3,7 @@ import "Theme"
 
 // The phrases of a track (its song structure: intro, verses, bridge, chorus,
 // outro, and up/down in high-energy tracks) over the overview of a deck, one
-// colored segment for each with a short code. Only the Club profile shows it
+// colored segment for each with a short code. Every profile but Stage shows it
 // (WaveformOverview.qml). Everything here is static: a few rectangles and
 // texts made when the phrases arrive (once per track), nothing changes with
 // the play position.
