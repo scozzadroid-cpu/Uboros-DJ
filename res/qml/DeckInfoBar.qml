@@ -501,8 +501,10 @@ Rectangle {
             // incoming track, "KSYNC AUTO" = Auto Mix does it
             // "NO KSYNC" flashing in red: Key Sync was refused a moment ago (no key
             // on this track or on the other ones): it is not armed, shifting by hand works
-            text: keyRefusedControl.value > 0 ? "NO KSYNC" : keySyncStatusControl.value === 4 ? "KSYNC AUTO" : (keySyncStatusControl.value === 3 ? "KSYNC ·" : (keySyncStatusControl.value === 2 ? "KSYNC !" : (keySyncStatusControl.value === 1 ? "KSYNC …" : "KSYNC")))
-            tint: keyRefusedControl.value > 0 || keySyncStatusControl.value === 2 ? Theme.errorColor : (keySyncStatusControl.value === 4 ? "#7be0a0" : (keySyncStatusControl.value === 1 || keySyncStatusControl.value === 3 ? "#a08a4a" : "#ffd24a"))
+            // "KSYNC ✓" in green: following, and the audio of the two tracks confirms
+            // the shift (key_sync_confirmed 1); plain yellow "KSYNC" = not (yet) confirmed
+            text: keyRefusedControl.value > 0 ? "NO KSYNC" : keySyncStatusControl.value === 4 ? "KSYNC AUTO" : (keySyncStatusControl.value === 3 ? "KSYNC ·" : (keySyncStatusControl.value === 2 ? "KSYNC !" : (keySyncStatusControl.value === 1 ? "KSYNC …" : (keySyncConfirmedControl.value > 0 ? "KSYNC ✓" : "KSYNC"))))
+            tint: keyRefusedControl.value > 0 || keySyncStatusControl.value === 2 ? Theme.errorColor : (keySyncStatusControl.value === 4 ? "#7be0a0" : (keySyncStatusControl.value === 1 || keySyncStatusControl.value === 3 ? "#a08a4a" : (keySyncConfirmedControl.value > 0 ? Theme.green : "#ffd24a")))
             active: keySyncControl.value > 0 || keyRefusedControl.value > 0
             opacity: keyRefusedControl.value > 0 && !refuseTimer.blinkOn ? 0.25 : 1
         }
@@ -542,6 +544,13 @@ Rectangle {
 
             group: root.group
             key: "key_sync_status"
+        }
+
+        Mixxx.ControlProxy {
+            id: keySyncConfirmedControl
+
+            group: root.group
+            key: "key_sync_confirmed"
         }
 
         Mixxx.ControlProxy {

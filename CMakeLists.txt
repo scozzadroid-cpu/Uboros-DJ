@@ -1607,6 +1607,8 @@ add_library(
   src/track/globaltrackcache.cpp
   src/track/keyfactory.cpp
   src/track/keys.cpp
+  src/track/keychroma.cpp
+  src/track/keychromacache.cpp
   src/track/keyutils.cpp
   src/track/playcounter.cpp
   src/track/replaygain.cpp

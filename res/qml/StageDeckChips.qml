@@ -67,12 +67,13 @@ Row {
     // KEY SYNC: KSYNC (the track that comes in follows), KSYNC … (waits: nothing plays, or no
     // other deck has a key yet), KSYNC ! in red (the incoming track has no key), KSYNC · (armed,
     // no incoming track), KSYNC AUTO (Auto Mix does it); NO KSYNC flashing in red = refused a
-    // moment ago (no key on this track or on the other ones)
+    // moment ago (no key on this track or on the other ones); KSYNC ✓ in green = following and
+    // the audio of the two tracks confirms the shift (key_sync_confirmed)
     Chip {
         active: keySyncControl.value > 0 || keyRefusedControl.value > 0
         opacity: keyRefusedControl.value > 0 && !refuseTimer.blinkOn ? 0.25 : 1
-        text: keyRefusedControl.value > 0 ? "NO KSYNC" : keySyncStatusControl.value === 4 ? "KSYNC AUTO" : (keySyncStatusControl.value === 3 ? "KSYNC ·" : (keySyncStatusControl.value === 2 ? "KSYNC !" : (keySyncStatusControl.value === 1 ? "KSYNC …" : "KSYNC")))
-        tint: keyRefusedControl.value > 0 || keySyncStatusControl.value === 2 ? Theme.errorColor : (keySyncStatusControl.value === 4 ? "#7be0a0" : (keySyncStatusControl.value === 1 || keySyncStatusControl.value === 3 ? "#a08a4a" : "#ffd24a"))
+        text: keyRefusedControl.value > 0 ? "NO KSYNC" : keySyncStatusControl.value === 4 ? "KSYNC AUTO" : (keySyncStatusControl.value === 3 ? "KSYNC ·" : (keySyncStatusControl.value === 2 ? "KSYNC !" : (keySyncStatusControl.value === 1 ? "KSYNC …" : (keySyncConfirmedControl.value > 0 ? "KSYNC ✓" : "KSYNC"))))
+        tint: keyRefusedControl.value > 0 || keySyncStatusControl.value === 2 ? Theme.errorColor : (keySyncStatusControl.value === 4 ? "#7be0a0" : (keySyncStatusControl.value === 1 || keySyncStatusControl.value === 3 ? "#a08a4a" : (keySyncConfirmedControl.value > 0 ? Theme.green : "#ffd24a")))
     }
     // Stems in use and the EQ not flat
     Chip {
@@ -153,6 +154,12 @@ Row {
 
         group: root.group
         key: "key_sync_status"
+    }
+    Mixxx.ControlProxy {
+        id: keySyncConfirmedControl
+
+        group: root.group
+        key: "key_sync_confirmed"
     }
     Mixxx.ControlProxy {
         id: keyRefusedControl

@@ -212,9 +212,10 @@ Item {
                     radius: height / 2
                     // Key Sync refused (no key here or on the other deck): flashes red
                     color: keyRefusedControl.value > 0 ? (refuseTimer.blinkOn ? Qt.darker(Theme.errorColor, 1.6) : Theme.darkGray2) : (keyPill.camelot ? Qt.darker(Theme.camelotColor(keyPill.camelot.n), 1.5) : Theme.darkGray2)
-                    // Key Sync on: a white ring
+                    // Key Sync on: a white ring, green when the audio of the two tracks
+                    // confirms the shift (as KSYNC ✓ of the other profiles)
                     border.width: keySyncControl.value > 0 || keyRefusedControl.value > 0 ? 2 : 1
-                    border.color: keyRefusedControl.value > 0 ? Theme.errorColor : (keySyncControl.value > 0 ? Theme.white : (keyPill.camelot ? Theme.camelotColor(keyPill.camelot.n) : Theme.deckLineColor))
+                    border.color: keyRefusedControl.value > 0 ? Theme.errorColor : (keySyncControl.value > 0 ? (keySyncConfirmedControl.value > 0 ? Theme.green : Theme.white) : (keyPill.camelot ? Theme.camelotColor(keyPill.camelot.n) : Theme.deckLineColor))
                 }
 
                 Text {
@@ -413,6 +414,14 @@ Item {
 
         group: root.group
         key: "key_sync_enabled"
+    }
+
+    // 1 = the audio of the two tracks confirms the Key Sync shift (17/12/2026)
+    Mixxx.ControlProxy {
+        id: keySyncConfirmedControl
+
+        group: root.group
+        key: "key_sync_confirmed"
     }
 
     // Key Sync was refused a moment ago (1 = no key on this track, 2 = none on the

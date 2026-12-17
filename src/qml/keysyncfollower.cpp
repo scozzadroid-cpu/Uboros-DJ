@@ -4,7 +4,10 @@
 #include <cmath>
 #include <utility>
 
+#include "mixer/playerinfo.h"
 #include "mixer/playermanager.h"
+#include "track/keychroma.h"
+#include "track/keychromacache.h"
 #include "track/keyutils.h"
 #include "util/logger.h"
 #include "moc_keysyncfollower.cpp"
@@ -51,6 +54,9 @@ KeySyncFollower::KeySyncFollower(QObject* parent)
                 ConfigKey(PlayerManager::groupForDeck(deck), QStringLiteral("key_sync_status")));
         d.refused = std::make_unique<ControlObject>(
                 ConfigKey(PlayerManager::groupForDeck(deck), QStringLiteral("key_sync_refused")));
+        d.confirmed = std::make_unique<ControlObject>(
+                ConfigKey(PlayerManager::groupForDeck(deck), QStringLiteral("key_sync_confirmed")));
+        d.confirmed->set(-1);
         d.refusedTimer.setSingleShot(true);
         d.refusedTimer.setInterval(kRefusedMs);
         connect(&d.refusedTimer, &QTimer::timeout, this, [this, deck]() {
@@ -64,6 +70,11 @@ KeySyncFollower::KeySyncFollower(QObject* parent)
             ConfigKey(QStringLiteral("[App]"), QStringLiteral("num_decks")), this);
     m_pNumDecks->connectValueChanged(this, [this](double) { watchDecks(); });
     watchDecks();
+    // A track has been listened to: the shift can be confirmed (or not)
+    connect(KeyChromaCache::instance(),
+            &KeyChromaCache::profileReady,
+            this,
+            [this](const QString&) { updateConfirmations(); });
 }
 
 void KeySyncFollower::watchDecks() {
@@ -188,6 +199,7 @@ void KeySyncFollower::onEnabledChanged(int deck, double value) {
     }
     if (value <= 0) {
         setStatus(deck, 0);
+        updateConfirmations();
         return;
     }
     // Where Key Sync cannot work it is not armed: the switch goes back off and the
@@ -286,12 +298,15 @@ void KeySyncFollower::reconcile(bool shiftArmedNow) {
         // Auto Mix chooses and shifts its incoming track itself
         rememberAdjust(armed);
         setStatus(armed, 4);
+        updateConfirmations();
         return;
     }
     if (!shiftArmedNow && endedByHand(armed)) {
         return;
     }
     const int decks = std::min(kDecks, static_cast<int>(m_pNumDecks->get()));
+    // Found again below when the armed deck follows one
+    m_decks[armed].reference = -1;
     // The deck that PLAYS (the master), other than the armed one, whose key was
     // changed ON PURPOSE (its track did not load or eject around it and this
     // follower did not shift it): the armed deck follows it at once, also while it
@@ -339,6 +354,9 @@ void KeySyncFollower::reconcile(bool shiftArmedNow) {
             waiting = true;
             continue;
         }
+        if (incoming == armed) {
+            m_decks[armed].reference = reference;
+        }
         const Deck& t = m_decks[reference];
         const auto thisKey = KeyUtils::keyFromNumericValue(d.fileKey->get());
         // What sync_key of the engine does: the reference's effective key (after
@@ -365,9 +383,61 @@ void KeySyncFollower::reconcile(bool shiftArmedNow) {
         const Deck& a = m_decks[armed];
         if (a.play && a.play->toBool() && deckHasKey(armed) && pickReference(armed, true) >= 0) {
             followed = true;
+            m_decks[armed].reference = pickReference(armed, true);
         }
     }
     setStatus(armed, followed ? 0 : (noKey ? 2 : (waiting ? 1 : (anyIncoming ? 1 : 3))));
+    updateConfirmations();
+}
+
+void KeySyncFollower::updateConfirmations() {
+    for (int deck = 0; deck < kDecks; ++deck) {
+        updateConfirmation(deck);
+    }
+}
+
+void KeySyncFollower::updateConfirmation(int deck) {
+    Deck& d = m_decks[deck];
+    if (!d.confirmed) {
+        return;
+    }
+    int value = -1;
+    keychroma::Verdict verdict;
+    int shift = 0;
+    const int reference = d.reference;
+    if (isEnabled(deck) && d.status && static_cast<int>(d.status->get()) == 0 &&
+            reference >= 0 && reference < kDecks && reference != deck && d.pitch &&
+            m_decks[reference].pitch) {
+        PlayerInfo& playerInfo = PlayerInfo::instance();
+        const TrackPointer pFollower = playerInfo.getTrackInfo(PlayerManager::groupForDeck(deck));
+        const TrackPointer pLeader =
+                playerInfo.getTrackInfo(PlayerManager::groupForDeck(reference));
+        KeyChromaCache* pCache = KeyChromaCache::instance();
+        // Both asked for, so that both are worked out while waiting
+        const auto follower = pCache->profile(pFollower);
+        const auto leader = pCache->profile(pLeader);
+        if (follower && leader && follower->valid && leader->valid) {
+            // The semitones between the two as they sound now (each from its file
+            // key); what is left of a semitone counts as tuning
+            const double between = d.pitch->get() - m_decks[reference].pitch->get();
+            shift = static_cast<int>(std::lround(between));
+            keychroma::Profile moved = *follower;
+            moved.tuningCents += (between - shift) * 100;
+            verdict = keychroma::judge(moved, *leader, shift);
+            value = verdict.confirmed ? 1 : 0;
+        }
+    }
+    if (static_cast<int>(d.confirmed->get()) != value) {
+        d.confirmed->set(value);
+        if (value >= 0) {
+            kLogger.info() << "deck" << (deck + 1) << "following deck" << (reference + 1)
+                           << "shift" << shift << (value ? "CONFIRMED" : "not confirmed")
+                           << "by the audio: smoothest shift" << verdict.smoothestShift
+                           << "most similar" << verdict.mostSimilarShift << "margin"
+                           << verdict.margin << "tuning difference"
+                           << verdict.tuningDifferenceCents << "cents";
+        }
+    }
 }
 
 } // namespace qml

@@ -63,6 +63,14 @@ class KeySyncFollower : public QObject {
         /// refused. The interface flashes red while it is not 0 (about 2.5 s)
         std::unique_ptr<ControlObject> refused;
         QTimer refusedTimer;
+        /// [ChannelN],key_sync_confirmed (17/12/2026), while this deck follows
+        /// (status 0): 1 = the audio of the two tracks confirms the shift (the
+        /// interface turns KSYNC green), 0 = it does not (KSYNC stays yellow), -1 =
+        /// not known yet (the two tracks are being listened to in the background:
+        /// keychroma::judge, KeyChromaCache) or not following
+        std::unique_ptr<ControlObject> confirmed;
+        /// The deck it follows, while it follows
+        int reference = -1;
         std::unique_ptr<ControlProxy> pitch;        // [ChannelN],pitch (semitones from the file key)
         std::unique_ptr<ControlProxy> distance;     // [ChannelN],visual_key_distance
         std::unique_ptr<ControlProxy> play;         // [ChannelN],play
@@ -111,6 +119,9 @@ class KeySyncFollower : public QObject {
     int armedDeck() const;
     bool deckHasKey(int deck) const;
     void setStatus(int deck, int status);
+    /// [ChannelN],key_sync_confirmed of every deck (see Deck::confirmed)
+    void updateConfirmations();
+    void updateConfirmation(int deck);
 
     Deck m_decks[kDecks];
     std::unique_ptr<ControlObject> m_pAutoMixActive; // [AutoMix],active (written by Auto Mix)
