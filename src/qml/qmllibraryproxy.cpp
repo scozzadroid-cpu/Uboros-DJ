@@ -2,6 +2,7 @@
 #include "qml/qmllibraryproxy.h"
 
 #include <QAbstractItemModel>
+#include <algorithm>
 #include <QQmlEngine>
 #include <QSqlQuery>
 #include <QUrl>
@@ -14,6 +15,7 @@
 #include <QJniObject>
 #endif
 
+#include "library/dao/playlistdao.h"
 #include "library/favouritetracks.h"
 #include "library/library.h"
 #include "library/librarytablemodel.h"
@@ -47,6 +49,54 @@ void QmlLibraryProxy::analyze(const QmlTrackProxy* track) const {
         return;
     }
     emit s_pLibrary->analyzeTracks({track->internal()->getId()});
+}
+
+QVariantList QmlLibraryProxy::playlists() const {
+    QVariantList out;
+    if (!s_pLibrary || !s_pLibrary->trackCollectionManager()) {
+        return out;
+    }
+    const PlaylistDAO& playlistDao =
+            s_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistDAO();
+    QList<QPair<int, QString>> list = playlistDao.getPlaylists(PlaylistDAO::PLHT_NOT_HIDDEN);
+    std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) {
+        return QString::localeAwareCompare(a.second, b.second) < 0;
+    });
+    for (const auto& playlist : std::as_const(list)) {
+        out.append(QVariantMap{{QStringLiteral("id"), playlist.first},
+                {QStringLiteral("name"), playlist.second}});
+    }
+    return out;
+}
+
+bool QmlLibraryProxy::addToPlaylist(const QmlTrackProxy* track, int playlistId) const {
+    if (!s_pLibrary || !s_pLibrary->trackCollectionManager() || !track || !track->internal() ||
+            playlistId < 0) {
+        return false;
+    }
+    const TrackId trackId = track->internal()->getId();
+    if (!trackId.isValid()) {
+        return false;
+    }
+    PlaylistDAO& playlistDao =
+            s_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistDAO();
+    if (playlistDao.isTrackInPlaylist(trackId, playlistId)) {
+        return false;
+    }
+    // The result of a plugin search is a hidden row (out of "All tracks"): in a playlist of
+    // the user it must show. Shown first, so that the count of the playlist includes it
+    s_pLibrary->trackCollectionManager()->unhideTracks({trackId});
+    return playlistDao.appendTrackToPlaylist(trackId, playlistId);
+}
+
+int QmlLibraryProxy::createPlaylist(const QString& name) const {
+    QString unique = name.trimmed();
+    if (unique.isEmpty() || !s_pLibrary || !s_pLibrary->trackCollectionManager()) {
+        return -1;
+    }
+    PlaylistDAO& playlistDao =
+            s_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistDAO();
+    return playlistDao.createUniquePlaylist(&unique, PlaylistDAO::PLHT_NOT_HIDDEN);
 }
 
 bool QmlLibraryProxy::isDriveMissing(const QString& fileUrl, int epoch) const {

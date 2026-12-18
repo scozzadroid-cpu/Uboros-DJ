@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QObject>
 #include <QQmlEngine>
+#include <QVariantList>
 #include <Qt>
 #include <memory>
 
@@ -48,6 +49,15 @@ class QmlLibraryProxy : public QObject {
     /// tracks dimmed. Cached per drive for a few seconds (the rows ask often).
     /// `epoch` is not used: a QML binding passes a counter to ask again.
     Q_INVOKABLE bool isDriveMissing(const QString& fileUrl, int epoch = 0) const;
+
+    /// The playlists a track can be added to (the user's own, not the hidden ones):
+    /// [{id, name}] in the order of their names ("Add to playlists", 17/12/2026)
+    Q_INVOKABLE QVariantList playlists() const;
+    /// Adds the track at the end of the playlist. False when the playlist holds it already
+    /// or on a failure
+    Q_INVOKABLE bool addToPlaylist(const mixxx::qml::QmlTrackProxy* track, int playlistId) const;
+    /// A new playlist (the name gets a number when it is taken): its id, -1 on a failure
+    Q_INVOKABLE int createPlaylist(const QString& name) const;
 
   private:
     struct DriveState {
