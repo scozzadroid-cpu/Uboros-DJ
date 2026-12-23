@@ -1,0 +1,31 @@
+# Opens the macOS packages of an earlier build and takes pictures of the screen. Nothing is published.
+name: macOS diagnosis
+on:
+  push:
+    branches: [desktop-mac-diag]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Try on Intel, os: macos-15-intel, dmg: macos-x64-dmg, out: out-x64}
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.name }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$(cat mac-run.txt)" -R "$GITHUB_REPOSITORY" -n ${{ matrix.dmg }} -D dmg
+      - name: Try
+        run: bash mac-diag.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.out }}
+          path: out
