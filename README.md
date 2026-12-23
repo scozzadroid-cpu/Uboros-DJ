@@ -24,16 +24,19 @@ No account, no subscription, no ads.
 
 ![The Stage interface on a phone](docs/screenshots/android-stage.webp)
 
+![Two decks, mixer and library on Ubuntu](docs/screenshots/linux.webp)
+
 ## Download
 
 | System | State |
 |---|---|
 | **Android** (arm64, phones and tablets) | [Version 1.18](../../releases/tag/v0.1-android). This is the main one: signed APK, checks for updates by itself. |
-| **Linux** (.deb), **Windows** (.msi), **macOS** (.dmg) | [Early previews](../../releases/tag/v0.1-desktop) from November, unsigned. They still start with the standard Mixxx interface. New builds with the Ubøros one are on the way. |
+| **Linux** (Ubuntu 26.04 and 24.04) and **Windows** | [Version 1.18, early builds](../../releases/tag/v0.1-desktop). Same interface, installed next to Mixxx with their own library. They play ready-made stem files; splitting a track is Android only for now. |
 
 ## Source
 
 The code of the released Android version is in the branch [`feat/android-amidi`](../../tree/feat/android-amidi).
+The Linux and Windows builds come from [`desktop-1.18`](../../tree/desktop-1.18).
 `main` holds the documentation and an older snapshot. How to build it: [docs/BUILDING.md](docs/BUILDING.md).
 What changed compared with Mixxx: [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md). What comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
