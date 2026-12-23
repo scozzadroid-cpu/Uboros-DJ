@@ -20,12 +20,18 @@ for name, f, bpm in (("Afterglow", 110, 124), ("Deep Signal", 146.8, 126)):
         p = (i % beat) / 44100; k = math.exp(-p * 18) * math.sin(2 * math.pi * 55 * p * (1 + math.exp(-p * 40))) * .6; s = .18 * math.sin(2 * math.pi * f * i / 44100) * (1 - math.exp(-p * 9)); v = int((k + s) * 30000); o += struct.pack("<hh", v, v)
     w.writeframes(bytes(o)); w.close()
 P
-brew install -q cliclick 2>&1 | tail -1
+cat > click.swift <<'S'
+import CoreGraphics
+import Foundation
+let a = CommandLine.arguments; let p = CGPoint(x: Double(a[1])!, y: Double(a[2])!)
+for _ in 0..<(Int(a[3]) ?? 1) { for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(60000) } }
+S
+swiftc -O click.swift -o click 2>&1 | tail -3 | tee -a $L
 N=$(basename "$B"); alive() { pgrep -x "$N" >/dev/null && echo yes || echo NO; }
 shot 0-desktop
 open "$APP"; for t in 1 2 3 4 5; do sleep 8; shot "1-open-$t"; say "open $t alive $(alive)"; done
 osascript -e 'tell application "System Events" to key code 36' 2>&1 | tee -a $L; sleep 6; shot 2-enter; say "enter alive $(alive)"
-n=3; while read -r x y c w; do [ -z "$x" ] && continue; for i in $(seq 1 "$c"); do cliclick "c:$x,$y"; done; sleep "$w"; shot "$n-click-$x-$y"; n=$((n+1)); done < clicks-mac.txt
+n=3; while read -r x y c w; do [ -z "$x" ] && continue; ./click "$x" "$y" "$c"; sleep "$w"; shot "$n-click-$x-$y"; n=$((n+1)); done < clicks-mac.txt
 say "after clicks alive $(alive)"
 osascript -e "tell application \"$(basename "$APP" .app)\" to quit" 2>&1 | tee -a $L; sleep 8; say "closed, alive $(alive)"; pkill -9 -x "$N"
 for r in 1 2 3 4 5 6 7 8; do open "$APP"; sleep 12; say "start $r alive $(alive)"; pkill -9 -x "$N"; sleep 2; done

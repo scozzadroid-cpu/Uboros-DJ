@@ -16,15 +16,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: macOS x64 DMG
+            os: macos-15-intel
+            cmake_args: >-
+              -DBULK=ON -DCOREAUDIO=ON -DHSS1394=ON -DMACOS_BUNDLE=ON -DMODPLUG=ON
+              -DQT6=ON -DQML=ON -DWAVPACK=ON
+              -DVCPKG_TARGET_TRIPLET=x64-osx-min1100-release
+            cpack_generator: DragNDrop
+            buildenv_basepath: /Users/runner/buildenv
+            buildenv_script: tools/macos_release_buildenv.sh
+            artifacts_name: macos-x64-dmg
+            artifacts_path: build/*.dmg
           - name: macOS arm64 DMG
-            os: macos-15
+            os: macos-15-intel
             cmake_args: >-
               -DBULK=ON -DCOREAUDIO=ON -DHSS1394=ON -DMACOS_BUNDLE=ON -DMODPLUG=ON
               -DQT6=ON -DQML=ON -DWAVPACK=ON
               -DVCPKG_TARGET_TRIPLET=arm64-osx-min1100-release
             cpack_generator: DragNDrop
             buildenv_basepath: /Users/runner/buildenv
-            buildenv_script: tools/macos_release_buildenv.sh
+            buildenv_script: tools/macos_arm64-cross-release_buildenv.sh
             artifacts_name: macos-arm64-dmg
             artifacts_path: build/*.dmg
     runs-on: ${{ matrix.os }}
@@ -119,18 +130,26 @@ jobs:
 
   try:
     needs: build
-    runs-on: macos-15
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Try on Intel, os: macos-15-intel, dmg: macos-x64-dmg, out: out-x64}
+          - {name: Try on Apple silicon, os: macos-15, dmg: macos-arm64-dmg, out: out-arm64}
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.name }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: macos-arm64-dmg
+          name: ${{ matrix.dmg }}
           path: dmg
       - name: Try
         run: bash mac-try.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: out
+          name: ${{ matrix.out }}
           path: out
