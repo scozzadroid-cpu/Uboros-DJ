@@ -2126,7 +2126,9 @@ if(APPLE)
     endif()
   endif()
 
-  option(AU_EFFECTS "Audio Unit (AU) effects integration" ON)
+  # Off: at the first start macOS asks to lower the security settings of the app
+  # for them, and the interface of Ubøros DJ only uses the built-in effects
+  option(AU_EFFECTS "Audio Unit (AU) effects integration" OFF)
   if(AU_EFFECTS)
     target_sources(
       mixxx-lib
@@ -2495,6 +2497,10 @@ target_link_libraries(mixxx PRIVATE mixxx-lib mixxx-gitinfostore)
 #
 # Installation and Packaging
 #
+# Version of Ubøros DJ (the Android one is in packaging/android/AndroidManifest.xml);
+# the project version above stays the one of the Mixxx tree
+set(UBOROS_VERSION "1.18")
+
 if(APPLE)
   if(IOS)
     set(IOS_BUNDLE_VERSION "${CMAKE_PROJECT_VERSION}")
@@ -2533,8 +2539,8 @@ if(APPLE)
       DESTINATION ${MIXXX_INSTALL_DATADIR}
     )
 
-    set(MACOS_BUNDLE_VERSION "${CMAKE_PROJECT_VERSION}")
-    set(MACOS_BUNDLE_SHORTVERSION "${CMAKE_PROJECT_VERSION}")
+    set(MACOS_BUNDLE_VERSION "${UBOROS_VERSION}")
+    set(MACOS_BUNDLE_SHORTVERSION "${UBOROS_VERSION}")
 
     set_target_properties(
       mixxx
@@ -5487,9 +5493,6 @@ configure_file(
 )
 
 # Packaging
-# Version of Ubøros DJ (the Android one is in packaging/android/AndroidManifest.xml);
-# the project version above stays the one of the Mixxx tree
-set(UBOROS_VERSION "1.18")
 set(CPACK_PACKAGE_NAME "Uboros DJ")
 set(CPACK_PACKAGE_VERSION "${UBOROS_VERSION}.0")
 set(CPACK_PACKAGE_VENDOR "Uboros DJ")
@@ -5507,6 +5510,8 @@ set(CPACK_PACKAGE_EXECUTABLES "mixxx;Uboros DJ")
 set(CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/res/images/mixxx_install_logo.bmp")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://uroboros-web-nine.vercel.app/")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+# No licence window before the macOS disk image opens (it is in the app)
+set(CPACK_DMG_SLA_USE_RESOURCE_FILE_LICENSE OFF)
 set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
 set(CPACK_STRIP_FILES ON)
 set(CPACK_CREATE_DESKTOP_LINKS "mixxx")
