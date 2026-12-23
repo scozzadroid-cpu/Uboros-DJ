@@ -1,0 +1,31 @@
+# Installs the new Windows package next to the official Mixxx and takes pictures of the screen. Nothing is published.
+name: Try the Windows package
+on:
+  push:
+    branches: [desktop-test]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the packages
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51351006420 -R $env:GITHUB_REPOSITORY -n windows-x64-msi -D msi
+          Invoke-WebRequest https://downloads.mixxx.org/releases/2.6.1/mixxx-2.6.1-win64.msi -OutFile mixxx.msi
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
+          7z x mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll | Select-Object -Last 3
+      - name: Try
+        shell: pwsh
+        run: ./try.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: out
