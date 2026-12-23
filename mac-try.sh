@@ -1,0 +1,37 @@
+#!/bin/bash
+# Opens the new macOS package on a clean Mac and takes pictures of the screen. Nothing is published.
+mkdir -p out; L=out/result.txt; say() { echo "$*" | tee -a $L; }
+shot() { screencapture -x "out/$1.png" || say "no shot $1"; }
+D=$(ls dmg/*.dmg | head -1); say "dmg $D $(stat -f %z "$D")"
+hdiutil attach "$D" -nobrowse -mountpoint /tmp/ub -quiet; ls -la /tmp/ub | tee -a $L
+A=$(ls -d /tmp/ub/*.app); cp -R "$A" /Applications/; APP=/Applications/$(basename "$A"); hdiutil detach /tmp/ub -quiet
+say "app $APP"; plutil -p "$APP/Contents/Info.plist" | tee -a $L
+codesign -dv --entitlements - "$APP" 2>&1 | head -40 | tee -a $L; codesign --verify --deep --strict "$APP" 2>&1 | tee -a $L; say "verify $?"
+spctl -a -vv "$APP" 2>&1 | tee -a $L
+B="$APP/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$APP/Contents/Info.plist")"; file "$B" | tee -a $L
+otool -L "$B" | grep -v -E '/System/|/usr/lib/' | tee -a $L
+# a Mixxx of the user: must stay as it is
+OLD="$HOME/Library/Application Support/Mixxx"; mkdir -p "$OLD"; echo "[Config]" > "$OLD/mixxx.cfg"; echo keep > "$OLD/mixxxdb.sqlite"
+python3 - "$HOME/Music" <<'P'
+import math, struct, sys, wave
+for name, f, bpm in (("Afterglow", 110, 124), ("Deep Signal", 146.8, 126)):
+    w = wave.open(sys.argv[1] + "/" + name + ".wav", "wb"); w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100); beat = 44100 * 60 / bpm; o = bytearray()
+    for i in range(44100 * 60):
+        p = (i % beat) / 44100; k = math.exp(-p * 18) * math.sin(2 * math.pi * 55 * p * (1 + math.exp(-p * 40))) * .6; s = .18 * math.sin(2 * math.pi * f * i / 44100) * (1 - math.exp(-p * 9)); v = int((k + s) * 30000); o += struct.pack("<hh", v, v)
+    w.writeframes(bytes(o)); w.close()
+P
+brew install -q cliclick 2>&1 | tail -1
+N=$(basename "$B"); alive() { pgrep -x "$N" >/dev/null && echo yes || echo NO; }
+shot 0-desktop
+open "$APP"; for t in 1 2 3 4 5; do sleep 8; shot "1-open-$t"; say "open $t alive $(alive)"; done
+osascript -e 'tell application "System Events" to key code 36' 2>&1 | tee -a $L; sleep 6; shot 2-enter; say "enter alive $(alive)"
+n=3; while read -r x y c w; do [ -z "$x" ] && continue; for i in $(seq 1 "$c"); do cliclick "c:$x,$y"; done; sleep "$w"; shot "$n-click-$x-$y"; n=$((n+1)); done < clicks-mac.txt
+say "after clicks alive $(alive)"
+osascript -e "tell application \"$(basename "$APP" .app)\" to quit" 2>&1 | tee -a $L; sleep 8; say "closed, alive $(alive)"; pkill -9 -x "$N"
+for r in 1 2 3 4 5 6 7 8; do open "$APP"; sleep 12; say "start $r alive $(alive)"; pkill -9 -x "$N"; sleep 2; done
+say "Mixxx folder:"; ls -la "$OLD" | tee -a $L; cat "$OLD/mixxxdb.sqlite" | tee -a $L
+find "$HOME/Library/Containers" -maxdepth 1 -iname '*uboros*' -o -maxdepth 1 -iname '*mixxx*' 2>/dev/null | tee -a $L
+find "$HOME/Library/Containers" "$HOME/Library/Application Support" -maxdepth 6 -name 'mixxx*' 2>/dev/null | grep -v -i chrome | tee -a $L
+find "$HOME/Library/Containers" "$HOME/Library/Application Support" -name 'mixxx.log*' 2>/dev/null | while read -r f; do cp "$f" "out/$(basename "$f").txt"; done
+cp ~/Library/Logs/DiagnosticReports/*boros* out/ 2>/dev/null
+true
