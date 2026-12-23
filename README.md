@@ -1,69 +1,49 @@
-<p align="center"><img src="docs/logo.png" alt="Ubøros DJ logo" width="200"></p>
+<p align="center"><img src="docs/logo.png" alt="Ubøros DJ logo" width="160"></p>
 
 # Ubøros DJ
 
-*Also written Uboros DJ.*
+Free, open-source DJ software that turns an Android phone and a DJ controller into a full setup, no laptop needed.
+It's a fork of [Mixxx](https://mixxx.org) with a new touch interface and an Android MIDI backend.
 
-A touch-first DJ app for Android phones, built on an open-source DJ engine and its QML interface (see [NOTICE.md](NOTICE.md)),
-designed around a 2-channel USB DJ controller and USB drives prepared with common DJ software, with a club-player-style deck display.
+**[Website and download](https://uroboros-web-nine.vercel.app)** · [Releases](../../releases) · [Report how it runs on your device](../../issues/new?template=device-report.yaml)
 
-> **Status: early / personal project.** Free and open source (GPL), no subscriptions, no account.
-> Everything described below runs on the author's phone (Xiaomi Mi 11 Ultra, Android 14+ target) but has not been tested widely.
+![A phone running Ubøros DJ on a two-deck DJ controller (3D render)](docs/flx4-hero.webp)
+
+## What it does
+
+- **Runs a real controller from the phone.** Developed and tested on a Pioneer DJ DDJ-FLX4: jogs, pads, lights, the lot. The other Mixxx mappings are included, but I haven't been able to try them all.
+- **Stems, offline.** The phone splits a track into vocals, drums, and bass with melody. You mute, solo or mix them from the pads or the EQ knobs. Nothing is uploaded.
+- **Reads rekordbox USB sticks.** Playlists, cues, hot cues, loops, beat grids and phrases. The files on the stick stay as they were.
+- **Key Sync.** Moves a track to the nearest key that fits the other one, then checks it on the audio.
+- **Four interfaces** with the same functions: pick the look you're used to.
+- **Records your set** to MP3 at 320 kbps.
+
+No account, no subscription, no ads.
+
+![Two decks and the library on a phone](docs/screenshots/android-uboros.webp)
+
+![The Stage interface on a phone](docs/screenshots/android-stage.webp)
 
 ## Download
 
-Preview builds (unsigned) are on the [Releases page](../../releases): Android arm64 APK, Windows x64 MSI, macOS (Apple Silicon) DMG, Linux DEB.
-Website: https://uroboros-web-nine.vercel.app
+| System | State |
+|---|---|
+| **Android** (arm64, phones and tablets) | [Version 1.18](../../releases/tag/v0.1-android). This is the main one: signed APK, checks for updates by itself. |
+| **Linux** (.deb), **Windows** (.msi), **macOS** (.dmg) | [Early previews](../../releases/tag/v0.1-desktop) from November, unsigned. They still start with the standard Mixxx interface. New builds with the Ubøros one are on the way. |
 
-## Help test it
+## Source
 
-So far Ubøros DJ has been tested on very few phones. If you try it on your phone, tablet or computer, with or without a controller,
-please send a short [device report](../../issues/new?template=device-report.yaml), even if everything works:
-the device model, the Android version and the controller are what helps most.
+The code of the released Android version is in the branch [`feat/android-amidi`](../../tree/feat/android-amidi).
+`main` holds the documentation and an older snapshot. How to build it: [docs/BUILDING.md](docs/BUILDING.md).
+What changed compared with Mixxx: [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md). What comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Screenshots
+## Help
 
-Landscape phone layout, two decks, three-band waveforms, library with harmonic keys and harmonic highlighting:
+The most useful thing you can do is try it and send a [short report](../../issues/new?template=device-report.yaml), even if everything works.
+So far it has run on very few phones, and I'd like to know about yours: model, Android version, controller.
 
-![Two decks](docs/screenshots/two-decks.png)
+## Credits and license
 
-One deck loaded, stems available (`STEMS` badge, `LIVE STEMS` button), effect status in the toolbar:
-
-![Stems and library](docs/screenshots/stems-and-library.png)
-
-Empty decks and the library with the USB-drive and local sources:
-
-![Empty decks and library](docs/screenshots/empty-decks-library.png)
-
-## What is different from the upstream engine
-
-About 140 commits on top of the upstream `main` branch (Nov 2026), roughly 16,000 lines added. Full list in
-[docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md). Highlights:
-
-- **Android MIDI backend** (NDK AMidi, hot-plug) with automatic mapping selection; the author's controller works, incl. LEDs, browse knob, performance pads and the filter/stem knob.
-- **Phone UI** in QML: compact layout, touch track list, club-player-style deck bar (BPM, pitch delta, remaining time, harmonic key, sync/master/key-lock/loop indicators, beat counter), full-track overview under each deck, dashboard view.
-- **DJ USB drives**: read the drive's export database, with or without root (USB host import), and keep the analyses on the drive in a separate folder so the drive stays compatible with club players.
-- **Stems on the phone**: 3-stem playback (drums, bass + melody, vocals), on-device separation (htdemucs / Spleeter, MNN + OpenCL), cached on disk, driven by the filter knob.
-- **Performance work** for phones: 60 Hz render, GPU-drawn waveforms, one analysis thread, background work at batch priority, SQLite WAL, thumbnail covers, fewer allocations in the audio path.
-- **Library intelligence**: harmonic-key and BPM-proximity highlighting, automatic analysis of tracks without BPM, suspicious BPM marked in yellow, half/double-tempo reconciliation with the file tag.
-- **Controllers**: Pioneer DDJ-FLX4 and DDJ-FLX6, Rane Four, Reloop Beatmix 2/4 MK2 and the other Mixxx mappings.
-- **Tablets**: four-deck layout on large screens; settings work in portrait.
-- **Rekordbox XML export**: library, crates and playlists with cues, loops and beat grids.
-- **Desktop builds**: GitHub Actions workflow for Windows (MSI), macOS (DMG) and Ubuntu (DEB).
-- **Safety nets**: loaded tracks saved when the app goes to the background, OLED burn-in protection, screen off when idle.
-
-## Roadmap
-
-See [docs/ROADMAP.md](docs/ROADMAP.md): GPU stem separation, tests on more phones and Android 14, USB import without root on all drives,
-further optimizations, grid auto-correction for USB drives, and the open hardware tests.
-
-## What this is not
-
-- Not affiliated with, or endorsed by, the upstream engine's project or any DJ hardware or software vendor. All third-party product names belong to their owners.
-- No streaming-service ripping: download features for commercial streaming services found in other forks are deliberately **not** included.
-
-## License
-
-Ubøros DJ is a derivative of GPL software (see [NOTICE.md](NOTICE.md)) and is distributed under the **GNU General Public License v2 or later** (see [LICENSE](LICENSE)).
-Some bundled components are Apache-2.0, which makes the combined Android build GPLv3-compatible.
-See [NOTICE.md](NOTICE.md) for credits.
+Ubøros DJ stands on the work of the [Mixxx](https://github.com/mixxxdj/mixxx) developers. It isn't affiliated with them, or with any maker of DJ gear or software.
+It's released under the **GNU GPL, version 2 or later** ([LICENSE](LICENSE), credits in [NOTICE.md](NOTICE.md)).
+Some bundled parts are Apache-2.0, so the Android package as a whole is under GPLv3 terms.

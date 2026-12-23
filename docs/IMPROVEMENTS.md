@@ -1,6 +1,6 @@
 # Improvements over the upstream engine
 
-All of this is implemented in the (not yet published) source tree and runs on the author's phone. Several items still need
+All of this is in the branch `feat/android-amidi` and runs on the author's phone. Several items still need
 verification with the controller attached; those are listed in [ROADMAP.md](ROADMAP.md).
 
 ## MIDI and controller
