@@ -28,9 +28,20 @@ function Run($tag, $secs) {
   & $log "$tag alive: $(-not $q.HasExited) $(if ($q.HasExited) { $q.ExitCode }) window: '$((Get-Process -Id $q.Id -ErrorAction SilentlyContinue).MainWindowTitle)'"
   Stop-Process -Id $q.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
 }
-Run 'plain' 20
+Add-Type 'using System; using System.Runtime.InteropServices; public class U { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }'
+function Click($x, $y, $n = 1) { [U]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300; for ($i = 0; $i -lt $n; $i++) { [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 110 } }
 Copy-Item mesa\x64\*.dll $exe.DirectoryName
-Run 'mesa' 40
-Run 'again' 30
+for ($r = 1; $r -le 2; $r++) {
+  (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
+  $q = Start-Process $exe.FullName -PassThru -WorkingDirectory $exe.DirectoryName; Start-Sleep 22
+  if ($r -eq 1) { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 25 }
+  $h = (Get-Process -Id $q.Id).MainWindowHandle; [U]::ShowWindow($h, 3) | Out-Null; [U]::SetForegroundWindow($h) | Out-Null; Start-Sleep 5; Shot "use$r-1"
+  $c = Get-Content clicks.txt | Where-Object { $_ }; $k = 2
+  foreach ($l in $c) { $a = $l -split ' '; Click ([int]$a[0]) ([int]$a[1]) ([int]$a[2]); Start-Sleep ([int]$a[3]); Shot "use$r-$k"; $k++ }
+  & $log "start $r alive: $(-not $q.HasExited) window: '$((Get-Process -Id $q.Id -ErrorAction SilentlyContinue).MainWindowTitle)'"
+  $q.CloseMainWindow() | Out-Null; Start-Sleep 8; & $log "start $r closed by itself: $($q.HasExited) $(if ($q.HasExited) { $q.ExitCode })"; Stop-Process -Id $q.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+}
+for ($r = 1; $r -le 10; $r++) { $q = Start-Process $exe.FullName -PassThru -WorkingDirectory $exe.DirectoryName; Start-Sleep 12; & $log "short start $r alive: $(-not $q.HasExited)"; Stop-Process -Id $q.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
+& $log 'remove ours:'; $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn' -Wait -PassThru; & $log "exit $($p.ExitCode)"; & $log (Apps)
 Get-ChildItem $env:LOCALAPPDATA -Directory | Where-Object Name -match 'mixxx|ub.ros' | ForEach-Object { & $log "  data $($_.FullName)"; Get-ChildItem $_.FullName -Filter 'mixxx.log*' | Copy-Item -Destination { "out\" + $_.Name + '.txt' } }
 Get-Content out\result.txt
