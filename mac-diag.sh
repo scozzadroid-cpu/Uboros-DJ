@@ -7,12 +7,9 @@ codesign -d --entitlements - --xml "$SRC" > $ENT 2>/dev/null; /usr/libexec/Plist
 run() { # name, extra env
   local n=$1; shift; local A=/tmp/v/$n/UborosDJ.app
   codesign --force --deep -s - --entitlements $ENT "$A" > /dev/null 2>&1
-  rm -rf /tmp/set-$n; mkdir -p /tmp/set-$n; printf '[Config]\nVersion 2.7.0\n' > /tmp/set-$n/mixxx.cfg
-  python3 - /tmp/set-$n <<'P'
-import sys
-P
+  rm -rf /tmp/set-$n; mkdir -p /tmp/set-$n; true
   env "$@" "$A/Contents/MacOS/UborosDJ" --settings-path /tmp/set-$n > out/$n.txt 2>&1 & local p=$!
-  sleep 9; [ -x ./click ] && ./click key 36; sleep 5; ./click 900 378 1; sleep 9; screencapture -x out/$n.png
+  sleep 14; ./click key 36; sleep 6; ./click 900 378 1; sleep 12; screencapture -x out/$n.png
   echo "== $n: $(grep -c 'Failed to load QML' out/$n.txt) failed; alive $(kill -0 $p 2>/dev/null && echo yes || echo no)" | tee -a $L
   grep -E 'non-existent|unavailable|is not a type|Failed to load' out/$n.txt | cut -c1-220 | head -6 | tee -a $L
   kill -9 $p 2>/dev/null; sleep 1
