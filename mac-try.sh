@@ -31,10 +31,11 @@ N=$(basename "$B"); alive() { pgrep -x "$N" >/dev/null && echo yes || echo NO; }
 shot 0-desktop
 if [ "$(uname -m)" = arm64 ]; then cp -R "$APP" /tmp/Quar.app; xattr -w com.apple.quarantine "0083;00000000;Safari;" /tmp/Quar.app; open /tmp/Quar.app 2>&1 | tee -a $L; sleep 10; shot 0-quarantine; osascript -e 'tell application "System Events" to key code 53'; sleep 2; fi
 open "$APP"; for t in 1 2 3 4 5; do sleep 8; shot "1-open-$t"; say "open $t alive $(alive)"; done
-osascript -e 'tell application "System Events" to key code 36' 2>&1 | tee -a $L; sleep 6; shot 2-enter; say "enter alive $(alive)"
+if grep -q 'took more than 2000 ms to initialize' "$B" || [ -n "$(strings "$B" | grep -m1 AudioUnitBackend)" ]; then say "with Audio Units"; ./click 960 423 1; sleep 5; shot 2-au; fi
+osascript -e 'tell application "System Events" to key code 36' 2>&1 | tee -a $L; sleep 8; shot 2-enter; sleep 25; shot 2-later; say "enter alive $(alive)"
 n=3; while read -r x y c w; do [ -z "$x" ] && continue; ./click "$x" "$y" "$c"; sleep "$w"; shot "$n-click-$x-$y"; n=$((n+1)); done < clicks-mac.txt
 say "after clicks alive $(alive)"
-osascript -e "tell application \"$(basename "$APP" .app)\" to quit" 2>&1 | tee -a $L; sleep 8; say "closed, alive $(alive)"; pkill -9 -x "$N"
+osascript -e "tell application \"$(basename "$APP" .app)\" to quit" 2>&1 | tee -a $L; sleep 8; say "closed, alive $(alive), crash reports: $(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c -i uboros)"; pkill -9 -x "$N"
 for r in 1 2 3 4 5 6 7 8; do open "$APP"; sleep 12; say "start $r alive $(alive)"; pkill -9 -x "$N"; sleep 2; done
 say "Mixxx folder:"; ls -la "$OLD" | tee -a $L; cat "$OLD/mixxxdb.sqlite" | tee -a $L
 find "$HOME/Library/Containers" -maxdepth 1 -iname '*uboros*' -o -maxdepth 1 -iname '*mixxx*' 2>/dev/null | tee -a $L
