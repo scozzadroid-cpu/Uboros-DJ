@@ -118,6 +118,7 @@ GridLayout {
         on: liveStems.value > 0
         stateText: root.onOff(on)
         title: root.tr("Live stems", "Stem dal vivo")
+        visible: Qt.platform.os === "android"
 
         onClicked: liveStems.value = on ? 0 : 1
     }

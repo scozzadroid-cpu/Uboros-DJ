@@ -475,6 +475,9 @@ ApplicationWindow {
                     checkable: true
                     checked: liveStemsControl.value > 0
                     text: "Live Stems"
+                    // The separation is only in the Android build: elsewhere
+                    // the button would do nothing (ready stem files still play)
+                    visible: root.isAndroid
 
                     onClicked: liveStemsControl.value = liveStemsControl.value > 0 ? 0 : 1
 
