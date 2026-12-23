@@ -4355,6 +4355,15 @@ else()
         DESTINATION "${MIXXX_INSTALL_DATADIR}/Qt6/qml"
         COMPONENT applocal
       )
+      if(WIN32)
+        # the library behind that module: nothing else links to it
+        install(
+          FILES
+            "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}$<$<CONFIG:Debug>:/debug>/bin/Qt6QmlCore$<$<CONFIG:Debug>:d>.dll"
+          DESTINATION "${MIXXX_INSTALL_DATADIR}"
+          COMPONENT applocal
+        )
+      endif()
 
       # install qml6-module-qtmultimedia
       install(
