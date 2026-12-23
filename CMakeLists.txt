@@ -3330,7 +3330,13 @@ option(ENGINEPRIME "Support for library export to Denon Engine Prime" ON)
 if(ENGINEPRIME)
   # libdjinterop does not currently have a stable ABI, so we fetch sources for a specific tag, build here, and link
   # statically.  This situation should be reviewed once libdjinterop hits version 1.x.
-  set(LIBDJINTEROP_VERSION 0.27.0)
+  if(APPLE)
+    # The one in the macOS build environment (built here it does not compile
+    # there: deprecated functions are errors)
+    set(LIBDJINTEROP_VERSION 0.27.1)
+  else()
+    set(LIBDJINTEROP_VERSION 0.27.0)
+  endif()
   # Look whether an existing installation of libdjinterop matches the required version.
   find_package(DjInterop ${LIBDJINTEROP_VERSION} EXACT CONFIG)
   if(NOT DjInterop_FOUND)
