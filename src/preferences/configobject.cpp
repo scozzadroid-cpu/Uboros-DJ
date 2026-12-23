@@ -66,7 +66,7 @@ QString computeResourcePathImpl() {
             }
         }
 #if defined(__UNIX__) && !defined(__ANDROID__)
-        else if (mixxxDir.cd(QStringLiteral("../share/mixxx"))) {
+        else if (mixxxDir.cd(QStringLiteral("../share/uborosdj"))) {
             qResourcePath = mixxxDir.absolutePath();
         }
 #elif defined(__WINDOWS__)

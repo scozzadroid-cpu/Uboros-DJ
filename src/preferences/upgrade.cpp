@@ -319,8 +319,10 @@ UserSettingsPointer Upgrade::versionUpgrade(const QString& settingsPath) {
     QString configVersion = config->getValueString(ConfigKey("[Config]","Version"));
 
     if (configVersion.isEmpty()) {
+        // MIXXX_ADOPT_OLD_PROFILE is never set: Ubøros DJ must not take over the
+        // data folder of a Mixxx installed on the same computer
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && defined(MIXXX_ADOPT_OLD_PROFILE)
         qDebug() << "Config version is empty, trying to read pre-1.9.0 config";
         // Try to read the config from the pre-1.9.0 final directory on OS X (we moved it in 1.9.0 final)
         QScopedPointer<QFile> oldConfigFile(new QFile(QDir::homePath().append("/").append(".mixxx/mixxx.cfg")));
@@ -337,7 +339,7 @@ UserSettingsPointer Upgrade::versionUpgrade(const QString& settingsPath) {
             configVersion = config->getValueString(ConfigKey("[Config]","Version"));
         }
         else {
-#elif defined(__WINDOWS__)
+#elif defined(__WINDOWS__) && defined(MIXXX_ADOPT_OLD_PROFILE)
         qDebug() << "Config version is empty, trying to read pre-1.12.0 config";
         // Try to read the config from the pre-1.12.0 final directory on Windows (we moved it in 1.12.0 final)
         QScopedPointer<QFile> oldConfigFile(new QFile(QDir::homePath().append("/Local Settings/Application Data/Mixxx/mixxx.cfg")));
@@ -373,9 +375,9 @@ UserSettingsPointer Upgrade::versionUpgrade(const QString& settingsPath) {
             }
             m_bFirstRun = true;
             return config;
-#ifdef __APPLE__
+#if defined(__APPLE__) && defined(MIXXX_ADOPT_OLD_PROFILE)
         }
-#elif defined(__WINDOWS__)
+#elif defined(__WINDOWS__) && defined(MIXXX_ADOPT_OLD_PROFILE)
         }
 #endif
     }

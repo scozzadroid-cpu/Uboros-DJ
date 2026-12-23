@@ -2067,7 +2067,12 @@ target_include_directories(
 )
 if(UNIX AND NOT APPLE)
   target_sources(mixxx-lib PRIVATE src/util/rlimit.cpp)
-  set(MIXXX_SETTINGS_PATH ".mixxx/")
+  if(ANDROID)
+    set(MIXXX_SETTINGS_PATH ".mixxx/")
+  else()
+    # Own data folder: a Mixxx installed on the same computer keeps its library
+    set(MIXXX_SETTINGS_PATH ".uborosdj/")
+  endif()
 endif()
 
 if(APPLE)
@@ -2279,13 +2284,13 @@ if(APPLE AND MACOS_BUNDLE)
   set(MIXXX_INSTALL_BINDIR "${CMAKE_INSTALL_BINDIR}")
   set(
     MACOS_BUNDLE_NAME
-    Mixxx
+    UborosDJ
     CACHE STRING
     "The macOS app bundle and executable name"
   )
   set(
     MACOS_BUNDLE_IDENTIFIER
-    org.mixxx.mixxx
+    io.github.scozzadroid-cpu.uborosdj
     CACHE STRING
     "The macOS app bundle identifier"
   )
@@ -2309,7 +2314,7 @@ elseif(APPLE AND IOS)
   )
 elseif(UNIX)
   set(MIXXX_INSTALL_BINDIR "${CMAKE_INSTALL_BINDIR}")
-  set(MIXXX_INSTALL_DATADIR "${CMAKE_INSTALL_DATADIR}/${CMAKE_PROJECT_NAME}")
+  set(MIXXX_INSTALL_DATADIR "${CMAKE_INSTALL_DATADIR}/uborosdj")
   set(MIXXX_INSTALL_DOCDIR "${CMAKE_INSTALL_DOCDIR}")
   set(MIXXX_INSTALL_LICENSEDIR "${CMAKE_INSTALL_DOCDIR}")
 endif()
@@ -2562,6 +2567,11 @@ if(WIN32)
   include(InstallRequiredSystemLibraries)
 endif()
 
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+  # /usr/bin/uborosdj, so that it can live next to the mixxx package
+  set_target_properties(mixxx PROPERTIES OUTPUT_NAME uborosdj)
+endif()
+
 if(NOT ANDROID)
   install(
     TARGETS mixxx
@@ -2645,22 +2655,14 @@ endif()
 if(UNIX AND NOT APPLE)
   # .desktop file for KDE/GNOME menu
   install(
-    FILES "${CMAKE_CURRENT_SOURCE_DIR}/res/linux/org.mixxx.Mixxx.desktop"
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/res/linux/uborosdj.desktop"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/applications"
   )
 
   # Icon files for menu entry
   install(
-    DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/res/images/icons/"
+    DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/res/linux/icons/"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor"
-    # This file is for Windows.
-    PATTERN ic_mixxx.ico EXCLUDE
-  )
-
-  # .metainfo.xml file for KDE/GNOME AppStream initiative
-  install(
-    FILES "${CMAKE_CURRENT_SOURCE_DIR}/res/linux/org.mixxx.Mixxx.metainfo.xml"
-    DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/metainfo"
   )
 
   option(
@@ -2719,7 +2721,7 @@ if(UNIX AND NOT APPLE)
       install(
         FILES "${CMAKE_CURRENT_SOURCE_DIR}/res/linux/mixxx-usb-uaccess.rules"
         DESTINATION "${MIXXX_UDEVDIR}/rules.d"
-        RENAME "69-mixxx-usb-uaccess.rules"
+        RENAME "69-uborosdj-usb-uaccess.rules"
       )
     endif()
   endif()
@@ -4346,6 +4348,14 @@ else()
         COMPONENT applocal
       )
 
+      # install qml6-module-qtcore (StandardPaths, Settings)
+      install(
+        DIRECTORY
+          "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}$<$<CONFIG:Debug>:/debug>/Qt6/qml/QtCore"
+        DESTINATION "${MIXXX_INSTALL_DATADIR}/Qt6/qml"
+        COMPONENT applocal
+      )
+
       # install qml6-module-qtmultimedia
       install(
         DIRECTORY
@@ -5461,23 +5471,31 @@ configure_file(
 )
 
 # Packaging
-set(CPACK_PACKAGE_NAME "Mixxx")
-set(CPACK_PACKAGE_VENDOR "Mixxx Project")
-set(CPACK_PACKAGE_CONTACT "RJ Skerry-Ryan <rryan@mixxx.org>")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Digital DJ Application")
+# Version of Ubøros DJ (the Android one is in packaging/android/AndroidManifest.xml);
+# the project version above stays the one of the Mixxx tree
+set(UBOROS_VERSION "1.18")
+set(CPACK_PACKAGE_NAME "Uboros DJ")
+set(CPACK_PACKAGE_VERSION "${UBOROS_VERSION}.0")
+set(CPACK_PACKAGE_VENDOR "Uboros DJ")
+set(
+  CPACK_PACKAGE_CONTACT
+  "scozzadroid-cpu <scozzadroid-cpu@users.noreply.github.com>"
+)
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Free, open-source DJ software")
 set(
   CPACK_PACKAGE_DESCRIPTION_FILE
   "${CMAKE_CURRENT_SOURCE_DIR}/packaging/CPackPackageDescription.txt"
 )
-set(CPACK_PACKAGE_INSTALL_DIRECTORY "Mixxx")
-set(CPACK_PACKAGE_EXECUTABLES "mixxx;Mixxx")
+set(CPACK_PACKAGE_INSTALL_DIRECTORY "UborosDJ")
+set(CPACK_PACKAGE_EXECUTABLES "mixxx;Uboros DJ")
 set(CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/res/images/mixxx_install_logo.bmp")
-set(CPACK_PACKAGE_HOMEPAGE_URL "https://www.mixxx.org/")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://uroboros-web-nine.vercel.app/")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
 set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
 set(CPACK_STRIP_FILES ON)
 set(CPACK_CREATE_DESKTOP_LINKS "mixxx")
 set(CPACK_MIXXX_VERSION "${MIXXX_VERSION}")
+set(CPACK_UBOROS_VERSION "${UBOROS_VERSION}")
 # Save GIT values just in case they have been set manual via cmake
 set(CPACK_GIT_DESCRIBE "${GIT_DESCRIBE}")
 set(CPACK_GIT_COMMIT_DATE ${GIT_COMMIT_DATE})
@@ -5492,6 +5510,7 @@ list(APPEND CPACK_SOURCE_IGNORE_FILES "/build/")
 list(APPEND CPACK_SOURCE_IGNORE_FILES "${CMAKE_CURRENT_BINARY_DIR}/")
 set(CPACK_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
+set(CPACK_DEBIAN_PACKAGE_NAME "uborosdj")
 set(CPACK_DEBIAN_PACKAGE_SECTION "sound")
 set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
 if(QT6)
@@ -5500,7 +5519,6 @@ else()
   set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qttranslations5-l10n")
 endif()
 set(CPACK_DEBIAN_PACKAGE_SUGGESTS "pdf-viewer, pulseaudio-utils")
-set(CPACK_DEBIAN_PACKAGE_REPLACES "mixxx-data")
 
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "")
 list(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS "fonts-open-sans")
@@ -5512,6 +5530,8 @@ if(QT6)
     list(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-svg-plugins")
   endif()
   if(QML)
+    list(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS "qml6-module-qtcore")
+    list(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS "qml6-module-qtquick")
     list(
       APPEND
       CPACK_DEBIAN_PACKAGE_DEPENDS
@@ -5589,12 +5609,13 @@ set(
   "${CMAKE_CURRENT_SOURCE_DIR}/packaging/CPackDebInstall.cmake"
 )
 
-set(CPACK_WIX_UPGRADE_GUID "921DC99C-4DCF-478D-B950-50685CB9E6BE")
+# Own identifier: with the one of Mixxx, installing this removes Mixxx
+set(CPACK_WIX_UPGRADE_GUID "4315CB9F-7CEF-4D1D-889A-38625154610D")
 set(
   CPACK_WIX_LICENSE_RTF
   "${CMAKE_CURRENT_BINARY_DIR}/packaging/wix/LICENSE.rtf"
 )
-set(CPACK_WIX_PRODUCT_ICON "${CMAKE_SOURCE_DIR}/res/images/icons/ic_mixxx.ico")
+set(CPACK_WIX_PRODUCT_ICON "${CMAKE_SOURCE_DIR}/res/images/icons/ic_uborosdj.ico")
 set(CPACK_WIX_PROPERTY_ARPHELPLINK "${CPACK_PACKAGE_HOMEPAGE_URL}")
 set(
   CPACK_WIX_UI_BANNER

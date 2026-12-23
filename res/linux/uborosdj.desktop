@@ -1,0 +1,15 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Ubøros DJ
+GenericName=DJ software
+GenericName[it]=Software DJ
+Comment=Mix music from your files or a USB stick, with or without a DJ controller
+Comment[it]=Mixa la musica dai tuoi file o da una chiavetta, con o senza controller DJ
+Exec=uborosdj
+Icon=uborosdj
+Terminal=false
+StartupNotify=true
+StartupWMClass=uborosdj
+Keywords=dj;mixer;music;midi;controller;mixxx;
+Categories=Qt;AudioVideo;Audio;Midi;Mixer;Player;

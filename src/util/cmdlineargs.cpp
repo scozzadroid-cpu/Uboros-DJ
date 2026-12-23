@@ -56,7 +56,7 @@ CmdlineArgs::CmdlineArgs()
           m_controllerAbortOnWarning(false),
           m_developer(false),
 #ifdef MIXXX_USE_QML
-          m_qml(false),
+          m_qml(true),
 #endif
           m_safeMode(false),
           m_useLegacyVuMeter(false),
@@ -283,7 +283,8 @@ bool CmdlineArgs::parse(const QStringList& arguments, CmdlineArgs::ParseMode mod
     parser.addOption(developer);
 
 #ifdef MIXXX_USE_QML
-    const QCommandLineOption qml(QStringLiteral("new-ui"),
+    // The default here: accepted for old shortcuts and scripts
+    QCommandLineOption qml(QStringLiteral("new-ui"),
             forUserFeedback
                     ? QCoreApplication::translate("CmdlineArgs",
                               "Loads the highly unstable 3.0 Mixxx interface, "
@@ -297,7 +298,15 @@ bool CmdlineArgs::parse(const QStringList& arguments, CmdlineArgs::ParseMode mod
             QStringLiteral("qml"));
     qmlDeprecated.setFlags(QCommandLineOption::HiddenFromHelp);
     parser.addOption(qmlDeprecated);
+    qml.setFlags(QCommandLineOption::HiddenFromHelp);
     parser.addOption(qml);
+    const QCommandLineOption classicUi(QStringLiteral("classic-ui"),
+            forUserFeedback
+                    ? QCoreApplication::translate("CmdlineArgs",
+                              "Loads the classic interface of Mixxx instead of "
+                              "the one of Ubøros DJ.")
+                    : QString());
+    parser.addOption(classicUi);
     const QCommandLineOption awareOfRisk(
             QStringLiteral("allow-dangerous-data-corruption-risk"),
             forUserFeedback
@@ -479,12 +488,7 @@ bool CmdlineArgs::parse(const QStringList& arguments, CmdlineArgs::ParseMode mod
     m_controllerAbortOnWarning = parser.isSet(controllerAbortOnWarning);
     m_developer = parser.isSet(developer);
 #ifdef MIXXX_USE_QML
-    m_qml = parser.isSet(qml);
-    if (parser.isSet(qmlDeprecated)) {
-        m_qml |= true;
-        qWarning() << "The argument '--qml' is deprecated and will be soon "
-                      "removed. Please use '--new-ui' instead!";
-    }
+    m_qml = !parser.isSet(classicUi);
     m_awareOfRisk = parser.isSet(awareOfRisk);
 #endif
     m_safeMode = parser.isSet(safeMode) || parser.isSet(safeModeDeprecated);

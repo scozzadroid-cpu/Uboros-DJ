@@ -1,7 +1,6 @@
-Mixxx is a digital DJ system, where Wave, Ogg, FLAC and MP3 files can be
-mixed on a computer for use in live performances. Filters, crossfader, and
-speed control are provided. Mixxx can sync the 4 decks automatically, using
-an algorithm to detect the beat.
+Uboros DJ is DJ software with a touch interface, made first for Android and
+based on Mixxx. It plays two or four decks, reads USB sticks prepared with
+rekordbox, matches the key of two tracks and works with DJ controllers.
 
-Mixxx works with ALSA or Jack, can be controlled from the GUI or from external
-controllers, including MIDI devices and joysticks, and supports skins.
+This is an early desktop build. It keeps its data in its own folder and can be
+installed next to Mixxx.

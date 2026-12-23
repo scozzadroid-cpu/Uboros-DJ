@@ -69,14 +69,13 @@ Build-Depends: debhelper (>= 11),
 Rules-Requires-Root: no
 Standards-Version: 4.1.4
 Homepage: @CPACK_DEBIAN_PACKAGE_HOMEPAGE@
-Vcs-Browser: https://github.com/mixxxdj/mixxx
-Vcs-Git: https://github.com/mixxxdj/mixxx.git
+Vcs-Browser: https://github.com/scozzadroid-cpu/Uboros-DJ
+Vcs-Git: https://github.com/scozzadroid-cpu/Uboros-DJ.git
 
-Package: mixxx
+Package: uborosdj
 Section: @CPACK_DEBIAN_PACKAGE_SECTION@
 Architecture: linux-any
 Depends: ${shlibs:Depends}, ${misc:Depends}, @CPACK_DEBIAN_PACKAGE_DEPENDS@
 Recommends: @CPACK_DEBIAN_PACKAGE_RECOMMENDS@
 Suggests: @CPACK_DEBIAN_PACKAGE_SUGGESTS@
-Replaces: mixxx-data
 Description: @CPACK_DEBIAN_PACKAGE_DESCRIPTION_MERGED@
