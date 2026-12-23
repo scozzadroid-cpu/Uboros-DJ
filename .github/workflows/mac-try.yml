@@ -16,7 +16,7 @@ jobs:
           - {name: Try on Apple silicon, os: macos-15, dmg: macos-arm64-dmg, out: out-arm64}
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.name }}
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Get the package

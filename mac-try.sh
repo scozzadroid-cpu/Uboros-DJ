@@ -1,6 +1,6 @@
 #!/bin/bash
 # Opens the new macOS package on a clean Mac and takes pictures of the screen. Nothing is published.
-mkdir -p out; L=out/result.txt; say() { echo "$*" | tee -a $L; }
+mkdir -p out ~/Music; L=out/result.txt; say() { echo "$*" | tee -a $L; }
 shot() { screencapture -x "out/$1.png" || say "no shot $1"; }
 D=$(ls dmg/*.dmg | head -1); say "dmg $D $(stat -f %z "$D")"
 yes | PAGER=cat hdiutil attach "$D" -nobrowse -mountpoint /tmp/ub 2>&1 | tail -4 | tee -a $L; [ -d /tmp/ub/*.app ] || { say "NOT MOUNTED"; exit 1; }; ls -la /tmp/ub | tee -a $L
@@ -23,23 +23,30 @@ P
 cat > click.swift <<'S'
 import CoreGraphics
 import Foundation
-let a = CommandLine.arguments; let p = CGPoint(x: Double(a[1])!, y: Double(a[2])!)
-for _ in 0..<(Int(a[3]) ?? 1) { for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(60000) } }
+let a = CommandLine.arguments
+if a[1] == "key" {
+    let f: CGEventFlags = a.count > 3 ? .maskCommand : []
+    for d in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(Int(a[2])!), keyDown: d); e?.flags = f; e?.post(tap: .cghidEventTap); usleep(60000) }
+} else {
+    let p = CGPoint(x: Double(a[1])!, y: Double(a[2])!)
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(200000)
+    for n in 1...(Int(a[3]) ?? 1) { for t in [CGEventType.leftMouseDown, .leftMouseUp] { let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left); e?.setIntegerValueField(.mouseEventClickState, value: Int64(n)); e?.post(tap: .cghidEventTap); usleep(60000) } }
+}
 S
 swiftc -O click.swift -o click 2>&1 | tail -3 | tee -a $L
 N=$(basename "$B"); alive() { pgrep -x "$N" >/dev/null && echo yes || echo NO; }
 shot 0-desktop
-if [ "$(uname -m)" = arm64 ]; then cp -R "$APP" /tmp/Quar.app; xattr -w com.apple.quarantine "0083;00000000;Safari;" /tmp/Quar.app; open /tmp/Quar.app 2>&1 | tee -a $L; sleep 10; shot 0-quarantine; osascript -e 'tell application "System Events" to key code 53'; sleep 2; fi
 open "$APP"; for t in 1 2 3 4 5; do sleep 8; shot "1-open-$t"; say "open $t alive $(alive)"; done
 if grep -q 'took more than 2000 ms to initialize' "$B" || [ -n "$(strings "$B" | grep -m1 AudioUnitBackend)" ]; then say "with Audio Units"; ./click 960 423 1; sleep 5; shot 2-au; fi
-osascript -e 'tell application "System Events" to key code 36' 2>&1 | tee -a $L; sleep 8; shot 2-enter; sleep 25; shot 2-later; say "enter alive $(alive)"
+./click key 36; sleep 8; shot 2-enter; ./click 900 378 1; sleep 10; shot 2-mic; sleep 30; shot 2-later; say "enter alive $(alive)"
 n=3; while read -r x y c w; do [ -z "$x" ] && continue; ./click "$x" "$y" "$c"; sleep "$w"; shot "$n-click-$x-$y"; n=$((n+1)); done < clicks-mac.txt
 say "after clicks alive $(alive)"
-osascript -e "tell application \"$(basename "$APP" .app)\" to quit" 2>&1 | tee -a $L; sleep 8; say "closed, alive $(alive), crash reports: $(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c -i uboros)"; pkill -9 -x "$N"
+./click key 12 cmd; sleep 8; say "closed, alive $(alive), crash reports: $(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c -i uboros)"; pkill -9 -x "$N"
 for r in 1 2 3 4 5 6 7 8; do open "$APP"; sleep 12; say "start $r alive $(alive)"; pkill -9 -x "$N"; sleep 2; done
 say "Mixxx folder:"; ls -la "$OLD" | tee -a $L; cat "$OLD/mixxxdb.sqlite" | tee -a $L
 find "$HOME/Library/Containers" -maxdepth 1 -iname '*uboros*' -o -maxdepth 1 -iname '*mixxx*' 2>/dev/null | tee -a $L
 find "$HOME/Library/Containers" "$HOME/Library/Application Support" -maxdepth 6 -name 'mixxx*' 2>/dev/null | grep -v -i chrome | tee -a $L
 find "$HOME/Library/Containers" "$HOME/Library/Application Support" -name 'mixxx.log*' 2>/dev/null | while read -r f; do cp "$f" "out/$(basename "$f").txt"; done
 cp ~/Library/Logs/DiagnosticReports/*boros* out/ 2>/dev/null
+cp -R "$APP" /tmp/Quar.app; xattr -w com.apple.quarantine "0083;00000000;Safari;" /tmp/Quar.app; (open /tmp/Quar.app > /dev/null 2>&1 &); sleep 12; shot 9-quarantine
 true
