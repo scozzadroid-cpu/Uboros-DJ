@@ -2,6 +2,10 @@
 
 #include <gtest/gtest_prod.h>
 
+#include <algorithm>
+#include <array>
+#include <atomic>
+
 #include "engine/sync/syncable.h"
 #include "preferences/usersettings.h"
 
@@ -165,6 +169,36 @@ class EngineSync : public SyncableListener {
     InternalClock* m_pInternalClock;
     /// The current Syncable that is the leader.
     Syncable* m_pLeaderSyncable;
-    /// The list of all Syncables registered via addSyncableDeck.
-    QList<Syncable*> m_syncables;
+    /// The Syncables registered via addSyncableDeck. The interface adds decks and
+    /// samplers while the engine already runs: a QList that grows in one thread and
+    /// is read in the other gave a null Syncable now and then (crash at the start).
+    /// Here nothing ever moves, and the count goes up after the entry is written.
+    class SyncableList {
+      public:
+        Syncable* const* begin() const {
+            return m_items.data();
+        }
+        Syncable* const* end() const {
+            return m_items.data() + m_count.load(std::memory_order_acquire);
+        }
+        bool contains(const Syncable* pSyncable) const {
+            return std::find(begin(), end(), pSyncable) != end();
+        }
+        /// Only from the thread that builds the decks. False when it is full.
+        bool append(Syncable* pSyncable) {
+            const std::size_t count = m_count.load(std::memory_order_relaxed);
+            if (count >= m_items.size()) {
+                return false;
+            }
+            m_items[count] = pSyncable;
+            m_count.store(count + 1, std::memory_order_release);
+            return true;
+        }
+
+      private:
+        // 4 decks, 64 samplers, the preview deck: there is room
+        std::array<Syncable*, 128> m_items{};
+        std::atomic<std::size_t> m_count{0};
+    };
+    SyncableList m_syncables;
 };

@@ -642,7 +642,8 @@ ApplicationWindow {
                     checkable: true
                     checked: devToolsWindow.visible
                     text: "Develop"
-                    visible: !root.isAndroid
+                    // Only for who works on the interface: uborosdj --developer
+                    visible: !root.isAndroid && Qt.application.arguments.indexOf("--developer") >= 0
 
                     onClicked: {
                         if (devToolsWindow.visible)

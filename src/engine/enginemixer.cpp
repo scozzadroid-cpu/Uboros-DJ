@@ -878,11 +878,12 @@ void EngineMixer::addChannel(std::unique_ptr<EngineChannel> pChannel) {
     pChannelInfo->m_pBuffer = mixxx::SampleBuffer(kMaxEngineSamples);
     pChannelInfo->m_pBuffer.clear();
     EngineBuffer* pBuffer = pChannelInfo->m_pChannel->getEngineBuffer();
-    m_channels.append(std::move(pChannelInfo));
+    // The gains first: the engine may already run and uses them for every channel it finds
     constexpr GainCache gainCacheDefault = {0, false};
     m_channelHeadphoneGainCache.append(gainCacheDefault);
     m_channelTalkoverGainCache.append(gainCacheDefault);
     m_channelMainGainCache.append(gainCacheDefault);
+    m_channels.append(std::move(pChannelInfo));
 
     // Pre-allocate scratch buffers to avoid memory allocation in the
     // callback. QVarLengthArray does nothing if reserve is called with a size

@@ -114,8 +114,9 @@ Item {
                 model: root.sidebar
             }
 
+            // Only a drawing for now (no preview deck behind it): not shown
             Skin.PreviewDeck {
-                visible: !root.compact
+                visible: false
                 SplitView.minimumHeight: 100
                 SplitView.preferredHeight: 100
                 SplitView.maximumHeight: 200

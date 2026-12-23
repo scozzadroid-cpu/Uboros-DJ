@@ -103,6 +103,10 @@ jobs:
           sudo apt-get update
           tools/debian_buildenv.sh setup
 
+      - name: "[Linux] Interface for the Qt of Ubuntu 24.04"
+        if: runner.os == 'Linux'
+        run: tools/qml_for_older_qt.sh
+
       - name: Create build directory
         run: mkdir build
 

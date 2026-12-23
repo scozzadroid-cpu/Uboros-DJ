@@ -240,7 +240,12 @@ class RekordboxFeature : public BaseExternalLibraryFeature {
     bool m_prepNeedsExport = false;
     QString m_busyText;
     void setBusyText(const QString& text);
+#ifdef __ANDROID__
     bool m_startupBusy = true;
+#else
+    // Only Android looks for the drives at the start: nothing to wait for
+    bool m_startupBusy = false;
+#endif
     QStringList m_volumes; // the mounted volumes at the last look (autoScanDevices)
     int m_scansDone = 0;
     // A slot that changes several things one after the other: the start is not

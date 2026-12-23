@@ -2315,8 +2315,9 @@ elseif(APPLE AND IOS)
 elseif(UNIX)
   set(MIXXX_INSTALL_BINDIR "${CMAKE_INSTALL_BINDIR}")
   set(MIXXX_INSTALL_DATADIR "${CMAKE_INSTALL_DATADIR}/uborosdj")
-  set(MIXXX_INSTALL_DOCDIR "${CMAKE_INSTALL_DOCDIR}")
-  set(MIXXX_INSTALL_LICENSEDIR "${CMAKE_INSTALL_DOCDIR}")
+  # not CMAKE_INSTALL_DOCDIR: that is share/doc/mixxx, of the mixxx package
+  set(MIXXX_INSTALL_DOCDIR "${CMAKE_INSTALL_DATAROOTDIR}/doc/uborosdj")
+  set(MIXXX_INSTALL_LICENSEDIR "${MIXXX_INSTALL_DOCDIR}")
 endif()
 
 if(WIN32)
@@ -2583,6 +2584,12 @@ if(NOT ANDROID)
   install(
     DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/res/skins"
     DESTINATION "${MIXXX_INSTALL_DATADIR}"
+  )
+
+  # Icons of the library (the QML interface reads them as files)
+  install(
+    DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/res/images/library"
+    DESTINATION "${MIXXX_INSTALL_DATADIR}/images"
   )
 
   # Controller mappings
@@ -5532,6 +5539,8 @@ set(CPACK_DEBIAN_PACKAGE_SUGGESTS "pdf-viewer, pulseaudio-utils")
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "")
 list(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS "fonts-open-sans")
 list(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS "fonts-ubuntu")
+# The star and the skull of the track list
+list(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS "fonts-dejavu-core")
 if(QT6)
   list(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6sql6-sqlite")
   list(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-qpa-plugins")
