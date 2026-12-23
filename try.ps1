@@ -22,6 +22,7 @@ for name, f, bpm in (("Afterglow", 110, 124), ("Deep Signal", 146.8, 126)):
 '@
 python tone.py $mus; Get-ChildItem $mus | ForEach-Object { & $log "  $($_.Name) $($_.Length)" }
 function Run($tag, $secs) {
+  (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
   $q = Start-Process $exe.FullName -PassThru -WorkingDirectory $exe.DirectoryName
   Start-Sleep 25; Shot "$tag-1"; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 6; Shot "$tag-2"; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep $secs; Shot "$tag-3"; Start-Sleep 25; Shot "$tag-4"
   & $log "$tag alive: $(-not $q.HasExited) $(if ($q.HasExited) { $q.ExitCode }) window: '$((Get-Process -Id $q.Id -ErrorAction SilentlyContinue).MainWindowTitle)'"
@@ -29,7 +30,7 @@ function Run($tag, $secs) {
 }
 Run 'plain' 20
 Copy-Item mesa\x64\*.dll $exe.DirectoryName
-Run 'mesa' 30
-Run 'again' 20
+Run 'mesa' 40
+Run 'again' 30
 Get-ChildItem $env:LOCALAPPDATA -Directory | Where-Object Name -match 'mixxx|ub.ros' | ForEach-Object { & $log "  data $($_.FullName)"; Get-ChildItem $_.FullName -Filter 'mixxx.log*' | Copy-Item -Destination { "out\" + $_.Name + '.txt' } }
 Get-Content out\result.txt

@@ -17,10 +17,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 51351006420 -R $env:GITHUB_REPOSITORY -n windows-x64-msi -D msi
+          gh run download 51362161611 -R $env:GITHUB_REPOSITORY -n windows-x64-msi -D msi
           Invoke-WebRequest https://downloads.mixxx.org/releases/2.6.1/mixxx-2.6.1-win64.msi -OutFile mixxx.msi
           Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
-          7z x mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll | Select-Object -Last 3
+          7z x mesa.7z -omesa | Select-Object -Last 3; dir mesa\x64\*.dll | Select-Object Name,Length
       - name: Try
         shell: pwsh
         run: ./try.ps1
