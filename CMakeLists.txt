@@ -2126,7 +2126,9 @@ if(APPLE)
     endif()
   endif()
 
-  option(AU_EFFECTS "Audio Unit (AU) effects integration" ON)
+  # Off: at the first start macOS asks to lower the security settings of the app
+  # for them, and the interface of Ubøros DJ only uses the built-in effects
+  option(AU_EFFECTS "Audio Unit (AU) effects integration" OFF)
   if(AU_EFFECTS)
     target_sources(
       mixxx-lib
