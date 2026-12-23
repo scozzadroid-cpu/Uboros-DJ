@@ -325,7 +325,10 @@ int main(int argc, char * argv[]) {
             ConfigKey(kConfigGroup, kNotifyMaxDbgTimeKey), 10);
     app.setNotifyWarningThreshold(notifywarningThreshold);
 
-#ifdef Q_OS_MACOS
+    // MIXXX_ADOPT_OLD_PROFILE is never set (see upgrade.cpp): migrateOldSettings()
+    // returns the sandbox folder of Mixxx, that Ubøros DJ cannot open and must
+    // not touch. The default path is the folder of this app, sandboxed or not.
+#if defined(Q_OS_MACOS) && defined(MIXXX_ADOPT_OLD_PROFILE)
     // TODO: At this point it is too late to provide the same settings path to all components
     // and too early to log errors and give users advises in their system language.
     // Calling this from main.cpp before the QApplication is initialized may cause a crash
