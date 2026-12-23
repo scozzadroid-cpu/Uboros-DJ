@@ -2495,6 +2495,10 @@ target_link_libraries(mixxx PRIVATE mixxx-lib mixxx-gitinfostore)
 #
 # Installation and Packaging
 #
+# Version of Ubøros DJ (the Android one is in packaging/android/AndroidManifest.xml);
+# the project version above stays the one of the Mixxx tree
+set(UBOROS_VERSION "1.18")
+
 if(APPLE)
   if(IOS)
     set(IOS_BUNDLE_VERSION "${CMAKE_PROJECT_VERSION}")
@@ -2533,8 +2537,8 @@ if(APPLE)
       DESTINATION ${MIXXX_INSTALL_DATADIR}
     )
 
-    set(MACOS_BUNDLE_VERSION "${CMAKE_PROJECT_VERSION}")
-    set(MACOS_BUNDLE_SHORTVERSION "${CMAKE_PROJECT_VERSION}")
+    set(MACOS_BUNDLE_VERSION "${UBOROS_VERSION}")
+    set(MACOS_BUNDLE_SHORTVERSION "${UBOROS_VERSION}")
 
     set_target_properties(
       mixxx
@@ -5487,9 +5491,6 @@ configure_file(
 )
 
 # Packaging
-# Version of Ubøros DJ (the Android one is in packaging/android/AndroidManifest.xml);
-# the project version above stays the one of the Mixxx tree
-set(UBOROS_VERSION "1.18")
 set(CPACK_PACKAGE_NAME "Uboros DJ")
 set(CPACK_PACKAGE_VERSION "${UBOROS_VERSION}.0")
 set(CPACK_PACKAGE_VENDOR "Uboros DJ")
