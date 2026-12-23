@@ -3,7 +3,7 @@
 mkdir -p out; L=out/result.txt; say() { echo "$*" | tee -a $L; }
 shot() { screencapture -x "out/$1.png" || say "no shot $1"; }
 D=$(ls dmg/*.dmg | head -1); say "dmg $D $(stat -f %z "$D")"
-hdiutil attach "$D" -nobrowse -mountpoint /tmp/ub -quiet; ls -la /tmp/ub | tee -a $L
+yes | PAGER=cat hdiutil attach "$D" -nobrowse -mountpoint /tmp/ub 2>&1 | tail -4 | tee -a $L; [ -d /tmp/ub/*.app ] || { say "NOT MOUNTED"; exit 1; }; ls -la /tmp/ub | tee -a $L
 A=$(ls -d /tmp/ub/*.app); cp -R "$A" /Applications/; APP=/Applications/$(basename "$A"); hdiutil detach /tmp/ub -quiet
 say "app $APP"; plutil -p "$APP/Contents/Info.plist" | tee -a $L
 codesign -dv --entitlements - "$APP" 2>&1 | head -40 | tee -a $L; codesign --verify --deep --strict "$APP" 2>&1 | tee -a $L; say "verify $?"
@@ -29,6 +29,7 @@ S
 swiftc -O click.swift -o click 2>&1 | tail -3 | tee -a $L
 N=$(basename "$B"); alive() { pgrep -x "$N" >/dev/null && echo yes || echo NO; }
 shot 0-desktop
+if [ "$(uname -m)" = arm64 ]; then cp -R "$APP" /tmp/Quar.app; xattr -w com.apple.quarantine "0083;00000000;Safari;" /tmp/Quar.app; open /tmp/Quar.app 2>&1 | tee -a $L; sleep 10; shot 0-quarantine; osascript -e 'tell application "System Events" to key code 53'; sleep 2; fi
 open "$APP"; for t in 1 2 3 4 5; do sleep 8; shot "1-open-$t"; say "open $t alive $(alive)"; done
 osascript -e 'tell application "System Events" to key code 36' 2>&1 | tee -a $L; sleep 6; shot 2-enter; say "enter alive $(alive)"
 n=3; while read -r x y c w; do [ -z "$x" ] && continue; ./click "$x" "$y" "$c"; sleep "$w"; shot "$n-click-$x-$y"; n=$((n+1)); done < clicks-mac.txt
