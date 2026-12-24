@@ -39,7 +39,7 @@ shot 0-desktop
 open "$APP"; for t in 1 2 3 4 5; do sleep 8; shot "1-open-$t"; say "open $t alive $(alive)"; done
 if grep -q 'took more than 2000 ms to initialize' "$B" || [ -n "$(strings "$B" | grep -m1 AudioUnitBackend)" ]; then say "with Audio Units"; ./click 960 423 1; sleep 5; shot 2-au; fi
 ./click key 36; sleep 8; shot 2-enter; ./click 900 378 1; sleep 10; shot 2-mic; sleep 30; shot 2-later; say "enter alive $(alive)"
-n=3; while read -r x y c w; do [ -z "$x" ] && continue; ./click "$x" "$y" "$c"; sleep "$w"; shot "$n-click-$x-$y"; n=$((n+1)); done < clicks-mac.txt
+n=3; while read -r x y c w; do [ -z "$x" ] && continue; ./click "$x" "$y" "$c"; sleep "$w"; shot "$n-click-$x-$y"; n=$((n+1)); done < $([ "$(uname -m)" = arm64 ] && echo clicks-mac-arm64.txt || echo clicks-mac.txt)
 say "after clicks alive $(alive)"
 ./click key 12 cmd; sleep 8; say "closed, alive $(alive), crash reports: $(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c -i uboros)"; pkill -9 -x "$N"
 for r in 1 2 3 4 5 6 7 8; do open "$APP"; sleep 12; say "start $r alive $(alive)"; pkill -9 -x "$N"; sleep 2; done
