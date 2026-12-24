@@ -31,12 +31,12 @@ No account, no subscription, no ads.
 | System | State |
 |---|---|
 | **Android** (arm64, phones and tablets) | [Version 1.18](../../releases/tag/v0.1-android). This is the main one: signed APK, checks for updates by itself. |
-| **Linux** (Ubuntu 26.04 and 24.04) and **Windows** | [Version 1.18, early builds](../../releases/tag/v0.1-desktop). Same interface, installed next to Mixxx with their own library. They play ready-made stem files; splitting a track is Android only for now. |
+| **Linux** (Ubuntu 26.04 and 24.04), **Windows** and **macOS** (13 or later, Apple silicon and Intel) | [Version 1.18, early builds](../../releases/tag/v0.1-desktop). Same interface, installed next to Mixxx with their own library. They play ready-made stem files; splitting a track is Android only for now. The Mac app isn't signed by Apple: [how to open it the first time](https://uroboros-web-nine.vercel.app/install#macos). |
 
 ## Source
 
 The code of the released Android version is in the branch [`feat/android-amidi`](../../tree/feat/android-amidi).
-The Linux and Windows builds come from [`desktop-1.18`](../../tree/desktop-1.18).
+The Linux, Windows and macOS builds come from [`desktop-1.18`](../../tree/desktop-1.18).
 `main` holds the documentation and an older snapshot. How to build it: [docs/BUILDING.md](docs/BUILDING.md).
 What changed compared with Mixxx: [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md). What comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
