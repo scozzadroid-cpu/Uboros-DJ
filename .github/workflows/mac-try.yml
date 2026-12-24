@@ -12,6 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {name: Try on Intel, os: macos-15-intel, dmg: macos-x64-dmg, out: out-x64}
           - {name: Try on Apple silicon, os: macos-15, dmg: macos-arm64-dmg, out: out-arm64}
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.name }}
@@ -23,7 +24,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "$(cat mac-run.txt)" -R "$GITHUB_REPOSITORY" -n ${{ matrix.dmg }} -D dmg
       - name: Try
-        run: bash mac-try.sh
+        run: bash mac-first.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
