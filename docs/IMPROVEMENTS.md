@@ -1,10 +1,10 @@
 # Improvements over the upstream engine
 
-All of this is in the branch `feat/android-amidi` and runs on the author's phone. Several items still need
-verification with the controller attached; those are listed in [ROADMAP.md](ROADMAP.md).
+All of this is in the branch `feat/android-amidi` and runs on the author's phone. What nobody has tried
+yet is listed in [ROADMAP.md](ROADMAP.md).
 
 ## MIDI and controller
-- Android MIDI backend using NDK AMidi (Android 10+), with hot-plug and automatic mapping selection.
+- Android MIDI backend using NDK AMidi, with hot-plug and automatic mapping selection.
 - Initial LED state of the controller set correctly; LOAD buttons; browse knob (press = focus sidebar/list, turn = scroll, SHIFT+press = waveform view).
 - Beat effects: one effect at a time, level/depth absolute, stronger Flanger, Bitcrusher, pumping Compressor; performance-pad effects.
 - The filter knob drives stems; filter cutoff in octaves with resonant Q; the controller's firmware smart fader kept off.

@@ -1,27 +1,17 @@
-# Roadmap
+# What is still missing
 
-## Open hardware tests (need the controller)
-- Browse knob behaviour, fast SHIFT+jog search, loading another track while analysing, same track on two decks, eject.
-- Hot cue saved then app force-stopped; wake-from-idle by the controller.
-- Auto Mix (never tried seriously), one-effect-at-a-time beat effects, the filter knob with a stem track.
-- Import USB drive without root (the root mount and the USB library cannot be used together).
+The state of version 1.18, December 2026. No dates and no promises: it's a list of what to expect, and of where a hand is welcome.
 
-## Stems
-- GPU separation (an OpenCL fp16 runtime is the fastest so far: ~2 s per 7.8 s chunk); STFT/iSTFT in C++ overlapped with the GPU.
-- Two quality levels: a light model for instant separation on load, the high-quality model prepared in advance (charging / overnight) and swapped in.
-- Better-quality candidate models, further GPU tuning when decks are stopped.
+## Not tried yet
 
-## Compatibility
-- Test on Android 14 and on slower phones; a lighter mode for 4 GB RAM (native heap is ~590 MB today; the APK is ~240 MB).
-- Run without root everywhere; remove unused libraries and Qt styles from the APK.
+- **Other phones and tablets.** The app is developed on one phone, a POCO F4 GT with Android 16. How fast others split a track into stems, nobody knows until you [tell us](../../../issues/new?template=device-report.yaml).
+- **Other controllers.** The mapping of the DDJ-FLX4 is made and tested on the real thing. The other ones come from the Mixxx community and have not been tried on Android.
+- **A real Bluetooth speaker.** The app can send the main there and delay the headphones to match. So far that has run only with a simulated speaker.
+- **Computers with a sound card and a controller.** The Linux, Windows and macOS packages were installed and started on virtual machines only.
 
-## Library and grids
-- Automatic correction of beat grids from USB drives; review the MP3 timing fix.
-- Faster SHIFT+jog search, aggregated underrun diagnostics, re-open files after USB read errors.
+## Not there yet
 
-## Interface ideas (not decided)
-- "In N beats" countdown to the next cue/phrase and tempo range display; mixer, effects and settings in the new style.
-- Beat effects with one slot and the beat knob as length in beats; ReplayGain boost slider in the dashboard; crossfader state on screen.
-
-## Project
-- Source clean-up, build instructions without private paths, F-Droid-friendly build, upstream pull requests where changes are general.
+- Splitting a track into stems on a computer.
+- Google Play: for now the app is installed from the releases of this repository.
+- Signed packages for Windows and macOS: both systems show a warning the first time.
+- The scripts that convert the two optional stem networks ([BUILDING.md](BUILDING.md), step 4).

@@ -1,0 +1,146 @@
+--- a/src/hostapi/oboe/pa_oboe.cpp	2026-11-26 15:15:45.291474681 +0100
++++ b/src/hostapi/oboe/pa_oboe.cpp	2026-11-26 15:16:31.263772440 +0100
+@@ -160,6 +160,8 @@
+ //Useful global variables
+ struct RegisteredDevice {
+     char* name;
++    // AudioDeviceInfo.getId(), or kUnspecified to let Android choose
++    int32_t id;
+     PaOboe_Direction direction;
+     int channelCount;
+     int sampleRate;
+@@ -167,6 +169,15 @@
+ RegisteredDevice* paOboe_registeredDevices = NULL;
+ size_t paOboe_registeredDeviceCount = 0;
+ 
++/* The Android id of a registered device, for Oboe's setDeviceId. The PortAudio index of a device
++   is not an Android id: passing it made Android choose the device by itself (or pick an unrelated
++   device whose id happened to match). */
++static int32_t AndroidDeviceId(PaDeviceIndex index) {
++    if (index < 0 || (size_t)index >= paOboe_registeredDeviceCount)
++        return kUnspecified;
++    return paOboe_registeredDevices[index].id;
++}
++
+ class OboeEngine;
+ class OboeMediator;
+ 
+@@ -325,7 +336,7 @@
+     std::shared_ptr <AudioStream> oboeStream;
+     AudioStreamBuilder builder;
+ 
+-    builder.setDeviceId(deviceId)
++    result = builder.setDeviceId(deviceId)
+             // Arbitrary format usually broadly supported. Later, we'll open streams with correct formats.
+             // FIXME: if needed, modify this format to whatever you require
+             ->setFormat(AudioFormat::Float)
+@@ -334,7 +345,7 @@
+             ->setChannelCount(channelCount)
+             ->openStream(oboeStream);
+ 
+-    if (result != Result::OK) {
++    if (result != Result::OK || !oboeStream) {
+         LOGE("[OboeEngine::TryStream]\t Couldn't open the stream in TryStream. Error: %s",
+              convertToText(result));
+         return false;
+@@ -1182,12 +1193,12 @@
+     }
+ 
+     if (outputChannelCount > 0) {
+-        if (IsOutputSampleRateSupported(oboeHostApi, (int32_t)outputParameters->device, sampleRate) != paNoError) {
++        if (IsOutputSampleRateSupported(oboeHostApi, AndroidDeviceId(outputParameters->device), sampleRate) != paNoError) {
+             return paInvalidSampleRate;
+         }
+     }
+     if (inputChannelCount > 0) {
+-        if (IsInputSampleRateSupported(oboeHostApi, (int32_t)inputParameters->device, sampleRate) != paNoError) {
++        if (IsInputSampleRateSupported(oboeHostApi, AndroidDeviceId(inputParameters->device), sampleRate) != paNoError) {
+             return paInvalidSampleRate;
+         }
+     }
+@@ -1441,7 +1452,7 @@
+                 ((PaTime) PaUtil_GetBufferProcessorInputLatencyFrames(
+                         &(paOboeStream->bufferProcessor)) +
+                         paOboeStream->framesPerHostCallback) / sampleRate;
+-        ENSURE(InitializeInputStream(paOboeStream, oboeHostApi, (int32_t)inputParameters->device,
++        ENSURE(InitializeInputStream(paOboeStream, oboeHostApi, AndroidDeviceId(inputParameters->device),
+                                      androidInputPreset, sampleRate, performanceMode, sharingMode, packageName, contentType),
+                "Initializing input stream failed")
+     } else { paOboeStream->hasInput = false; }
+@@ -1452,7 +1463,7 @@
+                 ((PaTime) PaUtil_GetBufferProcessorOutputLatencyFrames(
+                         &paOboeStream->bufferProcessor)
+                  + paOboeStream->framesPerHostCallback) / sampleRate;
+-        ENSURE(InitializeOutputStream(paOboeStream, oboeHostApi, (int32_t)outputParameters->device,
++        ENSURE(InitializeOutputStream(paOboeStream, oboeHostApi, AndroidDeviceId(outputParameters->device),
+                                       androidOutputUsage, sampleRate, performanceMode, sharingMode, packageName, contentType),
+                "Initializing output stream failed");
+     } else { paOboeStream->hasOutput = false; }
+@@ -1788,16 +1799,41 @@
+ /*----------------------------- Implementation of PaOboe.h functions -----------------------------*/
+ 
+ void PaOboe_RegisterDevice(const char* name, PaOboe_Direction direction, int channelCount, int sampleRate) {
++    PaOboe_RegisterDeviceWithId(name, kUnspecified, direction, channelCount, sampleRate);
++}
++
++void PaOboe_RegisterDeviceWithId(const char* name, int32_t id, PaOboe_Direction direction, int channelCount, int sampleRate) {
+     paOboe_registeredDevices = (RegisteredDevice*)realloc(paOboe_registeredDevices, sizeof(RegisteredDevice) * (paOboe_registeredDeviceCount + 1));
+     RegisteredDevice* device = &paOboe_registeredDevices[paOboe_registeredDeviceCount];
+-    device->name = (char*)malloc(sizeof(char)*strlen(name));
++    // + 1 for the terminating zero (it was missing: heap overflow)
++    device->name = (char*)malloc(strlen(name) + 1);
+     strcpy(device->name, name);
++    device->id = id;
+     device->direction = direction;
+     device->channelCount = channelCount;
+     device->sampleRate = sampleRate;
+     paOboe_registeredDeviceCount++;
+ }
+ 
++double PaOboe_GetOutputLatencyMs(PaStream* stream) {
++    PaOboeStream* paOboeStream = (PaOboeStream*)stream;
++    if (!paOboeStream || !paOboeStream->hasOutput || !paOboeStream->oboeMediator)
++        return -1;
++    std::shared_ptr<AudioStream> oboeStream = paOboeStream->oboeMediator->mOutputStream;
++    if (!oboeStream)
++        return -1;
++    ResultWithValue<double> latency = oboeStream->calculateLatencyMillis();
++    return latency ? latency.value() : -1;
++}
++
++int32_t PaOboe_GetOutputDeviceId(PaStream* stream) {
++    PaOboeStream* paOboeStream = (PaOboeStream*)stream;
++    if (!paOboeStream || !paOboeStream->hasOutput || !paOboeStream->oboeMediator)
++        return kUnspecified;
++    std::shared_ptr<AudioStream> oboeStream = paOboeStream->oboeMediator->mOutputStream;
++    return oboeStream ? oboeStream->getDeviceId() : kUnspecified;
++}
++
+ void PaOboe_SetNativeBufferSize(unsigned long bufferSize) {
+     paOboe_nativeBufferSize = bufferSize;
+ }
+--- a/include/pa_oboe.h	2026-11-26 15:15:45.280720115 +0100
++++ b/include/pa_oboe.h	2026-11-26 15:16:31.264195697 +0100
+@@ -147,6 +147,22 @@
+  */
+ void PaOboe_RegisterDevice(const char* name, PaOboe_Direction direction, int channelCounts, int sampleRate);
+ 
++/**
++ * Same as PaOboe_RegisterDevice, with the Android id of the device (AudioDeviceInfo.getId()): the
++ * streams of this device are opened on it (Oboe's setDeviceId). PaOboe_RegisterDevice leaves the
++ * choice of the device to Android.
++ */
++void PaOboe_RegisterDeviceWithId(const char* name, int32_t id, PaOboe_Direction direction, int channelCounts, int sampleRate);
++
++/**
++ * Latency of the output of an open stream in milliseconds, from the timestamps of the device
++ * (for Bluetooth it includes the transmission), or -1 when it is not known yet.
++ */
++double PaOboe_GetOutputLatencyMs(PaStream* stream);
++
++/** Android id of the device an output stream was opened on, or 0 (unspecified). */
++int32_t PaOboe_GetOutputDeviceId(PaStream* stream);
++
+ #ifdef __cplusplus
+ }
+ #endif //__cplusplus
