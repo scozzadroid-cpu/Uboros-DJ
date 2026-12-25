@@ -104,6 +104,10 @@ class CoreServices : public QObject {
 
     std::shared_ptr<QDialog> makeDlgPreferences() const;
 
+    /// Asks for the music folder when the library has none yet (first start on
+    /// macOS, elsewhere initialize() does it)
+    void askMusicDirectory();
+
   signals:
     void initializationProgressUpdate(int progress, const QString& serviceName);
     void libraryScanSummary(const LibraryScanResultSummary& result);
@@ -113,6 +117,7 @@ class CoreServices : public QObject {
 
   private:
     bool initializeDatabase();
+    static QString chooseMusicDirectory();
     void initializeKeyboard();
     void initializeSettings();
     void initializeScreensaverManager();

@@ -15,12 +15,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # FFMPEG and STEM are written out: left to themselves they turn off when the
+        # libraries are not found, and the package comes out without M4A and stem files
         include:
           - name: Windows x64 MSI
             os: windows-2022
             cmake_args: >-
               -DBULK=ON -DHSS1394=ON -DLOCALECOMPARE=ON -DMAD=ON -DMEDIAFOUNDATION=ON
-              -DMODPLUG=ON -DQT6=ON -DQML=ON -DWAVPACK=ON
+              -DMODPLUG=ON -DQT6=ON -DQML=ON -DWAVPACK=ON -DFFMPEG=ON -DSTEM=ON
               -DVCPKG_TARGET_TRIPLET=x64-windows-release
             cc: cl
             cxx: cl
@@ -35,7 +37,7 @@ jobs:
             os: macos-15-intel
             cmake_args: >-
               -DBULK=ON -DCOREAUDIO=ON -DHSS1394=ON -DMACOS_BUNDLE=ON -DMODPLUG=ON
-              -DQT6=ON -DQML=ON -DWAVPACK=ON
+              -DQT6=ON -DQML=ON -DWAVPACK=ON -DFFMPEG=ON -DSTEM=ON
               -DVCPKG_TARGET_TRIPLET=x64-osx-min1100-release
             cpack_generator: DragNDrop
             buildenv_basepath: /Users/runner/buildenv
@@ -46,7 +48,7 @@ jobs:
             os: macos-15-intel
             cmake_args: >-
               -DBULK=ON -DCOREAUDIO=ON -DHSS1394=ON -DMACOS_BUNDLE=ON -DMODPLUG=ON
-              -DQT6=ON -DQML=ON -DWAVPACK=ON
+              -DQT6=ON -DQML=ON -DWAVPACK=ON -DFFMPEG=ON -DSTEM=ON
               -DVCPKG_TARGET_TRIPLET=arm64-osx-min1100-release
             cpack_generator: DragNDrop
             buildenv_basepath: /Users/runner/buildenv
@@ -56,7 +58,7 @@ jobs:
           - name: Linux (Ubuntu 24.04)
             os: ubuntu-24.04
             cmake_args: >-
-              -DQT6=ON -DQML=ON -DBULK=ON -DFFMPEG=ON -DMODPLUG=ON -DWAVPACK=ON
+              -DQT6=ON -DQML=ON -DBULK=ON -DFFMPEG=ON -DSTEM=ON -DMODPLUG=ON -DWAVPACK=ON
             cpack_generator: DEB
             artifacts_name: linux-deb
             artifacts_path: build/*.deb
@@ -149,3 +151,10 @@ jobs:
           name: ${{ matrix.artifacts_name }}
           path: ${{ matrix.artifacts_path }}
           if-no-files-found: error
+
+      # A package can build and still open an empty window (a QML module that is not
+      # among its dependencies, a property that this Qt does not have). After the
+      # upload, so that a package that fails here can be looked at
+      - name: "[Linux] Start the package on a clean Ubuntu"
+        if: runner.os == 'Linux'
+        run: docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/tools/try_deb.sh /src/build

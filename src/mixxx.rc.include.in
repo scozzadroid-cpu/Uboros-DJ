@@ -21,6 +21,7 @@
     #define VER_PRODUCTVERSION      @MIXXX_PRODUCTVERSION@
 #endif
 #define MIXXX_VERSION               "@MIXXX_VERSION@"
+#define UBOROS_VERSION              "@UBOROS_VERSION@"
 
 #if @MIXXX_DEBUG@
     #define DEBUG

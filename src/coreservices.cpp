@@ -934,10 +934,16 @@ void CoreServices::initialize(QApplication* pApp) {
         // resolves to) and a user hitting 'cancel'. If we get a blank return
         // but the user didn't hit cancel, we need to know this and let the
         // user take some course of action -- bkgood
-        QString fd = QFileDialog::getExistingDirectory(nullptr,
-                tr("Choose music library directory"),
-                QStandardPaths::writableLocation(
-                        QStandardPaths::MusicLocation));
+        QString fd;
+#if defined(Q_OS_MACOS) && defined(MIXXX_USE_QML)
+        // No event loop of Qt runs yet: if the user quits while this native dialog is
+        // open, macOS calls exit() from inside it, with the audio and database threads
+        // alive, and the app crashes. QmlApplication calls askMusicDirectory() later
+        if (!m_cmdlineArgs.isQml())
+#endif
+        {
+            fd = chooseMusicDirectory();
+        }
 #endif
         // request to add directory to database.
         if (!fd.isEmpty() && m_pLibrary->requestAddDir(fd)) {
@@ -1061,6 +1067,22 @@ void CoreServices::initializeQMLSingletons() {
     // expected
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
 #endif
+}
+
+QString CoreServices::chooseMusicDirectory() {
+    return QFileDialog::getExistingDirectory(nullptr,
+            tr("Choose music library directory"),
+            QStandardPaths::writableLocation(QStandardPaths::MusicLocation));
+}
+
+void CoreServices::askMusicDirectory() {
+    if (!m_pTrackCollectionManager->internalCollection()->loadRootDirs().isEmpty()) {
+        return;
+    }
+    const QString directory = chooseMusicDirectory();
+    if (!directory.isEmpty() && m_pLibrary->requestAddDir(directory)) {
+        m_pTrackCollectionManager->startLibraryAutoScan();
+    }
 }
 
 void CoreServices::initializeKeyboard() {

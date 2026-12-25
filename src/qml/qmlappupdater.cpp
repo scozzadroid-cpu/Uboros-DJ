@@ -8,6 +8,7 @@
 #include "preferences/usersettings.h"
 #include "qml/qmlconfigproxy.h"
 #include "util/logger.h"
+#include "util/versionstore.h"
 
 #ifdef __SELF_UPDATE__
 #include <QCoreApplication>
@@ -41,6 +42,8 @@ QJniObject androidContext() {
 QmlAppUpdater::QmlAppUpdater(QObject* parent)
         : QObject(parent) {
     if (!supported()) {
+        // Shown by the start screen
+        m_installed = VersionStore::uborosVersion();
         return;
     }
 #ifdef __SELF_UPDATE__

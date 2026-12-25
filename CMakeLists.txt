@@ -2497,9 +2497,23 @@ target_link_libraries(mixxx PRIVATE mixxx-lib mixxx-gitinfostore)
 #
 # Installation and Packaging
 #
-# Version of Ubøros DJ (the Android one is in packaging/android/AndroidManifest.xml);
+# Version of Ubøros DJ: the versionName of the Android app, so that there is only one
+# place to raise (numbers only: the Windows installer takes nothing else);
 # the project version above stays the one of the Mixxx tree
-set(UBOROS_VERSION "1.18")
+set(
+  UBOROS_MANIFEST
+  "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android/AndroidManifest.xml"
+)
+set_property(
+  DIRECTORY
+  APPEND
+  PROPERTY CMAKE_CONFIGURE_DEPENDS "${UBOROS_MANIFEST}"
+)
+file(STRINGS "${UBOROS_MANIFEST}" UBOROS_VERSION REGEX "android:versionName=")
+if(NOT UBOROS_VERSION MATCHES "android:versionName=\"([0-9]+(\\.[0-9]+)+)")
+  message(FATAL_ERROR "No versionName in ${UBOROS_MANIFEST}")
+endif()
+set(UBOROS_VERSION "${CMAKE_MATCH_1}")
 
 if(APPLE)
   if(IOS)
@@ -2539,6 +2553,8 @@ if(APPLE)
       DESTINATION ${MIXXX_INSTALL_DATADIR}
     )
 
+    # For the copyright line of Info.plist.in
+    string(TIMESTAMP MIXXX_YEAR "%Y")
     set(MACOS_BUNDLE_VERSION "${UBOROS_VERSION}")
     set(MACOS_BUNDLE_SHORTVERSION "${UBOROS_VERSION}")
 
@@ -3209,7 +3225,7 @@ endif()
 
 get_target_property(MIXXX_BUILD_FLAGS mixxx-lib COMPILE_OPTIONS)
 
-# uses CMAKE_PROJECT_VERSION MIXXX_VERSION_PRERELEASE MIXXX_BUILD_FLAGS
+# uses CMAKE_PROJECT_VERSION MIXXX_VERSION_PRERELEASE UBOROS_VERSION MIXXX_BUILD_FLAGS
 configure_file(src/version.h.in src/version.h @ONLY)
 
 if(
@@ -3264,7 +3280,7 @@ if(WIN32)
     set(MIXXX_PRERELEASE 1)
   endif()
 
-  # uses MIXXX_YEAR MIXXX_FILEVERSION MIXXX_PRODUCTVERSION MIXXX_VERSION MIXXX_DEBUG MIXXX_PRERELEASE
+  # uses MIXXX_YEAR MIXXX_FILEVERSION MIXXX_PRODUCTVERSION MIXXX_VERSION UBOROS_VERSION MIXXX_DEBUG MIXXX_PRERELEASE
   configure_file("src/mixxx.rc.include.in" "src/mixxx.rc.include" @ONLY)
   add_dependencies(mixxx mixxx-gitinfo)
 
@@ -5594,6 +5610,17 @@ endif()
 list(JOIN CPACK_DEBIAN_PACKAGE_DEPENDS ", " CPACK_DEBIAN_PACKAGE_DEPENDS)
 
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+# With a umask of 002 the folders in /usr were writable for the group
+set(
+  CPACK_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS
+  OWNER_READ
+  OWNER_WRITE
+  OWNER_EXECUTE
+  GROUP_READ
+  GROUP_EXECUTE
+  WORLD_READ
+  WORLD_EXECUTE
+)
 set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "${CPACK_PACKAGE_HOMEPAGE_URL}")
 set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION TRUE)
 file(READ ${CPACK_PACKAGE_DESCRIPTION_FILE} CPACK_DEBIAN_PACKAGE_DESCRIPTION)
@@ -5678,7 +5705,7 @@ if(WIN32)
     )
   endif()
 
-  # uses CMAKE_PROJECT_VERSION
+  # uses CMAKE_PROJECT_VERSION UBOROS_VERSION
   configure_file(packaging/wix/LICENSE.rtf.in packaging/wix/LICENSE.rtf @ONLY)
 endif()
 

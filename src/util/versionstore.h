@@ -11,6 +11,9 @@ static QString FUTURE_UNSTABLE = QStringLiteral("3.0-unstable");
 /// Returns the current Mixxx version string (e.g. 1.12.0-alpha)
 QString version();
 
+/// Returns the version of Ubøros DJ (e.g. 1.18)
+QString uborosVersion();
+
 /// Returns the current Mixxx version number (e.g. 1.12.0)
 QVersionNumber versionNumber();
 

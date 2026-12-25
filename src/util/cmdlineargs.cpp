@@ -164,8 +164,8 @@ bool CmdlineArgs::parse(const QStringList& arguments, CmdlineArgs::ParseMode mod
     if (forUserFeedback) {
         parser.setApplicationDescription(
                 QCoreApplication::translate("CmdlineArgs",
-                        "Mixxx is an open source DJ software. For more "
-                        "information, see: ") +
+                        "Ubøros DJ is open source DJ software based on Mixxx. "
+                        "For more information, see: ") +
                 MIXXX_MANUAL_COMMANDLINEOPTIONS_URL);
     }
     // add options

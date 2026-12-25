@@ -570,13 +570,13 @@ QmlApplication::QmlApplication(
 
     auto pSoundManager = m_pCoreServices->getSoundManager();
     SoundDeviceStatus result = pSoundManager->setupDevices();
-#ifdef __ANDROID__
     if (result != SoundDeviceStatus::Ok) {
         // Typical case: the saved config uses a USB controller (e.g. the
         // DDJ-FLX4) that is not plugged in. Instead of quitting, fall back to
         // the default devices: a 4 channel USB device if present, otherwise the
-        // phone output. The fallback is not written to disk, so the saved
-        // config is used again on the next start with the controller attached.
+        // phone output (on a computer the first output). The fallback is not
+        // written to disk, so the saved config is used again on the next start
+        // with the controller attached.
         qWarning() << "Configured sound devices unavailable:"
                    << pSoundManager->getLastErrorMessage(result)
                    << "- falling back to the default devices";
@@ -593,13 +593,6 @@ QmlApplication::QmlApplication(
                         << pSoundManager->getLastErrorMessage(result);
         }
     }
-#else
-    if (result != SoundDeviceStatus::Ok) {
-        const int reInt = static_cast<int>(result);
-        qCritical() << "Error setting up sound devices:" << reInt;
-        exit(reInt);
-    }
-#endif
 
     // FIXME: DlgPreferences has some initialization logic that must be executed
     // before the GUI is shown, at least for the effects system.
@@ -968,6 +961,11 @@ QmlApplication::QmlApplication(
             [this]() {
                 loadQml(m_mainFilePath);
             });
+
+#ifdef Q_OS_MACOS
+    // First start: not before the event loop runs, see CoreServices::initialize()
+    QTimer::singleShot(0, this, [this]() { m_pCoreServices->askMusicDirectory(); });
+#endif
 }
 
 #ifdef __ANDROID__

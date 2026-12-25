@@ -60,9 +60,10 @@ if(DEB_BUILD)
   )
 endif()
 
+# -b: the changelog goes on from the one of Mixxx, that has higher versions
 execute_process(
   COMMAND
-    ${CPACK_DEBIAN_DEBCHANGE} -v
+    ${CPACK_DEBIAN_DEBCHANGE} -b --package ${CPACK_DEBIAN_PACKAGE_NAME} -v
     "${CPACK_DEBIAN_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_RELEASE}" -M
     "Build of ${CPACK_DEBIAN_PACKAGE_VERSION}"
   WORKING_DIRECTORY ${CPACK_TOPLEVEL_DIRECTORY}/${CPACK_PACKAGE_FILE_NAME}

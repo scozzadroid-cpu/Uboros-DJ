@@ -168,6 +168,9 @@ VSyncThread::VSyncMode upgradeDeprecatedVSyncModes(int configVSyncMode) {
 // configuration and the location of the file may change between releases.
 UserSettingsPointer Upgrade::versionUpgrade(const QString& settingsPath) {
 
+// Never set: Ubøros DJ must not take over (here even move and delete) the files
+// of a Mixxx installed on the same computer
+#ifdef MIXXX_ADOPT_OLD_PROFILE
 /*  Pre-1.7.0:
 *
 *   Since we didn't store version numbers in the config file prior to 1.7.0,
@@ -302,6 +305,7 @@ UserSettingsPointer Upgrade::versionUpgrade(const QString& settingsPath) {
     // Tidy up
     delete pre170Config;
     // End pre-1.7.0 code
+#endif
 
 
 /***************************************************************************
@@ -319,8 +323,7 @@ UserSettingsPointer Upgrade::versionUpgrade(const QString& settingsPath) {
     QString configVersion = config->getValueString(ConfigKey("[Config]","Version"));
 
     if (configVersion.isEmpty()) {
-        // MIXXX_ADOPT_OLD_PROFILE is never set: Ubøros DJ must not take over the
-        // data folder of a Mixxx installed on the same computer
+        // See above for MIXXX_ADOPT_OLD_PROFILE
 
 #if defined(__APPLE__) && defined(MIXXX_ADOPT_OLD_PROFILE)
         qDebug() << "Config version is empty, trying to read pre-1.9.0 config";
@@ -360,19 +363,18 @@ UserSettingsPointer Upgrade::versionUpgrade(const QString& settingsPath) {
 #endif
             // This must have been the first run... right? :)
 #ifdef MIXXX_USE_QML
-            if (CmdlineArgs::Instance().isQml()) {
-                // If running the QML version (aka 3.0 unstable), we set a dummy
-                // unstable version in the settings. This is used to detect if
-                // the current user profile is being used for testing purpose
-                // and if it is safe for the user to potentially lose their data
-                config->setValue(ConfigKey("[Config]", "Version"), VersionStore::FUTURE_UNSTABLE);
-            } else
+            // If running the QML version (aka 3.0 unstable), we set a dummy
+            // unstable version in the settings. This is used to detect if
+            // the current user profile is being used for testing purpose
+            // and if it is safe for the user to potentially lose their data.
+            // Also with --classic-ui: a profile first made by it was refused by
+            // the QML interface, the default one (see QmlApplication)
+            config->setValue(ConfigKey("[Config]", "Version"), VersionStore::FUTURE_UNSTABLE);
+#else
+            qDebug() << "No version number in configuration file. Setting to"
+                     << VersionStore::version();
+            config->set(ConfigKey("[Config]", "Version"), ConfigValue(VersionStore::version()));
 #endif
-            {
-                qDebug() << "No version number in configuration file. Setting to"
-                         << VersionStore::version();
-                config->set(ConfigKey("[Config]", "Version"), ConfigValue(VersionStore::version()));
-            }
             m_bFirstRun = true;
             return config;
 #if defined(__APPLE__) && defined(MIXXX_ADOPT_OLD_PROFILE)

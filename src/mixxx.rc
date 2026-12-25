@@ -4,9 +4,10 @@ IDI_ICON1               ICON    DISCARDABLE     "res/images/icons/ic_uborosdj.ic
 
 #include "mixxx.rc.include"
 
-#define VER_PRODUCTNAME_STR         "Mixxx\0"
-#define VER_FILEDESCRIPTION_STR     "Mixxx digital DJ software"
-#define VER_COMPANYNAME_STR         "The Mixxx Development Team"
+// \xF8 for the o with stroke, see the copyright below
+#define VER_PRODUCTNAME_STR         "Ub\xF8ros DJ\0"
+#define VER_FILEDESCRIPTION_STR     "Ub\xF8ros DJ"
+#define VER_COMPANYNAME_STR         "Uboros DJ"
 // \xA9 for (c) symbol. The Microsoft Resource Compiler compiler assumes Latin-1 strings
 #define VER_LEGALCOPYRIGHT_STR      "\xA9 2001-" CUR_YEAR " Mixxx Development Team\0"
 #define VER_ORIGINALFILENAME_STR    "Mixxx.exe"
@@ -20,7 +21,7 @@ IDI_ICON1               ICON    DISCARDABLE     "res/images/icons/ic_uborosdj.ic
 #endif
 
 #define VER_FILEVERSION_STR         MIXXX_VERSION BITS "\0"
-#define VER_PRODUCTVERSION_STR      MIXXX_VERSION BITS "\0"
+#define VER_PRODUCTVERSION_STR      UBOROS_VERSION BITS "\0"
 
 #ifndef DEBUG
     #define VER_DEBUG               0

@@ -243,7 +243,13 @@ int main(int argc, char * argv[]) {
 
     // These need to be set early on (not sure how early) in order to trigger
     // logic in the OS X appstore support patch from QTBUG-16549.
+    // On a computer also the place of QSettings (registry key, plist, folder in
+    // ~/.config): not the one of Mixxx
+#ifdef __ANDROID__
     QCoreApplication::setOrganizationDomain("mixxx.org");
+#else
+    QCoreApplication::setOrganizationDomain("scozzadroid-cpu.github.io");
+#endif
 
     // High DPI scaling is always enabled in Qt6.
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)

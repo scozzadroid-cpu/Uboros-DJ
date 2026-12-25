@@ -66,7 +66,8 @@ constexpr const char* kStreamPublic = "StreamPublic";
 constexpr const char* kStreamWebsite = "StreamWebsite";
 
 #ifdef __QTKEYCHAIN__
-constexpr const char* kKeychainPrefix = "Mixxx - ";
+// Own prefix: with the one of Mixxx both would write the same password entries
+constexpr const char* kKeychainPrefix = "Uboros DJ - ";
 #endif
 
 constexpr int kDefaultBitrate = 128;

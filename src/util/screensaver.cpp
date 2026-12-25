@@ -81,7 +81,7 @@ void ScreenSaverHelper::triggerUserActivity()
     if (&IOPMAssertionDeclareUserActivity)
     {
         CFStringRef reasonForActivity = CFStringCreateWithCString(kCFAllocatorDefault, 
-                "Mixxx digital DJ software", kCFStringEncodingUTF8);
+                "Uboros DJ", kCFStringEncodingUTF8);
         IOReturn success = IOPMAssertionDeclareUserActivity(reasonForActivity,
                                          kIOPMUserActiveLocal,
                                          &s_userActivityAssertionID);
@@ -105,7 +105,7 @@ void ScreenSaverHelper::inhibitInternal()
 
     IOReturn success;
     CFStringRef reasonForActivity = CFStringCreateWithCString(kCFAllocatorDefault, 
-            "Mixxx digital DJ software", kCFStringEncodingUTF8);
+            "Uboros DJ", kCFStringEncodingUTF8);
     success = IOPMAssertionCreateWithName(kIOPMAssertionTypeNoDisplaySleep, kIOPMAssertionLevelOn, 
             reasonForActivity, &s_systemSleepAssertionID);
     CFRelease(reasonForActivity);
@@ -252,7 +252,7 @@ void ScreenSaverHelper::inhibitInternal()
         QDBusInterface iface(SCREENSAVERS[i][0], SCREENSAVERS[i][1], SCREENSAVERS[i][2], 
             QDBusConnection::sessionBus());
         if (iface.isValid()) {
-            QDBusReply<uint32_t> reply = iface.call(SCREENSAVERS[i][3], "org.mixxxdj","Mixxx active");
+            QDBusReply<uint32_t> reply = iface.call(SCREENSAVERS[i][3], "uborosdj", "Uboros DJ active");
             if (reply.isValid()) {
                 s_cookie = reply.value();
                 s_saverindex = i;

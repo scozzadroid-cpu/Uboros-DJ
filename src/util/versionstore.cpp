@@ -62,6 +62,11 @@ QString VersionStore::version() {
 }
 
 // static
+QString VersionStore::uborosVersion() {
+    return QStringLiteral(UBOROS_VERSION);
+}
+
+// static
 QVersionNumber VersionStore::versionNumber() {
     return kMixxxVersionNumber;
 }
@@ -221,7 +226,8 @@ void VersionStore::logBuildDetails() {
     QString buildInfoFormatted = QStringLiteral("(%1)").arg(buildInfo.join("; "));
 
     // This is the first line in mixxx.log
-    qDebug().noquote() << applicationName() << version << buildInfoFormatted << "is starting...";
+    qDebug().noquote() << applicationName() << uborosVersion() << "based on Mixxx" << version
+                       << buildInfoFormatted << "is starting...";
 
     const QStringList depVersions = dependencyVersions();
     qDebug() << "Compile time library versions:";

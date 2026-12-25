@@ -119,7 +119,7 @@ bool Sandbox::askForAccess(mixxx::FileInfo* pFileInfo) {
 
     const QString location = pFileInfo->location();
     const QString fileName = pFileInfo->fileName();
-    const QString title = QObject::tr("Mixxx Needs Access to: %1").arg(fileName);
+    const QString title = QObject::tr("Ubøros DJ needs access to: %1").arg(fileName);
     QMessageBox::information(nullptr,
             title,
             QObject::tr(
@@ -128,7 +128,7 @@ bool Sandbox::askForAccess(mixxx::FileInfo* pFileInfo) {
                     "\n\n%1\n\n"
                     "After clicking OK, you will see a file picker. "
                     "Please select '%2' to proceed or click Cancel if "
-                    "you don't want to grant Mixxx access and abort "
+                    "you don't want to grant Ubøros DJ access and abort "
                     "this action.")
                     .arg(location, fileName));
 
@@ -160,7 +160,7 @@ bool Sandbox::askForAccess(mixxx::FileInfo* pFileInfo) {
             qDebug() << "User selected the wrong file.";
         }
         QMessageBox::information(
-                nullptr, title, QObject::tr("You selected the wrong file. To grant Mixxx access, "
+                nullptr, title, QObject::tr("You selected the wrong file. To grant Ubøros DJ access, "
                                             "please select the file '%1'. If you do not want to "
                                             "continue, press Cancel.")
                                         .arg(fileName));
