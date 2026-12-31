@@ -255,6 +255,9 @@ Item {
 
             sourceComponent: Skin.DeckOverviewMarks {
                 group: root.group
+                // The strip already has the letters of the cues and the codes of the
+                // phrases: the countdown goes over it, on the waveform
+                takenLeft: width
             }
         }
     }

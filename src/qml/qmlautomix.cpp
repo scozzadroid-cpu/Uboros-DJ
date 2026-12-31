@@ -137,6 +137,11 @@ constexpr double kEchoOutBeat = 30;
 constexpr double kEchoTailBeats = 4;
 constexpr int kPhraseBeats = 16;
 constexpr double kMaxTempoDifference = 0.08; // 8%
+// After a mix the track goes back to its own tempo in this many beats (more when it is
+// further away than kMaxTempoDifference: a track loaded by the DJ)
+constexpr double kTempoReturnBeats = 32;
+// The rate is off by more than this from what was set (sync rounds it): the DJ moved it
+constexpr double kTempoMovedByDj = 0.0004;
 constexpr int kMaxKeyShift = 2;              // semitones
 constexpr int kNumStems = 4;
 // NI stem order
@@ -183,6 +188,7 @@ struct QmlAutoMix::Deck {
               trackLoaded(g, QStringLiteral("track_loaded")),
               bpm(g, QStringLiteral("bpm")),
               fileBpm(g, QStringLiteral("file_bpm")),
+              rateRatio(g, QStringLiteral("rate_ratio")),
               key(g, QStringLiteral("key")),
               volume(g, QStringLiteral("volume")),
               syncEnabled(g, QStringLiteral("sync_enabled")),
@@ -191,6 +197,8 @@ struct QmlAutoMix::Deck {
               pitchAdjust(g, QStringLiteral("pitch_adjust")),
               keySync(g, QStringLiteral("key_sync_enabled")),
               stemCount(g, QStringLiteral("stem_count")),
+              stemsReady(g, QStringLiteral("stems_ready")),
+              stemProgress(g, QStringLiteral("stem_progress")),
               introStart(g, QStringLiteral("intro_start_position")),
               outroStart(g, QStringLiteral("outro_start_position")),
               cuePoint(g, QStringLiteral("cue_point")),
@@ -233,8 +241,25 @@ struct QmlAutoMix::Deck {
     bool isPlaying() const {
         return play.toBool() && trackLoaded.toBool();
     }
-    bool hasStems() const {
-        return stemCount.get() >= kNumStems;
+    // Stems for a whole mix. Nearly every track has the four slots (instant stems),
+    // also when nothing was ever separated: until a part is, the whole track sounds in
+    // the second slot and the others are silent. stem_progress is -1 for real stem
+    // files and sidecars (all there), else the share separated so far.
+    bool hasUsableStems() const {
+        if (stemCount.get() < kNumStems || stemsReady.get() <= 0) {
+            return false;
+        }
+        const double progress = stemProgress.get();
+        return progress < 0 || progress >= 0.999;
+    }
+    // Three stems: bass and melody together in the second slot, the third one is
+    // silent and has no label
+    static bool stemsHaveMelodyWithBass(const TrackPointer& pTrack) {
+        if (!pTrack) {
+            return false;
+        }
+        const auto infos = pTrack->getStemInfo();
+        return infos.size() >= kNumStems && infos.at(kMelody).getLabel().isEmpty();
     }
     // Current position in frames
     double frame() const {
@@ -254,6 +279,7 @@ struct QmlAutoMix::Deck {
     PollingControlProxy trackLoaded;
     PollingControlProxy bpm;
     PollingControlProxy fileBpm;
+    PollingControlProxy rateRatio;
     PollingControlProxy key;
     PollingControlProxy volume;
     PollingControlProxy syncEnabled;
@@ -263,6 +289,8 @@ struct QmlAutoMix::Deck {
     // KSYNC (KeySyncFollower): armed, the incoming track may be shifted
     PollingControlProxy keySync;
     PollingControlProxy stemCount;
+    PollingControlProxy stemsReady;
+    PollingControlProxy stemProgress;
     PollingControlProxy introStart;
     PollingControlProxy outroStart;
     PollingControlProxy cuePoint;
@@ -274,6 +302,7 @@ struct QmlAutoMix::Deck {
     PollingControlProxy stems[kNumStems];
     PollingControlProxy stemMutes[kNumStems];
     QString loadedLocation; // what Auto Mix loaded here
+    QString replacedLocation; // what was on the deck before: still there while it loads
     double startFrame = 0;  // where the next track starts (intro/first beat)
 
     // Song structure of the loaded track (see AutoMixStructure), made once per
@@ -573,11 +602,13 @@ void QmlAutoMix::setActive(bool active) {
         return;
     }
     m_active = active;
+    m_pReturning = nullptr;
     if (active) {
         m_state = State::Idle;
         m_noChoice.invalidate();
         m_pPending = nullptr;
         m_usedLocations.clear();
+        connectLoadFailed();
         // The crossfader must not hide one of the decks
         m_crossfader.set(0);
         for (const auto& pDeck : m_decks) {
@@ -607,6 +638,29 @@ void QmlAutoMix::setActive(bool active) {
     ControlObject::set(ConfigKey(QStringLiteral("[AutoMix]"), QStringLiteral("active")),
             active ? 1.0 : 0.0);
     emit activeChanged(active);
+}
+
+void QmlAutoMix::connectLoadFailed() {
+    // Not in the constructor: the decks may not be there yet
+    if (m_loadFailedConnected) {
+        return;
+    }
+    for (const auto& pDeck : m_decks) {
+        if (!m_pPlayerManager->getPlayer(pDeck->group)) {
+            return;
+        }
+    }
+    m_loadFailedConnected = true;
+    for (const auto& pDeck : m_decks) {
+        connect(m_pPlayerManager->getPlayer(pDeck->group),
+                &BaseTrackPlayer::loadFailed,
+                this,
+                [this, pFailed = pDeck.get()]() {
+                    if (m_active && m_state == State::WaitingForNext && m_pPending == pFailed) {
+                        m_loadFailed = true;
+                    }
+                });
+    }
 }
 
 void QmlAutoMix::resetDeckMix(Deck* pDeck) {
@@ -680,7 +734,8 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) 
         if (pTrack) {
             root = deviceRoot(pTrack->getLocation());
         }
-        refBpm = pPlaying->bpm.get();
+        // The tempo it will have when the next track comes in
+        refBpm = pPlaying == m_pReturning ? pPlaying->fileBpm.get() : pPlaying->bpm.get();
         refKey = KeyUtils::keyFromNumericValue(pPlaying->key.get());
     }
 
@@ -819,7 +874,12 @@ bool QmlAutoMix::loadNextTrack(Deck* pPlaying, Deck* pNext, bool allowFallback) 
             choices.cend(),
             [](const Choice& a, const Choice& b) { return a.score < b.score; });
     m_usedLocations.insert(best->location);
+    {
+        const TrackPointer pBefore = pNext->track(m_pPlayerManager);
+        pNext->replacedLocation = pBefore ? pBefore->getLocation() : QString();
+    }
     pNext->loadedLocation = best->location;
+    m_loadFailed = false;
     pNext->play.set(0);
     pNext->volume.set(pPlaying ? 0.0 : 1.0);
     resetDeckMix(pNext);
@@ -885,6 +945,7 @@ bool QmlAutoMix::prepareNextDeck(Deck* pPlaying, Deck* pNext) {
             }
         }
     }
+    m_loadFailures = 0;
     pNext->startFrame = startFrame;
     pNext->keylock.set(1);
     // No quantize: sync aligns the phase; quantize would stay on afterwards
@@ -911,11 +972,45 @@ bool QmlAutoMix::prepareNextDeck(Deck* pPlaying, Deck* pNext) {
     return true;
 }
 
+bool QmlAutoMix::adoptTrackOfTheDj(Deck* pPlaying, Deck* pNext) {
+    const TrackPointer pTrack = pNext->track(m_pPlayerManager);
+    if (!pTrack || pNext->loadedLocation.isEmpty()) {
+        return false;
+    }
+    const QString location = pTrack->getLocation();
+    if (location == pNext->loadedLocation || location == pNext->replacedLocation) {
+        return false;
+    }
+    kLogger.info() << "The DJ loaded" << location << "over the waiting track"
+                   << pNext->loadedLocation;
+    m_usedLocations.remove(pNext->loadedLocation);
+    m_usedLocations.insert(location);
+    pNext->loadedLocation = location;
+    pNext->replacedLocation.clear();
+    // The keys decide how long the two overlap, as for a track chosen by Auto Mix; the
+    // key of the DJ's track is not changed
+    m_pendingKeyShift = 0;
+    m_pendingMixBeats = kShortMixBeats;
+    const auto playingKey = pPlaying ? KeyUtils::keyFromNumericValue(pPlaying->key.get())
+                                     : track::io::key::INVALID;
+    const auto nextKey = pTrack->getKey();
+    if (playingKey != track::io::key::INVALID && nextKey != track::io::key::INVALID &&
+            KeyUtils::getCompatibleKeys(playingKey).contains(nextKey)) {
+        m_pendingMixBeats = static_cast<int>(kMixBeats);
+    }
+    m_loadFailed = false;
+    m_pPending = pNext;
+    m_waiting.start();
+    m_state = State::WaitingForNext;
+    return true;
+}
+
 void QmlAutoMix::tick() {
     if (!m_active) {
         return;
     }
     Deck* pPlaying = playingDeck();
+    returnTempo(pPlaying);
     switch (m_state) {
     case State::Idle: {
         if (!pPlaying) {
@@ -942,6 +1037,9 @@ void QmlAutoMix::tick() {
             m_state = State::Idle;
             return;
         }
+        if (adoptTrackOfTheDj(pPlaying, pNext)) {
+            return;
+        }
         if (!pPlaying) {
             // First track of the set, or the other deck ended while this one
             // was not ready yet: start it as soon as it is
@@ -956,8 +1054,16 @@ void QmlAutoMix::tick() {
         }
         // The file cannot be loaded or analyzed (drive pulled out, damaged
         // file): choose another track instead of waiting forever
-        if (m_waiting.hasExpired(kWaitNextMs)) {
+        if (m_loadFailed || m_waiting.hasExpired(kWaitNextMs)) {
             qWarning() << "Auto Mix: the next track is not ready, another one is chosen";
+            if (m_loadFailed) {
+                // One bad file: another one right away. With the drive gone every file
+                // fails: then only every now and then
+                m_loadFailed = false;
+                if (++m_loadFailures > 3) {
+                    m_noChoice.start();
+                }
+            }
             pNext->loadedLocation.clear();
             m_state = State::Idle;
         }
@@ -969,6 +1075,14 @@ void QmlAutoMix::tick() {
             return;
         }
         Deck* pNext = otherDeck(pPlaying);
+        if (!pNext->track(m_pPlayerManager)) {
+            // Ejected: another one is chosen
+            m_state = State::Idle;
+            return;
+        }
+        if (adoptTrackOfTheDj(pPlaying, pNext)) {
+            return;
+        }
         const TrackPointer pTrack = pPlaying->track(m_pPlayerManager);
         const BeatsPointer pBeats = pTrack ? pTrack->getBeats() : BeatsPointer();
         if (!pBeats || pPlaying->bpm.get() <= 0) {
@@ -1069,10 +1183,14 @@ void QmlAutoMix::tick() {
 }
 
 void QmlAutoMix::startTransition(Deck* pPlaying, Deck* pNext) {
+    m_pReturning = nullptr; // the mix runs at the tempo of now
     m_pFrom = pPlaying;
     m_pTo = pNext;
-    m_stemsFrom = pPlaying->hasStems();
-    m_stemsTo = pNext->hasStems();
+    m_stemsFrom = pPlaying->hasUsableStems();
+    m_stemsTo = pNext->hasUsableStems();
+    m_bassWithMelodyFrom =
+            Deck::stemsHaveMelodyWithBass(pPlaying->track(m_pPlayerManager));
+    m_bassWithMelodyTo = Deck::stemsHaveMelodyWithBass(pNext->track(m_pPlayerManager));
     // The 32-beat timeline of applyTransition is stretched for the longer mixes
     m_mixScale = m_mixBeats / kMixBeats;
     m_transitionBeats = (kEchoOutBeat + kEchoTailBeats) * m_mixScale;
@@ -1121,10 +1239,17 @@ void QmlAutoMix::applyTransition(double beats) {
     if (m_stemsTo) {
         b->volume.set(1);
         b->stems[kDrums].set(ramp(t, 0, 8));
-        b->stems[kMelody].set(ramp(t, 8, 16));
-        b->stems[kBass].set(bassSwap);
         b->stems[kVocals].set(ramp(t, 24, 26));
-        b->eqLow.set(eqUnityB);
+        if (m_bassWithMelodyTo) {
+            // One stem for both: it comes in like the melody, and the LOW of the EQ
+            // keeps its bass out until the swap
+            b->stems[kBass].set(ramp(t, 8, 16));
+            b->eqLow.set(eqUnityB * bassSwap);
+        } else {
+            b->stems[kMelody].set(ramp(t, 8, 16));
+            b->stems[kBass].set(bassSwap);
+            b->eqLow.set(eqUnityB);
+        }
     } else {
         b->volume.set(ramp(t, 0, 8));
         b->eqLow.set(eqUnityB * bassSwap);
@@ -1135,10 +1260,15 @@ void QmlAutoMix::applyTransition(double beats) {
     // (the channel's effects are post-fader, so the fader stays up)
     a->filter.set(0.5 + 0.18 * ramp(t, 16, 28));
     if (m_stemsFrom) {
-        a->stems[kBass].set(1 - bassSwap);
         a->stems[kDrums].set(1 - ramp(t, 16, 20));
         a->stems[kVocals].set(1 - ramp(t, 20, 24)); // out before the new vocals
-        a->stems[kMelody].set(1 - ramp(t, 24, 30));
+        if (m_bassWithMelodyFrom) {
+            a->eqLow.set(eqUnityA * (1 - bassSwap));
+            a->stems[kBass].set(1 - ramp(t, 24, 30));
+        } else {
+            a->stems[kBass].set(1 - bassSwap);
+            a->stems[kMelody].set(1 - ramp(t, 24, 30));
+        }
         a->volume.set(1);
     } else {
         a->eqLow.set(eqUnityA * (1 - bassSwap));
@@ -1175,11 +1305,54 @@ void QmlAutoMix::finishTransition() {
         resetDeckMix(m_pFrom);
         m_pFrom->volume.set(0);
         resetDeckMix(m_pTo);
+        if (m_active && m_pTo->isPlaying()) {
+            startTempoReturn(m_pTo);
+        }
     }
     m_pFrom = nullptr;
     m_pTo = nullptr;
     m_state = State::Idle;
     setStatus(tr("Auto Mix on"));
+}
+
+void QmlAutoMix::startTempoReturn(Deck* pDeck) {
+    const double rate = pDeck->rateRatio.get();
+    const double bpm = pDeck->bpm.get();
+    if (rate <= 0 || rate == 1 || bpm <= 0) {
+        return;
+    }
+    const double beats =
+            kTempoReturnBeats * std::max(1.0, std::fabs(1 - rate) / kMaxTempoDifference);
+    pDeck->keylock.set(1);
+    m_pReturning = pDeck;
+    m_returnRate = rate;
+    m_returnStep = (1 - rate) * kTickMs / (beats * 60000 / bpm);
+    kLogger.info() << pDeck->group << "Back to its own tempo in" << beats << "beats:" << bpm
+                   << "->" << pDeck->fileBpm.get() << "BPM";
+}
+
+void QmlAutoMix::returnTempo(const Deck* pPlaying) {
+    if (!m_pReturning) {
+        return;
+    }
+    const double rate = m_pReturning->rateRatio.get();
+    if (pPlaying != m_pReturning || otherDeck(pPlaying)->isPlaying() ||
+            std::fabs(rate - m_returnRate) > kTempoMovedByDj) {
+        // Stopped, mixed or changed by the DJ: the tempo stays as it is
+        kLogger.info() << m_pReturning->group << "Tempo left to the DJ, rate" << rate;
+        m_pReturning = nullptr;
+        return;
+    }
+    // From the planned rate, not from the one just read: a slow move of the tempo
+    // fader adds up until it is seen
+    const double left = 1 - m_returnRate;
+    const bool last = std::fabs(left) <= std::fabs(m_returnStep) || left * m_returnStep < 0;
+    m_returnRate = last ? 1.0 : m_returnRate + m_returnStep;
+    m_pReturning->rateRatio.set(m_returnRate);
+    if (last) {
+        kLogger.info() << m_pReturning->group << "Back to its own tempo";
+        m_pReturning = nullptr;
+    }
 }
 
 } // namespace qml

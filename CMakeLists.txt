@@ -2453,6 +2453,8 @@ if(QT6)
         QT_ANDROID_EXTRA_LIBS
           ${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/${ANDROID_NDK_HOST_SYSTEM_NAME}/lib/clang/18/lib/linux/aarch64/libomp.so
     )
+    # The licences are not in packaging/android/assets: androiddeployqt empties
+    # each folder of android-build that also exists in packaging/android
     add_custom_target(
       copy-resource-android
       COMMENT "Copy resources folder to Android build asset directory"
@@ -2462,6 +2464,10 @@ if(QT6)
       COMMAND
         ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/res
         ${CMAKE_CURRENT_BINARY_DIR}/android-build/assets
+      COMMAND
+        ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_SOURCE_DIR}/packaging/licenses
+        ${CMAKE_CURRENT_BINARY_DIR}/android-build/assets/licenses
       COMMAND
         ${CMAKE_COMMAND}
         -DASSETS_DIR=${CMAKE_CURRENT_BINARY_DIR}/android-build/assets
@@ -4002,6 +4008,7 @@ if(QML)
       src/qml/automixstructure.cpp
       src/qml/qmlautomix.cpp
       src/qml/qmlrekordboxexport.cpp
+      src/qml/qmlbluetoothmidi.cpp
       src/qml/qmllibraryproxy.cpp
       src/qml/qmllibrarysource.cpp
       src/qml/qmllibrarysourcetree.cpp

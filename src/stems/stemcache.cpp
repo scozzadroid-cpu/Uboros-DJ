@@ -159,18 +159,15 @@ std::shared_ptr<StemCache> StemCache::open(const QString& trackLocation,
     }
     std::shared_ptr<StemCache> pCache(new StemCache(path, frames));
     // Old caches go before the new one is created: on a full phone even its header would fail
-    if (isAutoLength(frames, sampleRate) && !QFile::exists(path)) {
-        pruneCache(kHeaderSize + qint64(frames) * kSlots * qint64(sizeof(int16_t)), absolutePath);
+    if (!QFile::exists(path)) {
+        pruneCache(kHeaderSize, absolutePath);
     }
     if (!pCache->map(sampleRate)) {
         return nullptr;
     }
-    // A track separated by itself takes its room now; a longer one only when its stems are
-    // asked for: only loading it must not push the others out of the cache
-    if (isAutoLength(frames, sampleRate) && !pCache->reserve()) {
-        pCache->m_file.remove();
-        return nullptr;
-    }
+    // The room for the stems is taken when they are asked for (reserve(), by the
+    // separation): only loading a track must not push the others out of the cache, nor
+    // take gigabytes of the phone of somebody who does not use the stems
     {
         QMutexLocker locker(&s_openMutex);
         s_openCaches.insert(absolutePath, pCache);

@@ -148,12 +148,20 @@ ColumnLayout {
 
         onPicked: value => Mixxx.DeckPrefs.loadPoint = value
     }
+    DashboardToggle {
+        Layout.fillWidth: true
+        on: Mixxx.DeckPrefs.crossfaderReverse
+        subtitle: root.tr("The left end of the crossfader plays the right deck and the right end the left deck.", "L'estremo sinistro del crossfader fa sentire il deck destro, quello destro il deck sinistro.")
+        title: root.tr("Reverse crossfader", "Crossfader invertito")
+
+        onSwitched: value => Mixxx.DeckPrefs.crossfaderReverse = value
+    }
     Text {
         Layout.fillWidth: true
         Layout.topMargin: 4
         color: Theme.midGray
         font.pixelSize: 12
-        text: root.tr("Saved and applied to the decks at every start. Cue mode, tempo range and key lock act at once; the last two apply from the next track you load.", "Salvate e applicate ai deck a ogni avvio. Modo CUE, intervallo del tempo e key lock agiscono subito; le ultime due valgono dal prossimo brano caricato.")
+        text: root.tr("Saved and applied to the decks at every start. They act at once, except On track load and Load point, which apply from the next track you load.", "Salvate e applicate ai deck a ogni avvio. Agiscono subito, tranne Al caricamento di un brano e Punto di caricamento, che valgono dal prossimo brano caricato.")
         wrapMode: Text.WordWrap
     }
 }

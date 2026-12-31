@@ -297,6 +297,10 @@ PioneerDDJFLX4.init = function() {
     // bass goes down to a full cut at ~33% (lower volume, VU following the
     // fader). Off at startup in case it was left on.
     PioneerDDJFLX4.toggleLight(PioneerDDJFLX4.lights.smartFader, false);
+    // show_focus is 0 when the app starts: at 1 this script has already run and the controller
+    // comes back in the middle of a set (Bluetooth out of range, a hub that dropped). What
+    // BEAT FX was set to then stays
+    const cameBack = engine.getValue("[EffectRack1_EffectUnit1]", "show_focus") > 0;
     engine.setValue("[EffectRack1_EffectUnit1]", "show_focus", 1);
     PioneerDDJFLX4.initPadFx();
 
@@ -308,6 +312,8 @@ PioneerDDJFLX4.init = function() {
 
     engine.softTakeover("[Channel1]", "rate", true);
     engine.softTakeover("[Channel2]", "rate", true);
+    // MASTER LEVEL on a Bluetooth speaker: the knob is where the sound card had it
+    engine.softTakeover("[Master]", "gain", true);
     engine.softTakeover("[EffectRack1_EffectUnit1_Effect1]", "meta", true);
     engine.softTakeover("[EffectRack1_EffectUnit1_Effect2]", "meta", true);
     engine.softTakeover("[EffectRack1_EffectUnit1_Effect3]", "meta", true);
@@ -316,7 +322,9 @@ PioneerDDJFLX4.init = function() {
     // played at full level). The FLX4 does not report the knob at startup,
     // so the level starts at 0 until the knob is moved.
     engine.softTakeover("[EffectRack1_EffectUnit1]", "mix", false);
-    engine.setValue("[EffectRack1_EffectUnit1]", "mix", 0);
+    if (!cameBack) {
+        engine.setValue("[EffectRack1_EffectUnit1]", "mix", 0);
+    }
     for (let deck = 1; deck <= 2; deck++) {
         for (let p = 1; p <= 3; p++) {
             engine.softTakeover("[EqualizerRack1_[Channel" + deck + "]_Effect1]", "parameter" + p, true);
@@ -337,7 +345,9 @@ PioneerDDJFLX4.init = function() {
     PioneerDDJFLX4.focusedFxGroup();
     for (let slot = 1; slot <= 3; slot++) {
         const slotGroup = "[EffectRack1_EffectUnit1_Effect" + slot + "]";
-        PioneerDDJFLX4.setBeatFxMeta(0, slotGroup);
+        if (!cameBack) {
+            PioneerDDJFLX4.setBeatFxMeta(0, slotGroup);
+        }
         engine.makeConnection(slotGroup, "loaded_effect", PioneerDDJFLX4.setBeatFxMeta);
     }
     engine.setValue("[EffectRack1_EffectUnit1]", "enabled", 1);
@@ -392,9 +402,25 @@ PioneerDDJFLX4.init = function() {
     engine.makeConnection("[Channel2]", "key_sync_enabled", PioneerDDJFLX4.pitchAdjusted);
 
     // SMART CFX: start with the stem mode off (a latched mode of an earlier
-    // session would leave the overlay on) and follow the option "as a switch"
-    engine.setValue("[Skin]", "stem_mode", 0);
+    // session would leave the overlay and the LED on) and follow the option "as a switch"
+    PioneerDDJFLX4.stemModeSet(false);
     engine.makeConnection("[Skin]", "stem_lock", PioneerDDJFLX4.stemLockChanged);
+
+    // MASTER LEVEL: the control exists only on Android
+    const mainOnSpeaker = engine.makeConnection("[SoundManager]", "bluetooth_active", function(value) {
+        PioneerDDJFLX4.mainOnSpeaker = value > 0;
+    });
+    if (mainOnSpeaker) {
+        mainOnSpeaker.trigger();
+    }
+
+    // The connections report only changes: the lights as things are now
+    for (const group of ["[Channel1]", "[Channel2]"]) {
+        PioneerDDJFLX4.loopToggle(engine.getValue(group, "loop_enabled"), group, "loop_enabled");
+        PioneerDDJFLX4.stemCountChanged(0, group, "stem_count");
+        PioneerDDJFLX4.pitchAdjusted(0, group, "pitch_adjust");
+    }
+    PioneerDDJFLX4.toggleFxLight();
 
     // Pad mode on the screen (the firmware starts in HOT CUE mode)
     PioneerDDJFLX4.initPadModeBridge();
@@ -665,7 +691,8 @@ PioneerDDJFLX4.filterKnob = function(_channel, control, value, _status, group) {
 // (normal volume), right end = 200 (+6 dB, the maximum of the stem volume
 // control). Releasing
 // SMART CFX gives the knobs back to the EQ with soft takeover, so the EQ does
-// not jump to where the knob was left. A deck without stems keeps its EQ
+// not jump to where the knob was left (it has to be told: it did not see the
+// knob move). A deck without stems keeps its EQ
 // while SMART CFX is held (its deck shows a notice).
 //
 
@@ -777,6 +804,7 @@ PioneerDDJFLX4.eqKnob = function(_channel, control, value, status, group) {
                 }
             }
         }
+        engine.softTakeoverIgnoreNextValue(group, knob.parameter);
         return;
     }
     engine.setParameter(group, knob.parameter, v);
@@ -1240,6 +1268,28 @@ PioneerDDJFLX4.tempoSliderLSB = function(channel, control, value, status, group)
         }
     }
     engine.setValue(group, "rate", rate);
+};
+
+//
+// MASTER LEVEL
+//
+// The knob works by itself on the sound card of the controller. With the main on a
+// Bluetooth speaker it has nothing to act on: there it sets the main volume of the
+// app, up to 0 dB (parameter 0.5) like the buttons on the screen. In any other case
+// it must do nothing here, the volume would be applied twice.
+//
+
+PioneerDDJFLX4.mainOnSpeaker = false;
+PioneerDDJFLX4.masterLevel = 0;
+
+PioneerDDJFLX4.masterLevelMSB = function(_channel, _control, value) {
+    PioneerDDJFLX4.masterLevel = value;
+};
+
+PioneerDDJFLX4.masterLevelLSB = function(_channel, _control, value) {
+    if (PioneerDDJFLX4.mainOnSpeaker) {
+        engine.setParameter("[Master]", "gain", ((PioneerDDJFLX4.masterLevel << 7) + value) / 0x3FFF * 0.5);
+    }
 };
 
 //
@@ -1958,8 +2008,8 @@ PioneerDDJFLX4.smartFaderPress = function(_channel, _control, value) {
 PioneerDDJFLX4.shutdown = function() {
     // no tap tempo notice or blinking CUE LED left behind
     Object.keys(PioneerDDJFLX4.tapState).forEach(PioneerDDJFLX4.endTapDisplay);
-    // a latched stem mode must not outlive the controller (overlay of the decks)
-    engine.setValue("[Skin]", "stem_mode", 0);
+    // a latched stem mode must not outlive the controller (overlay of the decks, LED)
+    PioneerDDJFLX4.stemModeSet(false);
     // the pad panels of the screen go away with the controller
     PioneerDDJFLX4.shutdownPadModeBridge();
     // the crossfader stays as it is: the app owns its state

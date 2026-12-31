@@ -63,7 +63,7 @@ class StemCache {
     }
     /// Takes the room on disk for the whole cache (old caches over the limit are removed):
     /// before writing into it. False when there is none (a long track must also leave the
-    /// phone with 2 GB free). open() does it for the tracks of isAutoLength()
+    /// phone with 2 GB free)
     bool reserve();
     long chunkCount() const {
         return (m_frames + kChunkFrames - 1) / kChunkFrames;

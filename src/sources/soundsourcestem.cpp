@@ -583,11 +583,11 @@ ReadableSampleFrames SoundSourceSTEM::readSampleFramesClamped(
     }
 
     if (stemCount == 1) {
-        m_pStereoStreams[0]->readSampleFrames(globalSampleFrames);
+        const auto readStem = m_pStereoStreams[0]->readSampleFrames(globalSampleFrames);
         if (m_gain != 1.0f) {
             SampleUtil::applyGain(pBuffer, m_gain, globalSampleFrames.writableLength());
         }
-        return read;
+        return readStem;
     }
 
     for (std::size_t streamIdx = 0; streamIdx < stemCount; streamIdx++) {
@@ -606,7 +606,17 @@ ReadableSampleFrames SoundSourceSTEM::readSampleFramesClamped(
                 SampleBuffer::WritableSlice(
                         m_buffer.data(),
                         stemSampleLength));
-        m_pStereoStreams[streamIdx]->readSampleFrames(currentStemFrame);
+        // What this stem does not give stays silent: not the audio of the stem before it
+        SampleUtil::clear(m_buffer.data(), stemSampleLength);
+        const auto readStem = m_pStereoStreams[streamIdx]->readSampleFrames(currentStemFrame);
+        if (readStem.frameIndexRange().empty() &&
+                !intersect(globalSampleFrames.frameIndexRange(),
+                        m_pStereoStreams[streamIdx]->frameIndexRange())
+                         .empty()) {
+            // A read error, as with any other file: the caller tries again
+            return ReadableSampleFrames(IndexRange::forward(
+                    globalSampleFrames.frameIndexRange().start(), 0));
+        }
 
         // TODO(XXX): currently, stem samples are interleaved and packed
         // next to each other as such:

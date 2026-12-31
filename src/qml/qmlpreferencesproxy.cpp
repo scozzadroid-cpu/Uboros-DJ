@@ -680,6 +680,23 @@ void QmlControllerManagerProxy::refreshMappings() {
 }
 void QmlControllerManagerProxy::refreshKnownDevices() {
     const auto controllers = m_pControllerManager->getControllers();
+    // Unplugged since the last time: out of the lists, else the app still counts them
+    for (auto it = m_knownControllers.begin(); it != m_knownControllers.end();) {
+        if (controllers.contains(*it)) {
+            ++it;
+            continue;
+        }
+        Controller* pGone = *it;
+        it = m_knownControllers.erase(it);
+        for (auto* pList : {&m_knownDevicesFound, &m_unknownDevicesFound}) {
+            for (int i = pList->size() - 1; i >= 0; --i) {
+                if (pList->at(i)->internal() == pGone) {
+                    // QML may still be using it in this turn of the event loop
+                    pList->takeAt(i)->deleteLater();
+                }
+            }
+        }
+    }
     for (auto* pController : std::as_const(controllers)) {
         if (m_knownControllers.contains(pController)) {
             continue;

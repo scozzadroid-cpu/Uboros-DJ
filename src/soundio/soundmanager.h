@@ -78,6 +78,10 @@ class SoundManager : public QObject {
     // Get a list of host APIs supported by PortAudio.
     QList<QString> getHostAPIList() const;
     SoundManagerConfig getConfig() const;
+    /// How many times a configuration was chosen and saved (not the fallbacks)
+    int userConfigSaves() const {
+        return m_userConfigSaves;
+    }
     // persist = false applies the config without writing it to disk, e.g.
     // for a temporary fallback while the configured device is missing.
     SoundDeviceStatus setConfig(const SoundManagerConfig& config, bool persist = true);
@@ -202,6 +206,7 @@ class SoundManager : public QObject {
     quint32 m_lastCbTotal = 0;
     int m_stalledChecks = 0;
     bool m_inFallback = false;
+    int m_userConfigSaves = 0;
     bool m_wasOutputOpen = false;
     std::chrono::steady_clock::time_point m_lastRecovery;
     int m_reopenRetries = 0;
@@ -225,6 +230,8 @@ class SoundManager : public QObject {
     // 1 while a Bluetooth output is available / the main plays on it
     std::unique_ptr<ControlObject> m_pBluetoothAvailable;
     std::unique_ptr<ControlObject> m_pBluetoothActive;
+    void setBluetoothActive(bool active);
+    double m_bluetoothMainGain = 1.0;
     // Measured delay of the speaker compared to the headphones (ms, -1 = not
     // known), whether the headphone delay follows it, and the headphone delay
     // used on Bluetooth (ms)

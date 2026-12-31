@@ -56,6 +56,9 @@ class ControllerManager : public QObject {
     void slotApplyMapping(Controller* pController,
             std::shared_ptr<LegacyControllerMapping> pMapping,
             bool bEnabled);
+    /// Android: closes the controllers connected over Bluetooth, before the
+    /// link itself is closed. They stay enabled in the settings.
+    void closeBluetoothControllers();
 
   private slots:
     /// Perform initialization that should be delayed until the ControllerManager
@@ -104,4 +107,6 @@ class ControllerManager : public QObject {
     int m_midiDeviceGeneration = -1;
     // Last try to reopen a MIDI controller that stopped answering
     qint64 m_lastGoneRetryMs = 0;
+    // Reopening them failed (the port was not back yet): tried again
+    QSet<Controller*> m_reopenPending;
 };

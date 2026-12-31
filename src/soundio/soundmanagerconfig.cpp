@@ -1,6 +1,7 @@
 #include "soundio/soundmanagerconfig.h"
 
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QtGlobal>
 
 #include "audio/types.h"
@@ -259,13 +260,13 @@ bool SoundManagerConfig::writeToDisk() const {
         docElement.appendChild(devElement);
     }
 
-    QFile file(m_configFile.absoluteFilePath());
-    if (!file.open(QIODevice::Truncate | QIODevice::WriteOnly)) {
+    // QSaveFile: cut off while writing, the previous file stays
+    QSaveFile file(m_configFile.absoluteFilePath());
+    if (!file.open(QIODevice::WriteOnly)) {
         return false;
     }
     file.write(doc.toString().toUtf8());
-    file.close();
-    return true;
+    return file.commit();
 }
 
 QString SoundManagerConfig::getAPI() const {

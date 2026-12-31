@@ -140,6 +140,17 @@ Rectangle {
                 "pageTitle": title
             });
     }
+    // Opened from "Updates & help": that section stays lit in the side list
+    function openAboutPage(title) {
+        if (root.wide)
+            root.wideShow("updates", aboutPage, {
+                "pageTitle": title
+            });
+        else
+            root.stack.push(aboutPage, {
+                "pageTitle": title
+            });
+    }
     function openSettingsSection(title, section) {
         if (root.wide)
             root.openByKey(section, title);
@@ -641,11 +652,6 @@ Rectangle {
 
                     onClicked: root.openMaintenance(root.tr("Stems", "Stem"), "stems")
                 }
-                OrphanNotice {
-                    Layout.fillWidth: true
-
-                    onClicked: root.openMaintenance(root.tr("Stems", "Stem"), "stems")
-                }
                 Repeater {
                     model: Mixxx.Plugins.dashboardSections
 
@@ -655,6 +661,13 @@ Rectangle {
                         Layout.fillWidth: true
                         source: modelData
                     }
+                }
+                // Last on the page: it shows up some seconds later, and above the tiles it
+                // moved them under the finger
+                OrphanNotice {
+                    Layout.fillWidth: true
+
+                    onClicked: root.openMaintenance(root.tr("Stems", "Stem"), "stems")
                 }
                 Item {
                     Layout.preferredHeight: 8
@@ -735,11 +748,6 @@ Rectangle {
                 unknownDevices: root.unknownDevices
             }
             PowerNotice {
-                Layout.fillWidth: true
-
-                onClicked: root.openMaintenance(root.tr("Stems", "Stem"), "stems")
-            }
-            OrphanNotice {
                 Layout.fillWidth: true
 
                 onClicked: root.openMaintenance(root.tr("Stems", "Stem"), "stems")
@@ -830,7 +838,7 @@ Rectangle {
                     Skin.DashboardTile {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        subtitle: root.tr("Waveforms, screen off, burn-in protection", "Onde, spegnimento schermo, protezione burn-in")
+                        subtitle: root.tr("Waveforms, screen off, do not disturb", "Onde, spegnimento schermo, non disturbare")
                         title: root.tr("Display & power", "Schermo e consumi")
 
                         onClicked: root.openMaintenance(title, "display")
@@ -867,6 +875,13 @@ Rectangle {
                         Layout.fillWidth: true
                         source: modelData
                     }
+                }
+                // Last on the page: it shows up some seconds later, and above the tiles it
+                // moved them under the finger
+                OrphanNotice {
+                    Layout.fillWidth: true
+
+                    onClicked: root.openMaintenance(root.tr("Stems", "Stem"), "stems")
                 }
                 Item {
                     Layout.preferredHeight: 8
@@ -915,7 +930,50 @@ Rectangle {
                     x: (parent.width - width) / 2
                     y: 8
 
+                    onShowAbout: root.openAboutPage(root.tr("About and licences", "Informazioni e licenze"))
                     onShowTutorial: root.showTutorial()
+                }
+            }
+        }
+    }
+
+    // About and licences (AboutPage.qml)
+    Component {
+        id: aboutPage
+
+        Item {
+            id: aboutRoot
+
+            property string pageTitle
+
+            Skin.DashboardPageHeader {
+                id: aboutHeader
+
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                title: aboutRoot.pageTitle
+
+                showBack: !root.wide
+
+                onBack: root.goBack()
+            }
+            Flickable {
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: aboutHeader.bottom
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                contentHeight: about.implicitHeight + 32
+                contentWidth: width
+
+                Skin.AboutPage {
+                    id: about
+
+                    width: Math.min(parent.width - 32, root.pageMaxWidth)
+                    x: (parent.width - width) / 2
+                    y: 8
                 }
             }
         }

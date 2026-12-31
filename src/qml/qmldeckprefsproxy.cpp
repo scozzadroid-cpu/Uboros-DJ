@@ -11,6 +11,8 @@ namespace qml {
 
 namespace {
 const QString kControls = QStringLiteral("[Controls]");
+const ConfigKey kCrossfaderReverseKey(
+        QStringLiteral("[Mixer Profile]"), QStringLiteral("xFaderReverse"));
 constexpr int kDefaultRateRangePercent = 8;   // as the desktop dialog
 constexpr int kDefaultSpeedAutoReset = 1;     // RESET_PITCH (basetrackplayer.h)
 constexpr int kDefaultLoadPoint = 3;          // intro start (cuecontrol.cpp)
@@ -77,6 +79,9 @@ void QmlDeckPrefsProxy::applySaved() {
     if (exists("RateRangePercent")) {
         applyToDecks("rateRange", rateRangePercent() / 100.0);
     }
+    if (m_pConfig->exists(kCrossfaderReverseKey)) {
+        ControlObject::set(kCrossfaderReverseKey, crossfaderReverse() ? 1.0 : 0.0);
+    }
 }
 
 int QmlDeckPrefsProxy::cueMode() const {
@@ -97,6 +102,9 @@ int QmlDeckPrefsProxy::speedAutoReset() const {
 }
 int QmlDeckPrefsProxy::loadPoint() const {
     return std::clamp(value("CueRecall", kDefaultLoadPoint), 0, 4);
+}
+bool QmlDeckPrefsProxy::crossfaderReverse() const {
+    return m_pConfig->getValue(kCrossfaderReverseKey, false);
 }
 
 bool QmlDeckPrefsProxy::allowLoadToPlayingDeck() {
@@ -130,6 +138,12 @@ void QmlDeckPrefsProxy::setSpeedAutoReset(int mode) {
 }
 void QmlDeckPrefsProxy::setLoadPoint(int mode) {
     store("CueRecall", std::clamp(mode, 0, 4));
+}
+void QmlDeckPrefsProxy::setCrossfaderReverse(bool reverse) {
+    m_pConfig->setValue(kCrossfaderReverseKey, reverse);
+    m_pConfig->save();
+    ControlObject::set(kCrossfaderReverseKey, reverse ? 1.0 : 0.0);
+    emit changed();
 }
 
 } // namespace qml

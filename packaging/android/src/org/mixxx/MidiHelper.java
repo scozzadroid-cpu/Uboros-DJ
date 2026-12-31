@@ -69,13 +69,17 @@ public class MidiHelper {
     private static volatile int sDeviceGeneration = 0;
     private static boolean sCallbackRegistered = false;
 
-    private static synchronized void ensureDeviceCallback(MidiManager midiManager) {
+    private static synchronized void ensureDeviceCallback(Context context, MidiManager midiManager) {
         if (sCallbackRegistered || midiManager == null) {
             return;
         }
+        final Context appContext = context.getApplicationContext();
         MidiManager.DeviceCallback callback = new MidiManager.DeviceCallback() {
             @Override
             public void onDeviceAdded(MidiDeviceInfo info) {
+                if (info.getType() == MidiDeviceInfo.TYPE_USB) {
+                    BluetoothMidi.cableConnected(appContext, getName(info));
+                }
                 sDeviceGeneration++;
                 Log.i(TAG, "MIDI device added: " + getName(info));
             }
@@ -108,8 +112,40 @@ public class MidiHelper {
     /// Returns a counter that changes whenever MIDI devices are added or
     /// removed. Registers the device callback on first use.
     public static int getDeviceGeneration(Context context) {
-        ensureDeviceCallback(getMidiManager(context));
+        ensureDeviceCallback(context, getMidiManager(context));
         return sDeviceGeneration;
+    }
+
+    /// The next poll of the native side rescans the devices
+    static void deviceListChanged() {
+        sDeviceGeneration++;
+    }
+
+    /// A controller is connected with the cable: any, or the one with this name in
+    /// the air
+    static boolean hasUsbDevice(Context context, String airName) {
+        for (MidiDeviceInfo info : getDevices(context)) {
+            if (info.getType() == MidiDeviceInfo.TYPE_USB
+                    && (airName.isEmpty() || BluetoothMidi.isSameProduct(airName, getName(info)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Without the Bluetooth controller that is still connecting (BluetoothMidi) and
+    /// without the synthesizers of other apps: Android lists them even when they do
+    /// not run, they only receive, and counted as a connected controller
+    private static MidiDeviceInfo[] readyDevices(java.util.Collection<MidiDeviceInfo> devices) {
+        java.util.List<MidiDeviceInfo> ready = new java.util.ArrayList<>();
+        for (MidiDeviceInfo info : devices) {
+            final boolean receivesOnly = info.getType() == MidiDeviceInfo.TYPE_VIRTUAL
+                    && info.getOutputPortCount() == 0;
+            if (!receivesOnly && !BluetoothMidi.isNotReady(info)) {
+                ready.add(info);
+            }
+        }
+        return ready.toArray(new MidiDeviceInfo[0]);
     }
 
     private static synchronized Handler getHandler() {
@@ -139,14 +175,14 @@ public class MidiHelper {
         if (midiManager == null) {
             return new MidiDeviceInfo[0];
         }
-        ensureDeviceCallback(midiManager);
+        ensureDeviceCallback(context, midiManager);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Set<MidiDeviceInfo> devices =
                         midiManager.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM);
-                return devices.toArray(new MidiDeviceInfo[0]);
+                return readyDevices(devices);
             }
-            return midiManager.getDevices();
+            return readyDevices(java.util.Arrays.asList(midiManager.getDevices()));
         } catch (Exception e) {
             Log.w(TAG, "Unable to list MIDI devices: " + e.toString());
             return new MidiDeviceInfo[0];
@@ -182,7 +218,10 @@ public class MidiHelper {
     }
 
     public static String getName(MidiDeviceInfo info) {
-        String name = getStringProperty(info, MidiDeviceInfo.PROPERTY_NAME);
+        String name = BluetoothMidi.nameOf(info);
+        if (name.isEmpty()) {
+            name = getStringProperty(info, MidiDeviceInfo.PROPERTY_NAME);
+        }
         if (name.isEmpty()) {
             name = getStringProperty(info, MidiDeviceInfo.PROPERTY_PRODUCT);
         }

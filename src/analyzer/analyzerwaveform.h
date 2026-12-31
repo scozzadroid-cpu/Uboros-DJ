@@ -150,7 +150,7 @@ class AnalyzerWaveform : public Analyzer {
     void cleanup() override;
 
   private:
-    bool shouldAnalyze(TrackPointer tio) const;
+    bool shouldAnalyze(TrackPointer tio, mixxx::audio::ChannelCount channelCount) const;
 
     void storeCurrentStridePower();
     void resetCurrentStride();

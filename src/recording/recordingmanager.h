@@ -59,6 +59,8 @@ class RecordingManager : public QObject {
     void splitContinueRecording();
     void warnFreespace();
     std::unique_ptr<ControlObject> m_pCoRecStatus;
+    // 0 none, 1 less than 1 GiB free, 2 the file could not be created
+    std::unique_ptr<ControlObject> m_pCoRecProblem;
     std::unique_ptr<ControlPushButton> m_pToggleRecording;
 
     quint64 getFileSplitSize();

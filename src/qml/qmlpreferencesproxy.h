@@ -362,6 +362,10 @@ class QmlControllerManagerProxy : public QObject {
     }
 
     static QmlControllerManagerProxy* create(QQmlEngine* pQmlEngine, QJSEngine* pJsEngine);
+    /// The registered manager, nullptr before the start
+    static std::shared_ptr<ControllerManager> manager() {
+        return s_pControllerManager;
+    }
     static void registerManager(std::shared_ptr<ControllerManager> pManager,
             bool controllerPreviewScreens = false) {
         s_pControllerManager = std::move(pManager);

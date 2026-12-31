@@ -12,6 +12,9 @@ Skin.Button {
 
     activeColor: Theme.deckActiveColor
     highlight: enabledControl.value
+    // Two lines in the height of one
+    labelPixelSize: 9
+    labelLineHeight: 0.85
 
     Mixxx.ControlProxy {
         id: control

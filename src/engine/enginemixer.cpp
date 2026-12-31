@@ -247,7 +247,8 @@ void EngineMixer::processChannels(std::size_t bufferSize) {
     // should be processed first
     m_activeChannels.append(nullptr);
     int activeChannelsStartIndex = 1; // Nothing at 0 yet
-    for (int i = 0; i < m_channels.size(); ++i) {
+    const int channelsReady = m_channelsReady.load(std::memory_order_acquire);
+    for (int i = 0; i < channelsReady; ++i) {
         ChannelInfo* pChannelInfo = m_channels[i].get();
         EngineChannel* pChannel = pChannelInfo->m_pChannel.get();
 
@@ -878,11 +879,11 @@ void EngineMixer::addChannel(std::unique_ptr<EngineChannel> pChannel) {
     pChannelInfo->m_pBuffer = mixxx::SampleBuffer(kMaxEngineSamples);
     pChannelInfo->m_pBuffer.clear();
     EngineBuffer* pBuffer = pChannelInfo->m_pChannel->getEngineBuffer();
-    m_channels.append(std::move(pChannelInfo));
     constexpr GainCache gainCacheDefault = {0, false};
     m_channelHeadphoneGainCache.append(gainCacheDefault);
     m_channelTalkoverGainCache.append(gainCacheDefault);
     m_channelMainGainCache.append(gainCacheDefault);
+    m_channels.append(std::move(pChannelInfo));
 
     // Pre-allocate scratch buffers to avoid memory allocation in the
     // callback. QVarLengthArray does nothing if reserve is called with a size
@@ -897,6 +898,9 @@ void EngineMixer::addChannel(std::unique_ptr<EngineChannel> pChannel) {
     if (pBuffer != nullptr) {
         pBuffer->bindWorkers(m_pWorkerScheduler);
     }
+
+    // Last: the engine may already run and uses everything above for the channels it finds
+    m_channelsReady.store(static_cast<int>(m_channels.size()), std::memory_order_release);
 }
 
 EngineChannel* EngineMixer::getChannel(const QString& group) {

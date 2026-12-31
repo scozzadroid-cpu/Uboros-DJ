@@ -62,7 +62,7 @@ Rectangle {
             Layout.fillWidth: true
             color: Theme.midGray
             font.pixelSize: 14
-            text: card.deviceCount > 0 ? (card.openedByUser ? qsTr("Ready.") : qsTr("Switching to the DJ view…")) : qsTr("Connect a DJ controller over USB (OTG adapter or a hub with power delivery). The DJ view opens automatically.")
+            text: card.deviceCount > 0 ? (card.openedByUser ? qsTr("Ready.") : qsTr("Switching to the DJ view…")) : qsTr("Connect a DJ controller over USB (OTG adapter or a hub with power delivery). The DJ view opens automatically. Over Bluetooth: Controllers, then Search.")
             wrapMode: Text.WordWrap
         }
         Repeater {

@@ -120,6 +120,12 @@ class StemSeparationService : public QObject {
     StemCache::Level bestLevel() const;
     StemCache::Level liveLevelForWorker() const;
     bool hasRunnableJob() const;
+    /// Worker thread: the track is not decoded yet because another deck is separating the
+    /// same one, or both are longer than isAutoLength() (each may take ~2 GB of memory)
+    bool waitsForOther(const Job& job) const;
+    /// Worker thread: the long track that must leave the memory before this one is decoded
+    std::shared_ptr<Job> longJobToRelease(const Job& job) const;
+    static bool isPlaying(const Job& job);
     /// The quality changed: the separations in progress go on with it
     void restartLiveJobs();
     void startIdleJobs();

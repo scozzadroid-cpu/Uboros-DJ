@@ -11,6 +11,10 @@
 #include "util/assert.h"
 #include "util/scopedoverridecursor.h"
 
+#ifdef Q_OS_ANDROID
+#include <QtCore/private/qandroidextras_p.h>
+#endif
+
 namespace mixxx {
 namespace qml {
 
@@ -98,6 +102,9 @@ QmlSoundManagerProxy::QmlSoundManagerProxy(
         }
         if (status != SoundDeviceStatus::Ok) {
             emit committed(m_pSoundManager->getLastErrorMessage(status));
+        } else if (m_inputRefused) {
+            emit committed(tr("Android did not allow the microphone, so the inputs stay off. "
+                              "You can allow it in the app's permissions."));
         } else {
             emit committed();
         }
@@ -261,6 +268,26 @@ std::shared_ptr<SoundManager> QmlSoundManagerProxy::internal() const {
 }
 
 void QmlSoundManagerProxy::commit() {
+#ifdef Q_OS_ANDROID
+    // The microphone is asked for only when an input is chosen. After a no the
+    // rest of the settings is applied (SoundManager leaves the inputs closed).
+    const QString permission = QStringLiteral("android.permission.RECORD_AUDIO");
+    m_inputRefused = false;
+    if (!m_config.getInputs().isEmpty() &&
+            QtAndroidPrivate::checkPermission(permission).result() !=
+                    QtAndroidPrivate::Authorized) {
+        QtAndroidPrivate::requestPermission(permission)
+                .then(this, [this](QtAndroidPrivate::PermissionResult result) {
+                    m_inputRefused = result != QtAndroidPrivate::Authorized;
+                    applyConfig();
+                });
+        return;
+    }
+#endif
+    applyConfig();
+}
+
+void QmlSoundManagerProxy::applyConfig() {
     m_commitInProgress.storeRelease(1);
     m_pSoundManager->closeActiveConfig(true);
 }

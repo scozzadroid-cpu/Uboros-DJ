@@ -351,23 +351,60 @@ void ControllerManager::autoConfigureController(Controller* pController) {
     if (!m_pConfig->getValueString(ConfigKey(kSettingsGroup, deviceName)).isEmpty()) {
         return; // the user already chose a mapping for this device
     }
-    if (pController->getPhysicalTransportProtocol() !=
-            PhysicalTransportProtocol::USB) {
+    const bool bluetooth = pController->getPhysicalTransportProtocol() ==
+            PhysicalTransportProtocol::BlueTooth;
+    if (!bluetooth &&
+            pController->getPhysicalTransportProtocol() !=
+                    PhysicalTransportProtocol::USB) {
         qDebug() << "Not auto-configuring non-USB controller" << pController->getName();
-        return;
-    }
-    // Last word of the device name, e.g. "DDJ-FLX4" for
-    // "AlphaTheta Corporation DDJ-FLX4".
-    const QString product = pController->getName()
-                                    .section(QChar(' '), -1, -1, QString::SectionSkipEmpty)
-                                    .toLower();
-    if (product.size() < 4) {
         return;
     }
     MappingInfoEnumerator enumerator(resourceMappingsPath(m_pConfig));
     enumerator.loadSupportedMappings();
     const QList<MappingInfo> mappings =
             enumerator.getMappingsByExtension(MIDI_MAPPING_EXTENSION);
+    // Last word of the device name, e.g. "DDJ-FLX4" for
+    // "AlphaTheta Corporation DDJ-FLX4".
+    QString product = pController->getName()
+                              .section(QChar(' '), -1, -1, QString::SectionSkipEmpty)
+                              .toLower();
+    if (bluetooth) {
+        // The name in the air may have something more ("DDJ-FLX4_1A2B"): the
+        // longest product of a mapping that the name starts with
+        const QString airName = pController->getName().toLower();
+        QString longest;
+        for (const MappingInfo& mapping : mappings) {
+            const QString candidate =
+                    mapping.getName()
+                            .section(QChar(' '), -1, -1, QString::SectionSkipEmpty)
+                            .toLower();
+            if (candidate.size() >= 5 && candidate.size() > longest.size() &&
+                    (airName.startsWith(candidate) || airName.contains(QChar(' ') + candidate))) {
+                longest = candidate;
+            }
+        }
+        if (longest.isEmpty()) {
+            qDebug() << "No mapping for the Bluetooth controller" << pController->getName();
+            return;
+        }
+        product = longest;
+        // The same controller was already used with a cable: the mapping
+        // chosen there
+        const QList<ConfigKey> known = m_pConfig->getKeysWithGroup(kSettingsGroup);
+        for (const ConfigKey& key : known) {
+            const QString path = m_pConfig->getValueString(key);
+            if (!path.isEmpty() && key.item.toLower().endsWith(product)) {
+                qInfo() << "Auto-configuring" << pController->getName()
+                        << "with the mapping of" << key.item;
+                m_pConfig->set(ConfigKey(kSettingsGroup, deviceName), path);
+                m_pConfig->setValue(ConfigKey("[Controller]", deviceName), 1);
+                return;
+            }
+        }
+    }
+    if (product.size() < 4) {
+        return;
+    }
     QString matchPath;
     int matches = 0;
     for (const MappingInfo& mapping : mappings) {
@@ -414,6 +451,23 @@ void ControllerManager::autoConfigureController(Controller* pController) {
 #endif
 }
 
+void ControllerManager::closeBluetoothControllers() {
+    DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
+    auto locker = lockMutex(&m_mutex);
+    const QList<Controller*> controllers = m_controllers;
+    locker.unlock();
+    for (Controller* pController : controllers) {
+        if (pController->isOpen() &&
+                pController->getPhysicalTransportProtocol() ==
+                        PhysicalTransportProtocol::BlueTooth) {
+            qInfo() << "Closing the Bluetooth controller" << pController->getName();
+            m_reopenPending.remove(pController);
+            pController->close();
+        }
+    }
+    pollIfAnyControllersOpen();
+}
+
 void ControllerManager::slotCheckMidiHotplug() {
 #ifdef __ANDROID_MIDI__
     if (!m_pAndroidMidiEnumerator) {
@@ -434,11 +488,23 @@ void ControllerManager::slotCheckMidiHotplug() {
         bool reopened = false;
         for (Controller* pController : controllers) {
             auto* pMidi = qobject_cast<AndroidMidiController*>(pController);
-            if (pMidi && pMidi->isOpen() && pMidi->isDeviceGone()) {
+            const bool gone = pMidi && pMidi->isOpen() && pMidi->isDeviceGone();
+            const bool pending = pMidi && !pMidi->isOpen() && m_reopenPending.contains(pMidi);
+            if (gone || pending) {
                 m_lastGoneRetryMs = nowMs;
                 qInfo() << "Reopening the controller that stopped answering" << pMidi->getName();
-                pController->close(); // public in Controller
+                if (gone) {
+                    pController->close(); // public in Controller
+                }
                 setUpController(pMidi, getMappingPaths(m_pConfig));
+                // Disabled in the settings meanwhile: not opened, and not tried again
+                const bool enabled = m_pConfig->getValue(
+                        ConfigKey("[Controller]", sanitizeDeviceName(pMidi->getName())), 0) != 0;
+                if (!pMidi->isOpen() && enabled) {
+                    m_reopenPending.insert(pMidi);
+                } else {
+                    m_reopenPending.remove(pMidi);
+                }
                 reopened = true;
             }
         }
@@ -448,6 +514,7 @@ void ControllerManager::slotCheckMidiHotplug() {
         return;
     }
     m_midiDeviceGeneration = generation;
+    m_reopenPending.clear(); // all of them are set up again below
     qInfo() << "Android MIDI devices changed, rescanning";
 
     auto locker = lockMutex(&m_mutex);

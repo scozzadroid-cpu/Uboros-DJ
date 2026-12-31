@@ -20,6 +20,13 @@ Item {
 
     implicitHeight: crossfader.height
 
+    // On a phone there is no room for all the units: only the ones that fit whole are
+    // shown (each side has the same width), instead of one cut by the edge
+    readonly property real sideWidth: (root.width - root.crossfaderWidth) / 2
+    function fits(unit, number) {
+        return number === 1 || number * (unit.implicitWidth + 10) + 5 <= root.sideWidth;
+    }
+
     Skin.SectionBackground {
         anchors.fill: microphoneRow
     }
@@ -36,22 +43,30 @@ Item {
         spacing: 10
 
         Skin.MicrophoneUnit {
+            id: mic1
+
             unitNumber: 1
+            visible: root.fits(mic1, 1)
         }
 
         Skin.MicrophoneUnit {
             unitNumber: 2
+            visible: root.fits(mic1, 2)
         }
 
         Skin.MicrophoneUnit {
             unitNumber: 3
+            visible: root.fits(mic1, 3)
         }
 
         Skin.MicrophoneUnit {
             unitNumber: 4
+            visible: root.fits(mic1, 4)
         }
 
         Skin.MicrophoneDuckingPanel {
+            // After the four microphones
+            visible: 4 * (mic1.implicitWidth + 10) + implicitWidth + 15 <= root.sideWidth
         }
     }
 
@@ -125,23 +140,29 @@ Item {
         spacing: 10
 
         Skin.AuxiliaryUnit {
+            id: aux1
+
             layoutDirection: Qt.RightToLeft
             unitNumber: 1
+            visible: root.fits(aux1, 1)
         }
 
         Skin.AuxiliaryUnit {
             layoutDirection: Qt.RightToLeft
             unitNumber: 2
+            visible: root.fits(aux1, 2)
         }
 
         Skin.AuxiliaryUnit {
             layoutDirection: Qt.RightToLeft
             unitNumber: 3
+            visible: root.fits(aux1, 3)
         }
 
         Skin.AuxiliaryUnit {
             layoutDirection: Qt.RightToLeft
             unitNumber: 4
+            visible: root.fits(aux1, 4)
         }
     }
 }

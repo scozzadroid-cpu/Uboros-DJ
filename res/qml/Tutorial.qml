@@ -9,7 +9,7 @@ import "Theme"
 // pulsing accent border); a card with title and text sits on the side with
 // the most room. Touches on the rest of the interface are blocked meanwhile.
 // Any way of closing (Skip, Done, Back/Esc) marks the tutorial as seen.
-// Settings > Maintenance can show it again.
+// The "?" button shows it again.
 //
 // API kept from the old popup: open(), close(), opened, Mixxx.Config.tutorialDone.
 // `targets` is a map name -> Item supplied by main.qml. If the target of a step
@@ -67,13 +67,19 @@ Item {
         return "other";
     }
     readonly property string who: deviceName !== "" ? deviceName : tr("il tuo controller", "your controller")
+    // The mapping "Pioneer DDJ-FLX4 (original layout)": its functions are listed at the top of
+    // Pioneer-DDJ-FLX4-pioneer-layout.js. Read again each time the tour is opened: the name of a
+    // mapping chosen meanwhile comes without a signal
+    readonly property bool originalLayout: opened && devices.length > 0 && String(devices[0].activeMappingName || "").toLowerCase().indexOf("original layout") >= 0
+    // BluetoothController.qml: Android only
+    readonly property string bluetoothHint: Qt.platform.os === "android" ? tr(" La FLX4 funziona anche via Bluetooth (Dashboard, Controller, Cerca), ma il cavo resta la scelta migliore: la sua scheda audio va solo via USB.", " The FLX4 also works over Bluetooth (Dashboard, Controllers, Search), but the cable is still the better choice: its sound card works only over USB.") : ""
     // The step about the controller itself changes with the brand
     readonly property var controllerStep: {
         switch (brand) {
         case "flx4":
             return {
                 title: tr("La tua DDJ-FLX4", "Your DDJ-FLX4"),
-                text: tr("BROWSE scorre la libreria, LOAD carica il brano sul deck. BEAT SYNC attiva il sync (SHIFT + BEAT SYNC: key lock). BEAT FX suona un effetto alla volta, SMART CFX comanda gli stem, SMART FADER attiva il crossfader.", "BROWSE scrolls the library, LOAD puts the track on the deck. BEAT SYNC turns sync on (SHIFT + BEAT SYNC is key lock). BEAT FX plays one effect at a time, SMART CFX drives the stems, SMART FADER switches the crossfader on.")
+                text: (originalLayout ? tr("Disposizione originale: BROWSE scorre la libreria, LOAD carica il brano sul deck, due volte copia l'altro deck. BEAT SYNC attiva il sync, con SHIFT cambia l'escursione del tempo. 4 BEAT/EXIT avvia un loop di 4 battiti o ne esce, CUE/LOOP CALL lo dimezza o lo raddoppia. SMART CFX comanda gli stem, SMART FADER attiva il crossfader.", "Original layout: BROWSE scrolls the library, LOAD puts the track on the deck, twice it copies the other deck. BEAT SYNC turns sync on, with SHIFT it changes the tempo range. 4 BEAT/EXIT starts a 4 beat loop or leaves it, CUE/LOOP CALL halves or doubles it. SMART CFX drives the stems, SMART FADER switches the crossfader on.") : tr("BROWSE scorre la libreria, LOAD carica il brano sul deck. BEAT SYNC attiva il sync (SHIFT + BEAT SYNC: key lock). BEAT FX suona un effetto alla volta, SMART CFX comanda gli stem, SMART FADER attiva il crossfader.", "BROWSE scrolls the library, LOAD puts the track on the deck. BEAT SYNC turns sync on (SHIFT + BEAT SYNC is key lock). BEAT FX plays one effect at a time, SMART CFX drives the stems, SMART FADER switches the crossfader on.")) + bluetoothHint
             };
         case "pioneer":
             return {
@@ -103,7 +109,7 @@ Item {
         case "denon":
             return {
                 title: tr("Il tuo %1", "Your %1").arg(who),
-                text: tr("Mixer, trasporto, pad, loop ed effetti seguono il mapping Mixxx. Le unità Denon grandi mandano anche l'audio via USB: se non senti nulla controlla l'uscita in Impostazioni > Audio.", "Mixer, transport, pads, loops and effects follow the Mixxx mapping. Larger Denon units also send audio over USB: if you hear nothing check the output in Settings > Sound.")
+                text: Qt.platform.os === "android" ? tr("Mixer, trasporto, pad, loop ed effetti seguono il mapping Mixxx. Le unità Denon grandi mandano anche l'audio via USB: se non senti nulla controlla l'uscita nel Dashboard, in Audio.", "Mixer, transport, pads, loops and effects follow the Mixxx mapping. Larger Denon units also send audio over USB: if you hear nothing check the output in the Dashboard, under Audio.") : tr("Mixer, trasporto, pad, loop ed effetti seguono il mapping Mixxx. Le unità Denon grandi mandano anche l'audio via USB: se non senti nulla controlla l'uscita in Impostazioni > Audio.", "Mixer, transport, pads, loops and effects follow the Mixxx mapping. Larger Denon units also send audio over USB: if you hear nothing check the output in Settings > Sound hardware.")
             };
         case "roland":
             return {
@@ -113,12 +119,12 @@ Item {
         case "ni":
             return {
                 title: tr("Il tuo Traktor Kontrol", "Your Traktor Kontrol"),
-                text: tr("I Traktor che usano HID o USB bulk non funzionano ancora tramite il MIDI di Android. Se non risponde, usa un altro controller o lo schermo.", "Traktor controllers that talk HID or bulk USB can't be used through Android's MIDI interface yet. If it doesn't respond, use another controller or the screen.")
+                text: Qt.platform.os !== "android" ? tr("I comandi seguono il mapping Mixxx per questo modello. Se non risponde, controlla il mapping in Impostazioni > Controller o usa lo schermo.", "The controls follow the Mixxx mapping for this model. If it doesn't respond, check the mapping in Settings > Controllers or use the screen.") : tr("I Traktor che usano HID o USB bulk non funzionano ancora tramite il MIDI di Android. Se non risponde, usa un altro controller o lo schermo.", "Traktor controllers that talk HID or bulk USB can't be used through Android's MIDI interface yet. If it doesn't respond, use another controller or the screen.")
             };
         default:
             return {
                 title: deviceName !== "" ? tr("Il tuo %1", "Your %1").arg(who) : tr("Collega il controller", "Plug in your controller"),
-                text: deviceName !== "" ? tr("È collegato ma non c'è ancora un mapping: sceglilo in Impostazioni > Controller o mixa dallo schermo.", "It is connected, but there is no mapping for it yet: pick one in Settings > Controllers or mix with the screen.") : tr("Collega il controller alla porta USB con un cavo OTG (un hub se il telefono non lo alimenta). Viene riconosciuto da solo, niente da installare, niente root. La DDJ-FLX4 è il riferimento testato.", "Connect the controller to the USB port with an OTG cable (a hub if the phone can't power it). It is set up by itself: nothing to install, no root. The DDJ-FLX4 is the tested reference.")
+                text: deviceName !== "" ? (Qt.platform.os === "android" ? tr("È collegato ma non c'è ancora un mapping: sceglilo nel Dashboard, in Controller, o mixa dallo schermo.", "It is connected, but there is no mapping for it yet: pick one in the Dashboard, under Controllers, or mix with the screen.") : tr("È collegato ma non c'è ancora un mapping: sceglilo in Impostazioni > Controller o mixa dallo schermo.", "It is connected, but there is no mapping for it yet: pick one in Settings > Controllers or mix with the screen.")) : (Qt.platform.os === "android" ? tr("Collega il controller alla porta USB con un cavo OTG (un hub se il telefono non lo alimenta). Viene riconosciuto da solo, niente da installare, niente root. La DDJ-FLX4 è il riferimento testato.", "Connect the controller to the USB port with an OTG cable (a hub if the phone can't power it). It is set up by itself: nothing to install, no root. The DDJ-FLX4 is the tested reference.") + bluetoothHint : tr("Collega il controller a una porta USB: viene riconosciuto da solo. La DDJ-FLX4 è il riferimento testato.", "Connect the controller to a USB port: it is recognised by itself. The DDJ-FLX4 is the tested reference."))
             };
         }
     }
@@ -129,7 +135,7 @@ Item {
             view: "none",
             targets: [],
             title: tr("Benvenuto in Ubøros DJ", "Welcome to Ubøros DJ"),
-            text: tr("Software DJ libero e open source: niente account, abbonamenti o pubblicità. Un breve giro dell'interfaccia; puoi saltarlo e rivederlo in Impostazioni.", "Free and open source DJ software: no account, no subscription, no ads. A short tour of the interface; you can skip it and see it again in Settings.")
+            text: tr("Software DJ libero e open source: niente account, abbonamenti o pubblicità. Un breve giro dell'interfaccia; puoi saltarlo e rivederlo con il tasto ? in alto.", "Free and open source DJ software: no account, no subscription, no ads. A short tour of the interface; you can skip it and see it again with the ? button at the top.")
         },
         {
             view: "none",
@@ -141,19 +147,20 @@ Item {
             view: "library",
             targets: ["library", "maximizeLibraryButton"],
             title: tr("Libreria: carica un brano", "Library: load a track"),
-            text: flx ? tr("Gira BROWSE per scorrere la libreria e premi LOAD sul deck che vuoi. Su telefono la libreria è nascosta per lasciare spazio alle waveform: il tasto con l'elenco la mostra.", "Turn BROWSE to scroll the library and press LOAD on the deck you want. On a phone the library is hidden to leave room for the waveforms: the list button shows it.") : tr("Tocca un brano e caricalo su un deck, oppure usa browse e LOAD del controller. Su telefono il tasto con l'elenco mostra o nasconde la libreria.", "Tap a track and load it on a deck, or use the controller's browse and LOAD. On a phone the list button shows or hides the library.")
+            text: Qt.platform.os !== "android" ? (flx ? tr("Gira BROWSE per scorrere la libreria e premi LOAD sul deck che vuoi. Il tasto con l'elenco dà più spazio alla libreria.", "Turn BROWSE to scroll the library and press LOAD on the deck you want. The list button gives the library more room.") : tr("Scegli un brano e caricalo su un deck, oppure usa browse e LOAD del controller. Il tasto con l'elenco dà più spazio alla libreria.", "Pick a track and load it on a deck, or use the controller's browse and LOAD. The list button gives the library more room.")) : flx ? tr("Gira BROWSE per scorrere la libreria e premi LOAD sul deck che vuoi. Su telefono la libreria è nascosta per lasciare spazio alle waveform: il tasto con l'elenco la mostra.", "Turn BROWSE to scroll the library and press LOAD on the deck you want. On a phone the library is hidden to leave room for the waveforms: the list button shows it.") : tr("Tocca un brano e caricalo su un deck, oppure usa browse e LOAD del controller. Su telefono il tasto con l'elenco mostra o nasconde la libreria.", "Tap a track and load it on a deck, or use the controller's browse and LOAD. On a phone the list button shows or hides the library.")
         },
         {
             view: "waves",
             targets: ["deck1waveform", "waveformViewButton"],
             title: tr("Waveform e zoom", "Waveforms and zoom"),
-            text: tr("Qui scorre il brano, con la griglia dei battiti. Zoom con la rotella del mouse o con il comando zoom del controller. Il tasto con la waveform nasconde la libreria e ingrandisce le waveform.", "The track scrolls here, with the beat grid. Zoom with the mouse wheel or the controller's zoom control. The waveform button hides the library and enlarges the waveforms.")
+            // The waveform and the faders buttons are only there in a low window
+            text: Qt.platform.os !== "android" ? tr("Qui scorre il brano, con la griglia dei battiti. Zoom con la rotella del mouse o con il comando zoom del controller.", "The track scrolls here, with the beat grid. Zoom with the mouse wheel or the controller's zoom control.") : tr("Qui scorre il brano, con la griglia dei battiti. Zoom con la rotella del mouse o con il comando zoom del controller. Il tasto con la waveform nasconde la libreria e ingrandisce le waveform.", "The track scrolls here, with the beat grid. Zoom with the mouse wheel or the controller's zoom control. The waveform button hides the library and enlarges the waveforms.")
         },
         {
             view: "mixer",
             targets: ["decks12", "showMixerButton"],
             title: tr("Deck: play, cue, sync", "Deck: play, cue, sync"),
-            text: tr("Play avvia, Cue segna il punto di partenza, Sync allinea il tempo all'altro deck. Sul telefono il tasto con i fader mostra i comandi completi sullo schermo.", "Play starts, Cue marks the start point, Sync matches the tempo to the other deck. On a phone the faders button shows the full on-screen controls.")
+            text: Qt.platform.os !== "android" ? tr("Play avvia, Cue segna il punto di partenza, Sync allinea il tempo all'altro deck.", "Play starts, Cue marks the start point, Sync matches the tempo to the other deck.") : tr("Play avvia, Cue segna il punto di partenza, Sync allinea il tempo all'altro deck. Sul telefono il tasto con i fader mostra i comandi completi sullo schermo.", "Play starts, Cue marks the start point, Sync matches the tempo to the other deck. On a phone the faders button shows the full on-screen controls.")
         },
         {
             view: "mixer",
@@ -177,25 +184,33 @@ Item {
             view: "none",
             targets: ["liveStemsButton"],
             title: tr("Stem", "Stems"),
-            text: flx ? tr("Separa voce, batteria, basso e resto direttamente sul telefono, senza internet. Sulla FLX4 comanda gli stem con SMART CFX; accendi prima il pulsante Live Stems. Il primo brano richiede un po' di tempo, poi il risultato resta in cache.", "Split vocals, drums, bass and other right on the phone, no internet. On the FLX4 SMART CFX drives the stems; turn the Live Stems button on first. The first track takes a little while, then the result is cached.") : tr("Separa voce, batteria, basso e resto direttamente sul telefono, senza internet. Si comandano dallo schermo. Accendi il pulsante Live Stems. Il primo brano richiede un po' di tempo, poi il risultato resta in cache.", "Split vocals, drums, bass and other right on the phone, no internet. They are controlled from the screen. Turn the Live Stems button on. The first track takes a little while, then the result is cached.")
+            text: Qt.platform.os !== "android" ? tr("I file con gli stem già pronti (.stem.mp4) suonano con un volume per ogni parte. La separazione fatta dall'app per ora c'è solo su Android.", "Files with ready-made stems (.stem.mp4) play with a volume for each part. For now only the Android app splits a track by itself.") : flx ? tr("Separa voce, batteria, basso e resto direttamente sul telefono, senza internet. Sulla FLX4 comanda gli stem con SMART CFX; accendi prima il pulsante Live Stems. Il primo brano richiede un po' di tempo, poi il risultato resta in cache.", "Split vocals, drums, bass and other right on the phone, no internet. On the FLX4 SMART CFX drives the stems; turn the Live Stems button on first. The first track takes a little while, then the result is cached.") : tr("Separa voce, batteria, basso e resto direttamente sul telefono, senza internet. Accendi il pulsante Live Stems: quando sono pronti, nella vista Mixer il tasto STEM sotto l'EQ mostra le loro manopole. Il primo brano richiede un po' di tempo, poi il risultato resta in cache.", "Split vocals, drums, bass and other right on the phone, no internet. Turn the Live Stems button on: when they are ready, the STEM button under the EQ in the Mixer view shows their knobs. The first track takes a little while, then the result is cached.")
         },
         {
             view: "none",
             targets: ["showDashboardButton"],
             title: tr("Chiavetta USB", "USB stick"),
-            text: tr("Collega una chiavetta: va bene sia una preparata con rekordbox (brani, griglie, cue e crate) sia una con solo file audio in cartelle (tutti i brani e le cartelle). Compare nella libreria sotto USB / rekordbox. Se non compare, apri il Dashboard, Libreria e USB, e usa Importa chiavetta USB. Senza root.", "Plug in a USB stick: one prepared with rekordbox (tracks, beat grids, cues and crates) or one with just audio files in folders (all tracks and folders) both work. It shows up in the library under USB / rekordbox. If it does not, open the Dashboard, Library & USB, and use Import USB drive. No root needed.")
+            // On a computer only the sticks with a rekordbox export are listed there
+            text: Qt.platform.os !== "android" ? tr("Collega una chiavetta preparata con rekordbox (brani, griglie, cue e crate): compare nella libreria sotto Rekordbox. I file di una chiavetta qualsiasi si trovano nella libreria sotto Computer.", "Plug in a USB stick prepared with rekordbox (tracks, beat grids, cues and crates): it shows up in the library under Rekordbox. The files of any other stick are in the library under Computer.") : tr("Collega una chiavetta: va bene sia una preparata con rekordbox (brani, griglie, cue e crate) sia una con solo file audio in cartelle (tutti i brani e le cartelle). Compare nella libreria sotto Rekordbox. Se non compare, apri il Dashboard, Libreria e USB, e usa Importa chiavetta USB. Senza root.", "Plug in a USB stick: one prepared with rekordbox (tracks, beat grids, cues and crates) or one with just audio files in folders (all tracks and folders) both work. It shows up in the library under Rekordbox. If it does not, open the Dashboard, Library & USB, and use Import USB drive. No root needed.")
         },
         {
             view: "none",
             targets: Qt.platform.os === "android" ? ["showDashboardButton"] : ["showPreferencesButton"],
-            title: tr("Sessione e schermo", "Session and screen"),
-            text: Qt.platform.os === "android" ? tr("Se Mixxx si chiude, riparte dove eri. Lo schermo si spegne dopo un po' di inattività (risparmio, OLED) e si risveglia toccando o muovendo la FLX4. Opzioni nel Dashboard, in Schermo e consumi.", "If Mixxx closes, it restarts where you were. The screen turns off after a while of inactivity (saves power, OLED) and wakes up when you touch it or move the FLX4. Options are in the Dashboard, under Display & power.") : tr("Se Mixxx si chiude, riparte dove eri. Lo schermo si spegne dopo un po' di inattività (risparmio, OLED) e si risveglia toccando o muovendo la FLX4. Opzioni in Impostazioni.", "If Mixxx closes, it restarts where you were. The screen turns off after a while of inactivity (saves power, OLED) and wakes up when you touch it or move the FLX4. Options are in Settings.")
+            title: tr("Scegli l'interfaccia", "Choose the interface"),
+            text: Qt.platform.os === "android" ? tr("Le interfacce hanno gli stessi comandi e cambiano solo l'aspetto: Uboros è l'originale, Club è familiare per chi viene da rekordbox, Stack per chi viene da Serato. Si cambia dal Dashboard, in Interfaccia, anche mentre suoni.", "The interfaces have the same controls and only change the look: Uboros is the original, Club is familiar if you come from rekordbox, Stack if you come from Serato. Change it in the Dashboard, under Interface, also while you play.") : tr("Le interfacce hanno gli stessi comandi e cambiano solo l'aspetto: Uboros è l'originale, Club è familiare per chi viene da rekordbox, Stack per chi viene da Serato. Si cambia in Impostazioni, Interfaccia.", "The interfaces have the same controls and only change the look: Uboros is the original, Club is familiar if you come from rekordbox, Stack if you come from Serato. Change it in Settings, Interface.")
+        },
+        {
+            view: "none",
+            targets: Qt.platform.os === "android" ? ["showDashboardButton"] : ["showPreferencesButton"],
+            // The decks reloaded after a crash and the black screen are on Android only
+            title: Qt.platform.os === "android" ? tr("Sessione e schermo", "Session and screen") : tr("Impostazioni", "Settings"),
+            text: Qt.platform.os === "android" ? tr("Se Ubøros DJ si chiude, riparte dove eri. Lo schermo si spegne dopo un po' di inattività (risparmio, OLED) e si risveglia toccando o muovendo la FLX4. Opzioni nel Dashboard, in Schermo e consumi.", "If Ubøros DJ closes, it restarts where you were. The screen turns off after a while of inactivity (saves power, OLED) and wakes up when you touch it or move the FLX4. Options are in the Dashboard, under Display & power.") : tr("L'ingranaggio apre le impostazioni: audio, controller, interfaccia e impostazioni rapide (volume normalizzato, crossfader, protezione burn-in). Tienilo premuto per la finestra con tutte le preferenze.", "The gear icon opens the settings: sound, controllers, interface and quick settings (normalized volume, crossfader, burn-in protection). Hold it down for the window with all the preferences.")
         },
         {
             view: "none",
             targets: Qt.platform.os === "android" ? ["helpButton", "showDashboardButton"] : ["helpButton", "showPreferencesButton"],
             title: tr("Pronto!", "You're ready"),
-            text: Qt.platform.os === "android" ? tr("Il tasto ? ti rimostra questo giro quando vuoi, sempre in alto accanto a Dashboard. Dal Dashboard trovi audio, controller, schermo, cache e aggiornamenti. Buon set!", "The ? button shows this tour again whenever you like, always at the top next to Dashboard. The Dashboard has audio, controllers, display, cache and update options. Have a good set!") : tr("Il tasto ? ti rimostra questo giro quando vuoi, sempre in alto accanto all'ingranaggio. Dall'ingranaggio trovi audio, schermo e cache. Buon set!", "The ? button shows this tour again whenever you like, always at the top next to the gear icon. The gear icon has audio, screen and cache options. Have a good set!")
+            text: Qt.platform.os === "android" ? tr("Il tasto ? ti rimostra questo giro quando vuoi, sempre in alto accanto a Dashboard. Dal Dashboard trovi audio, controller, schermo, cache e aggiornamenti. Buon set!", "The ? button shows this tour again whenever you like, always at the top next to Dashboard. The Dashboard has audio, controllers, display, cache and update options. Have a good set!") : tr("Il tasto ? ti rimostra questo giro quando vuoi, sempre in alto accanto all'ingranaggio. Buon set!", "The ? button shows this tour again whenever you like, always at the top next to the gear icon. Have a good set!")
         }
     ]
     readonly property bool last: step === steps.length - 1

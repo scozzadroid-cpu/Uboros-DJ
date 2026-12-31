@@ -1,9 +1,11 @@
+import "." as Skin
 import Mixxx 1.0 as Mixxx
 import QtQuick 2.12
 import "Theme"
 
-// Loop badge (left) and beat counter (right) of a deck, drawn over its
-// overview. The same as the ones of the minimized deck in Deck.qml (uboros),
+// Loop badge (left), countdown to the next cue and beat counter (right) of a
+// deck, drawn over its overview.
+// The same as the ones of the minimized deck in Deck.qml (uboros),
 // for the overview on the waveform (interface profiles Club and Stack, see
 // WaveformDisplay.qml): the size of this item is the one of the strip they
 // are drawn on, they are centered vertically.
@@ -11,10 +13,15 @@ Item {
     id: root
 
     required property string group
+    // Room taken from the left by something else on the same line (Stack: the pads;
+    // Club: the whole line)
+    property real takenLeft: 0
 
     // Active loop with its length in beats (MASTER, SYNC and KEY LOCK are
     // in the info bar)
     Row {
+        id: loopBadges
+
         anchors.left: parent.left
         anchors.leftMargin: 2
         anchors.verticalCenter: parent.verticalCenter
@@ -46,6 +53,19 @@ Item {
             text: "LOOP " + (loopSizeControl.value >= 1 ? Math.round(loopSizeControl.value) : "1/" + Math.round(1 / loopSizeControl.value))
             tint: "#4ee04e"
         }
+    }
+
+    // Bars and beats to the next saved cue, beside the beat counter; over it
+    // where the line has no room left
+    Skin.CueCountdownBadge {
+        readonly property real beside: beatCounter.visible ? beatCounter.x - 5 - width : root.width - 3 - width
+        readonly property bool fits: beside >= Math.max(root.takenLeft, loopBadges.x + loopBadges.width + 3)
+
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: fits ? 0 : -height - 2
+        group: root.group
+        track: root.deckPlayer ? root.deckPlayer.currentTrack : null
+        x: fits ? beside : root.width - 3 - width
     }
 
     // Beat counter, as on a DJ player: four boxes (beat in the bar) and

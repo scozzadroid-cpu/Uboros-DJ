@@ -11,6 +11,7 @@
 #include <QOpenGLFunctions>
 
 #include "util/logger.h"
+#include "util/androidexitreason.h"
 #include "util/useractivity.h"
 #include <QEvent>
 #include <algorithm>
@@ -48,40 +49,6 @@ const QString kScreenOffMinutesKey = QStringLiteral("ScreenOffMinutes");
 const QString kSkinGroup = QStringLiteral("[Skin]");
 const QString kInterfaceProfileKey = QStringLiteral("interface_profile");
 const QString kInterfaceProfileDefault = QStringLiteral("uboros");
-
-#ifdef __ANDROID__
-// ApplicationExitInfo.REASON_* of the previous run of this app, or -1.
-int readPreviousExitReason() {
-    QJniEnvironment env;
-    QJniObject activity = QNativeInterface::QAndroidApplication::context();
-    if (!activity.isValid()) {
-        return -1;
-    }
-    QJniObject service = activity.callObjectMethod("getSystemService",
-            "(Ljava/lang/String;)Ljava/lang/Object;",
-            QJniObject::fromString(QStringLiteral("activity")).object<jstring>());
-    int reason = -1;
-    if (service.isValid()) {
-        // The running process is not in the history yet: entry 0 is the last one
-        // that died.
-        QJniObject list = service.callObjectMethod("getHistoricalProcessExitReasons",
-                "(Ljava/lang/String;II)Ljava/util/List;",
-                activity.callObjectMethod<jstring>("getPackageName").object<jstring>(),
-                0,
-                1);
-        if (list.isValid() && !list.callMethod<jboolean>("isEmpty")) {
-            QJniObject info = list.callObjectMethod("get", "(I)Ljava/lang/Object;", 0);
-            if (info.isValid()) {
-                reason = info.callMethod<jint>("getReason");
-            }
-        }
-    }
-    if (env.checkAndClearExceptions()) {
-        return -1;
-    }
-    return reason;
-}
-#endif
 
 /// The interface profiles QML knows about
 bool isValidInterfaceProfile(const QString& profile) {
@@ -360,8 +327,16 @@ void QmlConfigProxy::setLogMaxOldFiles(int files) {
 int QmlConfigProxy::screenOffMinutes() const {
     // 5 minutes by default (22/11/2026): a screen that stays on with a still
     // interface can burn in on an OLED display. 0 = never, still the DJ's choice
-    // (it is saved as 0 when picked)
-    return std::max(0, m_pConfig->getValue(ConfigKey(kScreenGroup, kScreenOffMinutesKey), 5));
+    // (it is saved as 0 when picked). Never on a desktop: the option is not in its
+    // settings and only a click in the window would wake it
+#ifdef __ANDROID__
+    constexpr int kDefaultMinutes = 5;
+#else
+    constexpr int kDefaultMinutes = 0;
+#endif
+    return std::max(0,
+            m_pConfig->getValue(
+                    ConfigKey(kScreenGroup, kScreenOffMinutesKey), kDefaultMinutes));
 }
 
 void QmlConfigProxy::setScreenOffMinutes(int minutes) {
@@ -385,7 +360,7 @@ bool QmlConfigProxy::stageProfile() const {
 int QmlConfigProxy::lastExitReason() const {
 #ifdef __ANDROID__
     static const int reason = []() {
-        const int r = readPreviousExitReason();
+        const int r = mixxx::previousExitReason();
         kLogger.info() << "previous run ended with Android exit reason" << r;
         return r;
     }();

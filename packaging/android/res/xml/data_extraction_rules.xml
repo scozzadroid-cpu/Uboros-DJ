@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android copies to the Google backup and to a new phone: the library, the
+     settings and the user's own files. Not listed, so left out: the logs, the
+     waveforms and the stems (big, made again), the choice of the sound card
+     (belongs to the phone), the broadcast profiles (they may hold a password).
+     The settings may hold keys of plugins: the copy in the cloud is only made
+     when it is encrypted with the screen lock of the phone. -->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="file" path="mixxx.cfg" />
+        <include domain="file" path="mixxxdb.sqlite" />
+        <include domain="file" path="mixxxdb.sqlite-wal" />
+        <include domain="file" path="effects.xml" />
+        <include domain="file" path="effects" />
+        <include domain="file" path="samplers.xml" />
+        <include domain="file" path="controllers" />
+        <include domain="file" path="Custom.kbd.cfg" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="mixxx.cfg" />
+        <include domain="file" path="mixxxdb.sqlite" />
+        <include domain="file" path="mixxxdb.sqlite-wal" />
+        <include domain="file" path="effects.xml" />
+        <include domain="file" path="effects" />
+        <include domain="file" path="samplers.xml" />
+        <include domain="file" path="controllers" />
+        <include domain="file" path="Custom.kbd.cfg" />
+    </device-transfer>
+</data-extraction-rules>

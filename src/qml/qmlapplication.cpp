@@ -90,6 +90,18 @@ void hideSystemBars(QJniObject& window) {
     }
 }
 
+// "Do Not Disturb" while the app runs: at the start and when the switch changes
+void startDoNotDisturb(bool enabled) {
+    QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (activity.isValid()) {
+        QJniObject::callStaticMethod<void>("org/mixxx/DoNotDisturb",
+                "start",
+                "(Landroid/app/Activity;Z)V",
+                activity.object(),
+                static_cast<jboolean>(enabled));
+    }
+}
+
 // Preferred refresh rate of the main window (WindowManager.LayoutParams)
 void setWindowRefreshRate(float hz) {
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread([hz]() {
@@ -582,6 +594,7 @@ QmlApplication::QmlApplication(
                    << "- falling back to the default devices";
         m_pSavedSoundConfig = std::make_unique<SoundManagerConfig>(pSoundManager->getConfig());
         m_soundFallback = true;
+        m_soundFallbackSaves = pSoundManager->userConfigSaves();
         SoundManagerConfig fallbackConfig = *m_pSavedSoundConfig;
         fallbackConfig.loadDefaults(pSoundManager.get(), SoundManagerConfig::DEVICES);
         const bool persist = false;
@@ -803,6 +816,21 @@ QmlApplication::QmlApplication(
             m_pCoreServices->getPlayerManager(), m_pCoreServices->getLibrary());
     m_pRecordingRemote = std::make_unique<AndroidRecordingRemote>(
             m_pCoreServices->getSettings());
+    // "Do Not Disturb" while the app runs (default on): notification sounds
+    // must not end up in the mix
+    const ConfigKey dndKey(QStringLiteral("[Config]"), QStringLiteral("android_dnd"));
+    m_pDndEnabled = std::make_unique<ControlPushButton>(dndKey, false, 1.0);
+    m_pDndEnabled->setButtonMode(mixxx::control::ButtonMode::Toggle);
+    m_pDndEnabled->set(m_pCoreServices->getSettings()->getValue(dndKey, true) ? 1.0 : 0.0);
+    connect(m_pDndEnabled.get(),
+            &ControlObject::valueChanged,
+            this,
+            [this, dndKey](double value) {
+                const bool enabled = value > 0.0;
+                m_pCoreServices->getSettings()->setValue(dndKey, enabled);
+                m_pCoreServices->getSettings()->save();
+                startDoNotDisturb(enabled);
+            });
 #endif
     m_pDeckPrefs = std::make_unique<QmlDeckPrefsProxy>(m_pCoreServices->getSettings(), this);
     // Performance mode: always starts off (the control is created by
@@ -916,31 +944,20 @@ QmlApplication::QmlApplication(
         }
     }
 
-    // "Do Not Disturb" while Mixxx runs ([Config],android_dnd, default on):
-    // notification sounds must not end up in the mix.
-    const bool dndEnabled = m_pCoreServices->getSettings()->getValue(
-            ConfigKey(QStringLiteral("[Config]"), QStringLiteral("android_dnd")),
-            true);
+    startDoNotDisturb(m_pDndEnabled->toBool());
     QJniObject activity = QNativeInterface::QAndroidApplication::context();
     if (activity.isValid()) {
-        QJniObject::callStaticMethod<void>("org/mixxx/DoNotDisturb",
-                "start",
-                "(Landroid/app/Activity;Z)V",
-                activity.object(),
-                static_cast<jboolean>(dndEnabled));
         QJniObject::callStaticMethod<void>("org/mixxx/PlaybackGuard",
                 "start",
                 "(Landroid/app/Activity;)V",
                 activity.object());
     }
-    if (dndEnabled) {
-        // Do Not Disturb stays while a deck plays, also with the screen off
-        watchDecksForDnd(static_cast<int>(PlayerManager::numDecks()));
-        connect(m_pCoreServices->getPlayerManager().get(),
-                &PlayerManager::numberOfDecksChanged,
-                this,
-                &QmlApplication::watchDecksForDnd);
-    }
+    // Do Not Disturb stays while a deck plays, also with the screen off
+    watchDecksForDnd(static_cast<int>(PlayerManager::numDecks()));
+    connect(m_pCoreServices->getPlayerManager().get(),
+            &PlayerManager::numberOfDecksChanged,
+            this,
+            &QmlApplication::watchDecksForDnd);
 #endif
 
     m_pCoreServices->getControllerManager()->setUpDevices();
@@ -1059,6 +1076,9 @@ QmlApplication::~QmlApplication() {
     QmlDlgPreferencesProxy::s_pInstance.reset();
     m_visualsManager.reset();
     m_pAppEngine.reset();
+#ifdef __ANDROID__
+    m_pDndEnabled.reset();
+#endif
     m_pStemLock.reset();
     m_pStemResetNotice.reset();
     m_pStemMode.reset();
@@ -1095,6 +1115,11 @@ void QmlApplication::tryRestoreSoundConfig() {
     }
     auto pSoundManager = m_pCoreServices->getSoundManager();
     if (!pSoundManager) {
+        return;
+    }
+    if (pSoundManager->userConfigSaves() != m_soundFallbackSaves) {
+        // The user chose an output in the settings after the start: that one stays
+        m_soundFallback = false;
         return;
     }
     // The device list was made before the device was plugged in

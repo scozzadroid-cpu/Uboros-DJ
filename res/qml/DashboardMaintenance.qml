@@ -17,6 +17,7 @@ ColumnLayout {
     readonly property bool needsInfo: page === "analysis" || page === "library" || page === "stems"
 
     property var info: ({})
+    signal showAbout
     signal showTutorial
     readonly property var options: Mixxx.Analysis.options
     // Destructive actions ask for a second tap within a few seconds
@@ -524,6 +525,25 @@ ColumnLayout {
                 Mixxx.Config.screenOffMinutes = choices[(index + 1) % choices.length];
             }
         }
+
+        // ----------------------------------------------------------- Notifications
+        SectionTitle {
+            text: root.updIt ? "Notifiche" : qsTr("Notifications")
+        }
+        Mixxx.ControlProxy {
+            id: doNotDisturb
+
+            group: "[Config]"
+            key: "android_dnd"
+        }
+        Skin.DashboardToggle {
+            Layout.fillWidth: true
+            on: doNotDisturb.value > 0
+            subtitle: root.updIt ? "Mentre usi l'app o un deck suona il telefono è in Non disturbare, così i suoni delle notifiche non finiscono nel mix. Quando esci torna com'era. Android chiede una volta il permesso" : qsTr("While you use the app or a deck plays the phone is in Do Not Disturb, so the notification sounds do not end up in the mix. When you leave it goes back as it was. Android asks for the permission once")
+            title: root.updIt ? "Non disturbare" : qsTr("Do not disturb")
+
+            onSwitched: value => doNotDisturb.value = value ? 1 : 0
+        }
         }
     }
 
@@ -555,8 +575,8 @@ ColumnLayout {
             Layout.fillWidth: true
             enabled: false
             opacity: 0.5
-            subtitle: qsTr("Separating tracks into stems on the phone is in development")
-            title: qsTr("Prepare stems for tracks")
+            subtitle: root.updIt ? "Non c'è ancora: per ora gli stem si fanno per i brani che sono sui deck" : qsTr("Not there yet: for now the stems are made for the tracks on the decks")
+            title: root.updIt ? "Prepara gli stem di tanti brani" : qsTr("Prepare the stems of many tracks")
         }
         // Stems kept next to the tracks (StemStore) and the files left behind
         Mixxx.ControlProxy {
@@ -802,6 +822,13 @@ ColumnLayout {
                 Mixxx.Config.tutorialDone = false;
                 root.showTutorial();
             }
+        }
+        Skin.DashboardAction {
+            Layout.fillWidth: true
+            subtitle: root.updIt ? "La licenza, il codice sorgente e il software di altri che c'è nell'app" : qsTr("The licence, the source code and the software of others inside the app")
+            title: root.updIt ? "Informazioni e licenze" : qsTr("About and licences")
+
+            onClicked: root.showAbout()
         }
 
         // ----------------------------------------------------------------- Updates

@@ -6,8 +6,9 @@ import QtQuick.Layouts
 import "Theme"
 
 // The settings that are changed most, as switches that show their state: at the top
-// of the Dashboard (PortraitDashboard.qml) and in the panel that drops from the
-// toolbar of the DJ view (QuickSettingsPanel.qml). Each tile writes the same setting
+// of the Dashboard (PortraitDashboard.qml), in the panel that drops from the
+// toolbar of the DJ view (QuickSettingsPanel.qml) and, on the desktop, as a section
+// of the Settings (Settings/Quick.qml). Each tile writes the same setting
 // as its page in the Dashboard, so the two never disagree.
 GridLayout {
     id: root
@@ -47,6 +48,8 @@ GridLayout {
         property string stateText
         property string title
 
+        // As high as the tallest one of its row
+        Layout.fillHeight: true
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         implicitHeight: Math.max(64, labels.implicitHeight + 2 * Theme.spacingL)
@@ -95,7 +98,13 @@ GridLayout {
                 elide: Text.ElideRight
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
+                maximumLineCount: 2
                 text: tile.stateText
+                wrapMode: Text.WordWrap
+            }
+            // Takes the room left in a taller row
+            Item {
+                Layout.fillHeight: true
             }
         }
     }
@@ -118,6 +127,7 @@ GridLayout {
         on: liveStems.value > 0
         stateText: root.onOff(on)
         title: root.tr("Live stems", "Stem dal vivo")
+        visible: Qt.platform.os === "android"
 
         onClicked: liveStems.value = on ? 0 : 1
     }
@@ -134,6 +144,7 @@ GridLayout {
         on: Mixxx.Config.screenOffMinutes > 0
         stateText: on ? root.tr("after %1 min idle", "dopo %1 min fermo").arg(Mixxx.Config.screenOffMinutes) : root.tr("never", "mai")
         title: root.tr("Screen off", "Schermo spento")
+        visible: Qt.platform.os === "android"
 
         onClicked: {
             const index = choices.indexOf(Mixxx.Config.screenOffMinutes);
@@ -142,7 +153,7 @@ GridLayout {
     }
     Tile {
         on: Mixxx.Config.crossfaderOffAtStart
-        stateText: on ? root.tr("Off at start (SMART FADER turns it on)", "Off at start (SMART FADER turns it on)") : root.tr("On at start", "On at start")
+        stateText: on ? root.tr("Off at start (SMART FADER turns it on)", "Spento fino a SMART FADER") : root.tr("On at start", "Acceso all'avvio")
         title: "Crossfader"
 
         onClicked: Mixxx.Config.crossfaderOffAtStart = !Mixxx.Config.crossfaderOffAtStart

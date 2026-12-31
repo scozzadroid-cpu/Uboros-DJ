@@ -102,6 +102,10 @@ Item {
         }
     }
     readonly property real padsHeight: padsStrip.wanted
+    // Height of the minimized deck without the pads strip: measured on the info bar, so the
+    // row cannot cut its chips again when the bar changes height
+    readonly property real minimizedHeight: infoBar.anchors.topMargin + infoBar.height + 2
+            + (root.overviewOnWave ? 0 : miniOverview.anchors.topMargin + miniOverview.height)
 
     // Minimized (e.g. on a phone): a thin overview of the whole track under
     // the info bar, with the play position, the cues and the loops, as on
@@ -133,6 +137,8 @@ Item {
         // Active loop with its length in beats (MASTER, SYNC and KEY LOCK are
         // in the info bar)
         Row {
+            id: loopBadges
+
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.margins: 2
@@ -164,6 +170,18 @@ Item {
                 text: "LOOP " + (loopSizeControl.value >= 1 ? Math.round(loopSizeControl.value) : "1/" + Math.round(1 / loopSizeControl.value))
                 tint: "#4ee04e"
             }
+        }
+
+        // Bars and beats to the next saved cue, beside the beat counter; under it
+        // where the line has no room left
+        Skin.CueCountdownBadge {
+            readonly property real beside: beatCounter.visible ? beatCounter.x - 5 - width : miniOverview.width - 3 - width
+            readonly property bool fits: beside >= loopBadges.x + loopBadges.width + 3
+
+            group: root.group
+            track: root.deckPlayer ? root.deckPlayer.currentTrack : null
+            x: fits ? beside : miniOverview.width - 3 - width
+            y: fits ? 2 : 14
         }
 
         // Beat counter, as on a DJ player: four boxes (beat in the bar) and

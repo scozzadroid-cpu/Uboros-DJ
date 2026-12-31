@@ -74,6 +74,13 @@ EngineDeck::EngineDeck(
 
     m_pStemCount = std::make_unique<ControlObject>(ConfigKey(getGroup(), "stem_count"));
     m_pStemCount->setReadOnly();
+#ifndef __STEM_SEPARATION__
+    m_pStemsReady = std::make_unique<ControlObject>(ConfigKey(getGroup(), "stems_ready"));
+    m_pStemsReady->setReadOnly();
+    m_pStemProgress = std::make_unique<ControlObject>(ConfigKey(getGroup(), "stem_progress"));
+    m_pStemProgress->setReadOnly();
+    m_pStemProgress->forceSet(-1);
+#endif
 
     m_stemGain.reserve(mixxx::kMaxSupportedStems);
     m_stemMute.reserve(mixxx::kMaxSupportedStems);
@@ -112,8 +119,14 @@ void EngineDeck::slotTrackLoaded(TrackPointer pNewTrack,
     if (pNewTrack) {
         int stemCount = pNewTrack->getStemInfo().size();
         m_pStemCount->forceSet(stemCount);
+#ifndef __STEM_SEPARATION__
+        m_pStemsReady->forceSet(stemCount > 0 ? 1 : 0);
+#endif
     } else {
         m_pStemCount->forceSet(0);
+#ifndef __STEM_SEPARATION__
+        m_pStemsReady->forceSet(0);
+#endif
     }
 }
 #endif

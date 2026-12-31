@@ -1450,6 +1450,8 @@ bool Track::setStemInfosWhileLocked(QList<StemInfo> stemInfos) {
 void Track::setStemInfos(QList<StemInfo> stemInfos) {
     auto locked = lockMutex(&m_qMutex);
     setStemInfosWhileLocked(std::move(stemInfos));
+    locked.unlock();
+    emit stemsUpdated();
 }
 
 bool Track::importPendingStemInfosWhileLocked() {

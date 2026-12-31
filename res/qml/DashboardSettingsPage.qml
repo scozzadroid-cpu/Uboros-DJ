@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Mixxx 1.0 as Mixxx
 import "." as Skin
@@ -17,9 +18,27 @@ Item {
     readonly property var tabs: pageItem && pageItem.tabs ? pageItem.tabs : []
     readonly property int selectedIndex: pageItem && pageItem.selectedIndex !== undefined ? pageItem.selectedIndex : 0
 
-    ColumnLayout {
+    // With the phone held sideways the blocks above the page can fill the screen: everything
+    // scrolls then, and the page keeps a height it can be used in. The buttons act on the
+    // click: a finger that scrolls must not change the volume
+    Flickable {
+        id: flick
+
         anchors.fill: parent
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        contentHeight: column.height
+        contentWidth: width
+
+        ScrollIndicator.vertical: ScrollIndicator {
+        }
+
+    ColumnLayout {
+        id: column
+
+        height: Math.max(flick.height, implicitHeight)
         spacing: 6
+        width: flick.width
 
         // Tabs of the page (e.g. engine / delays), as buttons that fit a phone
         Flow {
@@ -40,7 +59,7 @@ Item {
                     implicitWidth: Math.max(96, label.implicitWidth + 28)
                     text: modelData
 
-                    onPressed: root.pageItem.selectedIndex = index
+                    onClicked: root.pageItem.selectedIndex = index
 
                     Text {
                         id: label
@@ -50,6 +69,10 @@ Item {
                     }
                 }
             }
+        }
+        Skin.BluetoothController {
+            Layout.fillWidth: true
+            visible: root.section === "Controller" && Mixxx.BluetoothMidi.supported
         }
         // DDJ-FLX4: SMART CFX as a switch (the mapping has no settings of its own)
         Skin.DashboardToggle {
@@ -132,7 +155,7 @@ Item {
                 onSwitched: value => bluetoothMain.value = value ? 1 : 0
             }
             // State and fine tuning of the headphone delay
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: Theme.spacingXL
                 Layout.rightMargin: Theme.spacingXL
@@ -158,42 +181,99 @@ Item {
                     }
                     wrapMode: Text.WordWrap
                 }
-                Skin.Button {
-                    activeColor: Theme.white
-                    implicitHeight: 40
-                    implicitWidth: 56
-                    text: "−10"
+                // On their own line: beside the text they left it a few words wide
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
                     visible: bluetoothActive.value > 0
 
-                    onPressed: bluetoothBlock.nudge(-10)
-                }
-                Skin.Button {
-                    activeColor: Theme.white
-                    implicitHeight: 40
-                    implicitWidth: 56
-                    text: "+10"
-                    visible: bluetoothActive.value > 0
+                    Skin.Button {
+                        activeColor: Theme.white
+                        implicitHeight: 40
+                        implicitWidth: 56
+                        text: "−10"
 
-                    onPressed: bluetoothBlock.nudge(10)
-                }
-                Skin.Button {
-                    activeColor: Theme.white
-                    implicitHeight: 40
-                    implicitWidth: 84
-                    text: bluetoothBlock.italian ? "MISURA" : qsTr("MEASURE")
-                    visible: bluetoothActive.value > 0
-
-                    // 0 then 1: a change is what starts a measurement
-                    onPressed: {
-                        bluetoothAuto.value = 0;
-                        bluetoothAuto.value = 1;
+                        onClicked: bluetoothBlock.nudge(-10)
                     }
+                    Skin.Button {
+                        activeColor: Theme.white
+                        implicitHeight: 40
+                        implicitWidth: 56
+                        text: "+10"
+
+                        onClicked: bluetoothBlock.nudge(10)
+                    }
+                    Skin.Button {
+                        activeColor: Theme.white
+                        implicitHeight: 40
+                        implicitWidth: 84
+                        text: bluetoothBlock.italian ? "MISURA" : qsTr("MEASURE")
+
+                        // 0 then 1: a change is what starts a measurement
+                        onClicked: {
+                            bluetoothAuto.value = 0;
+                            bluetoothAuto.value = 1;
+                        }
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+            // Volume of the main on the speaker: the MASTER LEVEL knob of the controller
+            // works on the controller's own output only
+            RowLayout {
+                id: bluetoothVolume
+
+                // Up to 100% (parameter 0.5 = 0 dB), never louder than the mix
+                readonly property int percent: Math.round(Math.min(1, mainGain.parameter * 2) * 100)
+
+                function change(step) {
+                    mainGain.parameter = Math.max(0, Math.min(100, percent + step)) / 200;
+                }
+
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingXL
+                Layout.rightMargin: Theme.spacingXL
+                spacing: 8
+                visible: bluetoothActive.value > 0
+
+                Mixxx.ControlProxy {
+                    id: mainGain
+
+                    group: "[Master]"
+                    key: "gain"
+                }
+                Text {
+                    Layout.fillWidth: true
+                    color: Theme.textSecondaryColor
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSmall
+                    text: (bluetoothBlock.italian ? "Volume del master sulla cassa: " : "Main volume on the speaker: ") + bluetoothVolume.percent + "%"
+                    wrapMode: Text.WordWrap
+                }
+                Skin.Button {
+                    activeColor: Theme.white
+                    implicitHeight: 40
+                    implicitWidth: 56
+                    text: "−5"
+
+                    onClicked: bluetoothVolume.change(-5)
+                }
+                Skin.Button {
+                    activeColor: Theme.white
+                    implicitHeight: 40
+                    implicitWidth: 56
+                    text: "+5"
+
+                    onClicked: bluetoothVolume.change(5)
                 }
             }
         }
         Mixxx.SettingParameterManager {
             Layout.fillHeight: true
             Layout.fillWidth: true
+            Layout.minimumHeight: 240
 
             Loader {
                 id: loader
@@ -202,5 +282,6 @@ Item {
                 source: "Settings/" + root.section + ".qml"
             }
         }
+    }
     }
 }

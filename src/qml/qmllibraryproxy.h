@@ -53,11 +53,21 @@ class QmlLibraryProxy : public QObject {
     /// The playlists a track can be added to (the user's own, not the hidden ones):
     /// [{id, name}] in the order of their names ("Add to playlists", 17/12/2026)
     Q_INVOKABLE QVariantList playlists() const;
+    /// True when the playlist holds the track already
+    Q_INVOKABLE bool isInPlaylist(const mixxx::qml::QmlTrackProxy* track, int playlistId) const;
     /// Adds the track at the end of the playlist. False when the playlist holds it already
     /// or on a failure
     Q_INVOKABLE bool addToPlaylist(const mixxx::qml::QmlTrackProxy* track, int playlistId) const;
     /// A new playlist (the name gets a number when it is taken): its id, -1 on a failure
     Q_INVOKABLE int createPlaylist(const QString& name) const;
+
+    /// Android: a song sent by another app, copied to `path` (empty = it could not be
+    /// copied), goes to the library and to the end of the playlist "Requests"
+    void addRequest(const QString& path);
+
+  signals:
+    void requestAdded(const QString& title);
+    void requestFailed();
 
   private:
     struct DriveState {

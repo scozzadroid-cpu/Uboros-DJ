@@ -117,8 +117,11 @@ ReaderStatusUpdate CachingReaderWorker::processReadRequest(
                 // the same frame: this is about the content, not the
                 // storage. Accept that the decodable audio ends here, so the
                 // tail is not re-opened again and again (from BiteDJ).
+                // The audio before this chunk stays readable.
                 if (m_pAudioSource->shrinkReadableFrameIndexRange(
-                            bufferedFrameIndexRange)) {
+                            mixxx::IndexRange::between(
+                                    m_pAudioSource->frameIndexMin(),
+                                    bufferedFrameIndexRange.end()))) {
                     chunkFrameIndexRange = intersect(
                             chunkFrameIndexRange, m_pAudioSource->frameIndexRange());
                 }
@@ -304,6 +307,7 @@ void CachingReaderWorker::loadTrack(const TrackPointer& pTrack) {
 
     mixxx::AudioSource::OpenParams config;
     config.setChannelCount(m_maxSupportedChannel);
+    bool playsSidecar = false;
 #ifdef __STEM__
     config.setStemMask(stemMask);
 #endif
@@ -347,6 +351,7 @@ void CachingReaderWorker::loadTrack(const TrackPointer& pTrack) {
             if (m_pAudioSource) {
                 kLogger.info() << m_group << "Playing the stems of" << sidecar;
                 m_openAudioSource = openSidecar;
+                playsSidecar = true;
             } else {
                 kLogger.warning() << m_group << "Failed to open stem sidecar" << sidecar;
                 pTrack->setStemInfos({});
@@ -490,9 +495,11 @@ void CachingReaderWorker::loadTrack(const TrackPointer& pTrack) {
 
     // This code is a workaround until we have found a better solution to
     // verify and correct offsets.
+    // Not for the stems of a sidecar: encoded again, at another gain.
+    m_firstSoundFrameToVerify = mixxx::audio::FramePos();
     CuePointer pN60dBSound =
             pTrack->findCueByType(mixxx::CueType::N60dBSound);
-    if (pN60dBSound) {
+    if (pN60dBSound && !playsSidecar) {
         m_firstSoundFrameToVerify = pN60dBSound->getPosition();
     }
 

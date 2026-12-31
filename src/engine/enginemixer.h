@@ -33,8 +33,9 @@ class EngineTalkoverDucking;
 class EngineDelay;
 
 // The number of channels to pre-allocate in various structures in the
-// engine. Prevents memory allocation in EngineMixer::addChannel.
-static constexpr int kPreallocatedChannels = 64;
+// engine. Prevents memory allocation in EngineMixer::addChannel, which would move
+// the arrays under the running engine: room for the decks, 64 samplers and the inputs.
+static constexpr int kPreallocatedChannels = 128;
 
 class EngineMixer : public QObject, public AudioSource {
     Q_OBJECT
@@ -272,6 +273,9 @@ class EngineMixer : public QObject, public AudioSource {
 
     // List of channels added to the engine.
     QVarLengthArray<std::unique_ptr<ChannelInfo>, kPreallocatedChannels> m_channels;
+    // How many of them the engine may use: goes up when a channel is complete, as
+    // channels are added while the audio callback already runs.
+    std::atomic<int> m_channelsReady{0};
 
     // The previous gain of each channel for each mixing output (main,
     // headphone, talkover).

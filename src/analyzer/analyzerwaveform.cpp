@@ -48,7 +48,7 @@ bool AnalyzerWaveform::initialize(const AnalyzerTrack& track,
     }
 
     // If we don't need to calculate the waveform/wavesummary, skip.
-    if (!shouldAnalyze(track.getTrack())) {
+    if (!shouldAnalyze(track.getTrack(), channelCount)) {
         return false;
     }
 
@@ -99,13 +99,20 @@ bool AnalyzerWaveform::initialize(const AnalyzerTrack& track,
     return true;
 }
 
-bool AnalyzerWaveform::shouldAnalyze(TrackPointer pTrack) const {
+bool AnalyzerWaveform::shouldAnalyze(
+        TrackPointer pTrack, mixxx::audio::ChannelCount channelCount) const {
     ConstWaveformPointer pTrackWaveform = pTrack->getWaveform();
     ConstWaveformPointer pTrackWaveformSummary = pTrack->getWaveformSummary();
     ConstWaveformPointer pLoadedTrackWaveform;
     ConstWaveformPointer pLoadedTrackWaveformSummary;
 #ifdef __STEM__
-    bool isStemTrack = !pTrack->getStemInfo().isEmpty();
+    // Instant stems and sidecars: the track has stem infos, but what is analyzed is the
+    // stereo file. Its waveform never has stems, so asking for them again would make it
+    // new at every load
+    const bool isStemTrack = !pTrack->getStemInfo().isEmpty() &&
+            channelCount > mixxx::kAnalysisChannels;
+#else
+    Q_UNUSED(channelCount);
 #endif
 
     TrackId trackId = pTrack->getId();

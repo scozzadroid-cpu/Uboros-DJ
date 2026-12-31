@@ -55,6 +55,10 @@ namespace {
 
 const QString kAppGroup = QStringLiteral("[App]");
 const QString kSoundManagerGroup = QStringLiteral("[SoundManager]");
+const ConfigKey kMainGainKey(QStringLiteral("[Master]"), QStringLiteral("gain"));
+#ifdef __ANDROID__
+const ConfigKey kBluetoothMainGainKey(kSoundManagerGroup, QStringLiteral("bluetooth_main_gain"));
+#endif
 
 #ifdef __ANDROID__
 // Names of the Bluetooth outputs registered by the last device scan
@@ -69,6 +73,12 @@ QSet<QString>& bluetoothOutputNames() {
 bool fakeBluetoothSpeaker() {
     char value[PROP_VALUE_MAX] = {};
     return __system_property_get("debug.uboros.fakebt", value) > 0 && value[0] == '1';
+}
+
+bool recordingAllowed() {
+    return QtAndroidPrivate::checkPermission(
+                   QStringLiteral("android.permission.RECORD_AUDIO"))
+                   .result() == QtAndroidPrivate::Authorized;
 }
 
 // AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, TYPE_BLE_HEADSET, TYPE_BLE_SPEAKER
@@ -254,6 +264,7 @@ SoundManager::SoundManager(UserSettingsPointer pConfig,
             false,
             true,
             0.0);
+    m_bluetoothMainGain = m_pConfig->getValue(kBluetoothMainGainKey, 1.0);
     m_pHeadDelay = std::make_unique<PollingControlProxy>(
             ConfigKey(QStringLiteral("[Master]"), QStringLiteral("headDelay")));
     connect(m_pBluetoothMain.get(),
@@ -824,8 +835,18 @@ SoundDeviceStatus SoundManager::setupDevicesWith(const SoundManagerConfig& confi
         pDevice->clearInputs();
         pDevice->clearOutputs();
         m_pErrorDevice = pDevice;
-        const auto inputs = config.getInputs().values(pDevice->getDeviceId());
-        for (const auto& in : inputs) {
+        auto inputs = config.getInputs().values(pDevice->getDeviceId());
+#ifdef __ANDROID__
+        if (!inputs.isEmpty() && !recordingAllowed()) {
+            // Without the permission the stream of the input cannot be opened,
+            // and the output would fail with it: play without the input
+            qWarning() << "RECORD_AUDIO not granted: the inputs of"
+                       << pDevice->getDisplayName() << "stay closed";
+            inputs.clear();
+            devicesNotFound.remove(pDevice->getDeviceId());
+        }
+#endif
+        for (const auto& in : std::as_const(inputs)) {
             mode.isInput = true;
             // TODO(bkgood) look into allocating this with the frames per
             // buffer value from SMConfig
@@ -974,7 +995,7 @@ SoundDeviceStatus SoundManager::setupDevicesWith(const SoundManagerConfig& confi
         m_pBluetoothClockDevice = pBluetoothMain && pNewMainClockRef != pBluetoothMain
                 ? pNewMainClockRef
                 : SoundDevicePointer();
-        m_pBluetoothActive->set(pBluetoothMain ? 1 : 0);
+        setBluetoothActive(!pBluetoothMain.isNull());
         updateBluetoothDelay(!pBluetoothMain.isNull());
         if (pBluetoothMain) {
             qInfo() << "Main output on the Bluetooth speaker"
@@ -1022,7 +1043,7 @@ closeAndError:
 #ifdef __ANDROID__
     m_pBluetoothMainDevice.clear();
     m_pBluetoothClockDevice.clear();
-    m_pBluetoothActive->set(0);
+    setBluetoothActive(false);
 #endif
     return status;
 }
@@ -1059,6 +1080,23 @@ QString SoundManager::getLastErrorMessage(SoundDeviceStatus status) const {
     return error;
 }
 
+void SoundManager::setBluetoothActive(bool active) {
+    if (active == m_pBluetoothActive->toBool()) {
+        return;
+    }
+    // The MASTER LEVEL of a DJ controller works on its own sound card: on the
+    // Bluetooth speaker the main volume is [Master],gain (Dashboard, Audio). It holds
+    // only there: back on the controller the main is whole again, and a speaker that
+    // drops for a moment comes back as loud as it was
+    if (active) {
+        ControlObject::set(kMainGainKey, m_bluetoothMainGain);
+    } else {
+        m_bluetoothMainGain = ControlObject::get(kMainGainKey);
+        ControlObject::set(kMainGainKey, 1.0);
+    }
+    m_pBluetoothActive->set(active ? 1 : 0);
+}
+
 SoundManagerConfig SoundManager::getConfig() const {
     return m_config;
 }
@@ -1082,12 +1120,24 @@ SoundDeviceStatus SoundManager::setConfig(const SoundManagerConfig& config, bool
     if (status == SoundDeviceStatus::Ok && persist) {
         m_config.writeToDisk();
         m_userConfig = m_config;
+        ++m_userConfigSaves;
         m_inFallback = false;
     }
     return status;
 }
 
 void SoundManager::checkAudioHealth() {
+#ifdef __ANDROID__
+    // The main volume on the speaker is kept for the next start. Looked at here and not at
+    // every change: a mapped knob moves it in many small steps
+    if (m_pBluetoothActive->toBool()) {
+        const double gain = ControlObject::get(kMainGainKey);
+        if (gain != m_bluetoothMainGain) {
+            m_bluetoothMainGain = gain;
+            saveBluetoothSettings();
+        }
+    }
+#endif
     bool anyOpen = false;
     bool dead = false;
     for (const auto& pDevice : std::as_const(m_devices)) {
@@ -1189,10 +1239,15 @@ void SoundManager::reopenDevices() {
             m_reopenRetries = 0;
             return;
         }
-        // A replugged USB device may need a moment before it can be opened
-        if (m_reopenRetries < 3) {
+        // A replugged USB device may need a moment before it can be opened. After the
+        // first quick tries it is tried again at longer and longer intervals: every try
+        // stops the default output for a moment, but giving up would leave the music
+        // on the phone speaker until the next replug
+        constexpr int kRetryMillis[] = {1500, 1500, 1500, 5000, 10000, 20000, 40000, 60000};
+        if (m_reopenRetries < static_cast<int>(std::size(kRetryMillis))) {
+            const int retryMillis = kRetryMillis[m_reopenRetries];
             ++m_reopenRetries;
-            QTimer::singleShot(std::chrono::milliseconds(1500), this, [this]() {
+            QTimer::singleShot(std::chrono::milliseconds(retryMillis), this, [this]() {
                 if (m_inFallback) {
                     reopenDevices();
                 }
@@ -1365,6 +1420,7 @@ void SoundManager::saveBluetoothSettings() {
     for (const ControlObject* pControl : controls) {
         m_pConfig->set(pControl->getKey(), ConfigValue(QString::number(pControl->get())));
     }
+    m_pConfig->setValue(kBluetoothMainGainKey, m_bluetoothMainGain);
     m_pConfig->set(ConfigKey(QStringLiteral("[Master]"), QStringLiteral("headDelay")),
             ConfigValue(QString::number(m_pHeadDelay->get())));
     m_pConfig->save();

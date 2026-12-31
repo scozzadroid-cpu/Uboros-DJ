@@ -29,7 +29,7 @@ Item {
                 target: root
                 // Info bar + the thin track overview (see Deck.qml); Club:
                 // the info bar only (the overview is under the waveform)
-                implicitHeight: (root.overviewOnWave ? 66 : 97) + root.padsExtra
+                implicitHeight: leftDeck.minimizedHeight + root.padsExtra
             }
 
             AnchorChanges {

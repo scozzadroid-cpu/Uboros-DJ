@@ -101,6 +101,12 @@ class EngineDeck : public EngineChannel, public AudioDestination {
     // Stem buffer used to retrieve all the channel to mix together
     mixxx::SampleBuffer m_stemBuffer;
     std::unique_ptr<ControlObject> m_pStemCount;
+#ifndef __STEM_SEPARATION__
+    // Without StemSeparationService (desktop builds) the deck itself tells the
+    // interface and the mappings that the stems of a stem file are ready
+    std::unique_ptr<ControlObject> m_pStemsReady;
+    std::unique_ptr<ControlObject> m_pStemProgress;
+#endif
     std::vector<std::unique_ptr<ControlPotmeter>> m_stemGain;
     std::vector<std::unique_ptr<ControlPushButton>> m_stemMute;
     bool m_stemClonedState;

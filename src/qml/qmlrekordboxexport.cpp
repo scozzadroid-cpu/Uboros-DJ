@@ -4,11 +4,17 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QSaveFile>
 #include <QSqlQuery>
+#include <QStorageInfo>
+#include <QThread>
 #include <QUrl>
 #include <QXmlStreamWriter>
+#include <QtConcurrentRun>
 #include <cmath>
 
+#include "control/controlobject.h"
 #include "library/library.h"
 #include "library/trackcollection.h"
 #include "library/trackcollectionmanager.h"
@@ -46,10 +52,58 @@ Rgb hotcueColor(int index) {
             {195, 175, 4}, {222, 68, 207}, {16, 177, 118}, {180, 50, 50}, {0, 180, 220}};
     return palette[index % 8];
 }
+
+// The same audio file, without reading all of it: size, start, middle and end
+bool sameContent(const QString& a, const QString& b) {
+    QFile fileA(a);
+    QFile fileB(b);
+    if (!fileA.open(QIODevice::ReadOnly) || !fileB.open(QIODevice::ReadOnly) ||
+            fileA.size() != fileB.size()) {
+        return false;
+    }
+    constexpr qint64 kBlock = 65536;
+    const qint64 size = fileA.size();
+    for (const qint64 position : {qint64(0), size / 2, std::max(qint64(0), size - kBlock)}) {
+        if (!fileA.seek(position) || !fileB.seek(position) ||
+                fileA.read(kBlock) != fileB.read(kBlock)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Never half a file under the final name: a stick pulled out leaves a ".part"
+bool copyWhole(const QString& from, const QString& to) {
+    const QString part = to + QStringLiteral(".part");
+    QFile::remove(part);
+    if (QFile::copy(from, part) && QFileInfo(part).size() == QFileInfo(from).size()) {
+        QFile::remove(to);
+        if (QFile::rename(part, to)) {
+            return true;
+        }
+    }
+    QFile::remove(part);
+    return false;
+}
+
+bool anyDeckPlays() {
+    for (int deck = 1; deck <= 4; ++deck) {
+        const ConfigKey key(QStringLiteral("[Channel%1]").arg(deck), QStringLiteral("play"));
+        if (ControlObject::exists(key) && ControlObject::get(key) > 0) {
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 QmlRekordboxExport::QmlRekordboxExport(QObject* parent)
         : QObject(parent) {
+}
+
+QmlRekordboxExport::~QmlRekordboxExport() {
+    m_cancel = true;
+    m_copy.waitForFinished();
 }
 
 QmlRekordboxExport* QmlRekordboxExport::create(QQmlEngine* pQmlEngine, QJSEngine*) {
@@ -60,8 +114,9 @@ QmlRekordboxExport* QmlRekordboxExport::create(QQmlEngine* pQmlEngine, QJSEngine
     return new QmlRekordboxExport(pQmlEngine);
 }
 
-void QmlRekordboxExport::setStatus(const QString& status) {
+void QmlRekordboxExport::setStatus(const QString& status, bool failed) {
     m_status = status;
+    m_failed = failed;
     kLogger.info() << status;
     emit statusChanged(status);
 }
@@ -83,33 +138,32 @@ QStringList QmlRekordboxExport::setNames() const {
     return names;
 }
 
-int QmlRekordboxExport::exportXml(
-        const QString& destination, bool copyFiles, const QString& setName) {
+void QmlRekordboxExport::finish(const QString& status, bool failed) {
+    setStatus(status, failed);
+    m_busy = false;
+    emit busyChanged(false);
+}
+
+void QmlRekordboxExport::exportXml(
+        const QString& destination, bool copyAudio, const QString& setName) {
     if (m_busy) {
-        return 0;
+        return;
     }
     m_busy = true;
     emit busyChanged(true);
-    int exported = 0;
-    auto finish = [&]() {
-        m_busy = false;
-        emit busyChanged(false);
-        return exported;
-    };
 
     QDir dest(destination);
     if (!dest.mkpath(QStringLiteral("."))) {
-        setStatus(tr("Cannot create %1").arg(destination));
-        return finish();
+        finish(tr("Cannot create %1").arg(destination));
+        return;
     }
     const QString contentsDir = dest.filePath(QStringLiteral("Contents"));
-    if (copyFiles) {
-        dest.mkpath(QStringLiteral("Contents"));
+    if (copyAudio && !dest.mkpath(QStringLiteral("Contents"))) {
+        finish(tr("Cannot create %1").arg(contentsDir));
+        return;
     }
 
     QSqlDatabase db = libraryDatabase();
-    TrackCollectionManager* pCollection = mixxx::qml::QmlLibraryProxy::get()->trackCollectionManager();
-
     // Tracks to export: a crate, a playlist or everything
     QString where = QStringLiteral("l.mixxx_deleted=0");
     QSqlQuery sel(db);
@@ -129,25 +183,10 @@ int QmlRekordboxExport::exportXml(
         sel.bindValue(QStringLiteral(":n"), setName);
     }
     if (!sel.exec()) {
-        setStatus(tr("Library query failed: %1").arg(sel.lastError().text()));
-        return finish();
+        finish(tr("Library query failed: %1").arg(sel.lastError().text()));
+        return;
     }
 
-    QFile file(dest.filePath(QStringLiteral("rekordbox.xml")));
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        setStatus(tr("Cannot write %1").arg(file.fileName()));
-        return finish();
-    }
-
-    // Collect first (the XML needs Entries before the tracks)
-    struct Row {
-        int id;
-        QString artist, title, album, genre, year, number, comment, key, added, path;
-        double duration, bpm;
-        int bitrate, samplerate, rating, plays;
-        qint64 size;
-        QString outPath;
-    };
     QList<Row> rows;
     while (sel.next()) {
         Row r;
@@ -174,6 +213,107 @@ int QmlRekordboxExport::exportXml(
         }
     }
 
+    const QString xmlPath = dest.filePath(QStringLiteral("rekordbox.xml"));
+    if (!copyAudio) {
+        for (Row& r : rows) {
+            r.outPath = r.path;
+        }
+        writeXml(xmlPath, setName, CopyResult{rows, 0});
+        return;
+    }
+    setStatus(tr("Copying %1 tracks").arg(rows.size()));
+    m_copy = QtConcurrent::run([this, rows, contentsDir, xmlPath, setName]() {
+        CopyResult copied = copyFiles(rows, contentsDir);
+        if (m_cancel) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+                this,
+                [this, xmlPath, setName, copied]() { writeXml(xmlPath, setName, copied); },
+                Qt::QueuedConnection);
+    });
+}
+
+QmlRekordboxExport::CopyResult QmlRekordboxExport::copyFiles(
+        QList<Row> rows, const QString& contentsDir) {
+    const auto report = [this](const QString& status) {
+        QMetaObject::invokeMethod(
+                this, [this, status]() { setStatus(status); }, Qt::QueuedConnection);
+    };
+    const QDir contents(contentsDir);
+    // Lower case: FAT and exFAT do not tell "a.mp3" from "A.mp3"
+    QHash<QString, QString> sourceOfName;
+    int failed = 0;
+    int done = 0;
+    for (Row& r : rows) {
+        bool waited = false;
+        while (!m_cancel && anyDeckPlays()) {
+            // The music comes first: also the drive may be the one that plays
+            if (!waited) {
+                report(tr("The copy goes on when the decks stop (%1 of %2 done)")
+                                .arg(done)
+                                .arg(rows.size()));
+                waited = true;
+            }
+            QThread::msleep(500);
+        }
+        if (m_cancel) {
+            break;
+        }
+        if (waited || done % 5 == 0) {
+            report(tr("Copying %1 / %2").arg(done + 1).arg(rows.size()));
+        }
+        ++done;
+
+        // The file keeps its name, unless another track of this export (or something
+        // else that is already in the folder) has it: then the track id is added
+        const QFileInfo source(r.path);
+        QString name = source.fileName();
+        QString outPath = contents.filePath(name);
+        const QString owner = sourceOfName.value(name.toLower());
+        if ((!owner.isEmpty() && owner != r.path) ||
+                (owner.isEmpty() && QFileInfo::exists(outPath) &&
+                        !sameContent(r.path, outPath))) {
+            const QString suffix = source.suffix();
+            name = QStringLiteral("%1 (%2)%3")
+                           .arg(source.completeBaseName())
+                           .arg(r.id)
+                           .arg(suffix.isEmpty() ? QString() : QLatin1Char('.') + suffix);
+            outPath = contents.filePath(name);
+        }
+        if (!QFileInfo::exists(outPath) || !sameContent(r.path, outPath)) {
+            const qint64 available = QStorageInfo(contentsDir).bytesAvailable();
+            if ((available >= 0 && available < source.size()) || !copyWhole(r.path, outPath)) {
+                kLogger.warning() << "copy failed" << r.path << "to" << outPath << "free bytes"
+                                  << available;
+                ++failed;
+                continue;
+            }
+        }
+        sourceOfName.insert(name.toLower(), r.path);
+        r.outPath = outPath;
+    }
+    return CopyResult{rows, failed};
+}
+
+void QmlRekordboxExport::writeXml(
+        const QString& xmlPath, const QString& setName, CopyResult copied) {
+    const QList<Row>& rows = copied.rows;
+    // The old file stays until the new one is complete
+    QSaveFile file(xmlPath);
+    file.setDirectWriteFallback(true);
+    if (!file.open(QIODevice::WriteOnly)) {
+        finish(tr("Cannot write %1").arg(xmlPath));
+        return;
+    }
+    QSqlDatabase db = libraryDatabase();
+    TrackCollectionManager* pCollection =
+            mixxx::qml::QmlLibraryProxy::get()->trackCollectionManager();
+    int entries = 0;
+    for (const Row& r : rows) {
+        entries += r.outPath.isEmpty() ? 0 : 1;
+    }
+
     QXmlStreamWriter xml(&file);
     xml.setAutoFormatting(true);
     xml.writeStartDocument(QStringLiteral("1.0"), true);
@@ -185,23 +325,15 @@ int QmlRekordboxExport::exportXml(
     xml.writeAttribute(QStringLiteral("Company"), QStringLiteral("Mixxx"));
     xml.writeEndElement();
     xml.writeStartElement(QStringLiteral("COLLECTION"));
-    xml.writeAttribute(QStringLiteral("Entries"), QString::number(rows.size()));
+    xml.writeAttribute(QStringLiteral("Entries"), QString::number(entries));
 
     QSqlQuery cues(db);
     cues.prepare(QStringLiteral("SELECT type, position, length, hotcue, label FROM cues "
                                 "WHERE track_id=:t ORDER BY position"));
-    int done = 0;
-    for (Row& r : rows) {
-        if (++done % 25 == 0) {
-            setStatus(tr("Exporting %1 / %2").arg(done).arg(rows.size()));
-        }
-        QString outPath = r.path;
-        if (copyFiles) {
-            outPath = QDir(contentsDir).filePath(QFileInfo(r.path).fileName());
-            if (!QFileInfo::exists(outPath) && !QFile::copy(r.path, outPath)) {
-                kLogger.warning() << "copy failed" << r.path;
-                continue;
-            }
+    int exported = 0;
+    for (const Row& r : rows) {
+        if (r.outPath.isEmpty()) {
+            continue;
         }
         xml.writeStartElement(QStringLiteral("TRACK"));
         xml.writeAttribute(QStringLiteral("TrackID"), QString::number(r.id));
@@ -224,7 +356,7 @@ int QmlRekordboxExport::exportXml(
         // Mixxx 0..5 stars -> rekordbox 0..255
         xml.writeAttribute(QStringLiteral("Rating"), QString::number(qBound(0, r.rating, 5) * 51));
         xml.writeAttribute(QStringLiteral("Tonality"), r.key);
-        xml.writeAttribute(QStringLiteral("Location"), locationUrl(outPath));
+        xml.writeAttribute(QStringLiteral("Location"), locationUrl(r.outPath));
 
         // Beat grid: first beat and tempo (constant grid)
         double firstBeatSec = 0.0;
@@ -283,7 +415,6 @@ int QmlRekordboxExport::exportXml(
             }
         }
         xml.writeEndElement(); // TRACK
-        r.outPath = outPath;
         ++exported;
     }
     xml.writeEndElement(); // COLLECTION
@@ -352,8 +483,13 @@ int QmlRekordboxExport::exportXml(
     xml.writeEndElement(); // PLAYLISTS
     xml.writeEndElement(); // DJ_PLAYLISTS
     xml.writeEndDocument();
-    file.close();
-
-    setStatus(tr("%1 tracks exported to %2").arg(exported).arg(file.fileName()));
-    return finish();
+    if (xml.hasError() || !file.commit()) {
+        finish(tr("Writing %1 failed: %2").arg(xmlPath, file.errorString()));
+        return;
+    }
+    QString status = tr("%1 tracks exported to %2").arg(exported).arg(xmlPath);
+    if (copied.failed > 0) {
+        status += tr(" - %1 could NOT be copied (drive full or removed?)").arg(copied.failed);
+    }
+    finish(status, copied.failed > 0);
 }

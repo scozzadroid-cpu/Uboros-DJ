@@ -20,6 +20,9 @@ AbstractButton {
     property bool flat: false
     property color flatActiveColor: Theme.stageBlue
     property int flatFontPixelSize: 12
+    // Smaller for a text of two lines (IntroOutroButton)
+    property int labelPixelSize: Theme.buttonFontPixelSize
+    property real labelLineHeight: 1
     // Color of the text, or of an icon drawn over the button (main.qml toolbar)
     readonly property color foregroundColor: root.flat ? (root.pressed || root.active ? Theme.white : Theme.stageLabel) : (root.pressed ? root.pressedColor : (root.active ? root.activeColor : root.normalColor))
     // Toolbar buttons (white active color) fill with the accent color, the
@@ -81,7 +84,8 @@ AbstractButton {
             font.capitalization: Font.AllUppercase
             font.family: Theme.fontFamily
             font.letterSpacing: root.flat ? 0.5 : Theme.capsLetterSpacing
-            font.pixelSize: root.flat ? root.flatFontPixelSize : Theme.buttonFontPixelSize
+            font.pixelSize: root.flat ? root.flatFontPixelSize : root.labelPixelSize
+            lineHeight: root.labelLineHeight
             horizontalAlignment: Text.AlignHCenter
             text: root.text
             verticalAlignment: Text.AlignVCenter

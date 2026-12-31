@@ -22,7 +22,19 @@ Rectangle {
     color: Theme.isStage ? Theme.stageRow : Theme.backgroundColor
 
     Component.onCompleted: {
-        root.showSource(root.model.index(0, 0))
+        root.showSource(root.startIndex())
+    }
+
+    // The source shown at the start and the one the cursor starts from: the whole library.
+    // Not the first row, the USB drives come before it (SourceTree.qml)
+    function startIndex() {
+        const label = qsTr("All...");
+        for (let row = 0; row < root.model.rowCount(); ++row) {
+            const index = root.model.index(row, 0);
+            if (root.model.data(index, Qt.DisplayRole) === label)
+                return index;
+        }
+        return root.model.index(0, 0);
     }
 
     // Path of the source whose tracks are shown, e.g. "Rekordbox > Playlists
@@ -68,7 +80,9 @@ Rectangle {
     // USB drives (rekordbox or plain, plugged in or imported): listed only when
     // there is one. Android only, where they are looked for every few seconds;
     // elsewhere the search starts when the entry is opened.
-    readonly property string usbLabel: qsTr("USB / rekordbox")
+    // The name comes from the library (RekordboxFeature: "Rekordbox", "(loading) Rekordbox"),
+    // not from the label in SourceTree.qml
+    readonly property string usbLabel: "Rekordbox"
 
     function isRowHidden(row) {
         if (row < 0 || row >= featureView.rows)
@@ -82,7 +96,7 @@ Rectangle {
             return true;
         if (label === root.clubOnlyLabel)
             return !Theme.isClub;
-        if (label === root.usbLabel)
+        if (String(label).endsWith(root.usbLabel))
             return Qt.platform.os === "android" && !root.model.hasChildren(index);
         return root.hideWhenEmpty.indexOf(label) >= 0 && !root.model.hasChildren(index);
     }
@@ -101,7 +115,7 @@ Rectangle {
         Qt.inputMethod.hide();
         let row = root.currentViewRow();
         if (row < 0) {
-            row = 0;
+            row = Math.max(0, featureView.rowAtIndex(root.startIndex()));
         } else {
             // Step over the hidden (empty) entries
             const step = offset > 0 ? 1 : -1;
@@ -188,10 +202,20 @@ Rectangle {
     }
 
     onControllerFocusChanged: {
+        if (!root.controllerFocus)
+            return;
         // Start from the source whose tracks are shown
-        if (root.controllerFocus && root.currentViewRow() < 0) {
-            featureSelection.setCurrentIndex(featureView.index(0, 0), ItemSelectionModel.ClearAndSelect | ItemSelectionModel.Rows);
-        }
+        if (root.currentViewRow() < 0)
+            featureSelection.setCurrentIndex(root.startIndex(), ItemSelectionModel.ClearAndSelect | ItemSelectionModel.Rows);
+        // The cursor must be on the screen when it comes here from the track list: the
+        // sources may have been scrolled away from it
+        Qt.callLater(root.showCursor);
+    }
+
+    function showCursor() {
+        const row = root.currentViewRow();
+        if (root.controllerFocus && row >= 0)
+            featureView.positionViewAtRow(row, TableView.Contain);
     }
 
     // The same press also reaches Control.qml (track list -> sidebar): both

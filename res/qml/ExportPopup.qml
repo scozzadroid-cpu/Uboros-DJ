@@ -23,7 +23,7 @@ Popup {
     padding: 16
 
     onAboutToShow: {
-        setChooser.model = ["(whole library)"].concat(Mixxx.RekordboxExport.setNames());
+        setChooser.model = [qsTr("(whole library)")].concat(Mixxx.RekordboxExport.setNames());
         if (folderField.text === "")
             folderField.text = defaultFolder();
     }
@@ -42,27 +42,27 @@ Popup {
             color: Theme.white
             font.bold: true
             font.pixelSize: 18
-            text: "Export library (rekordbox)"
+            text: qsTr("Export library (rekordbox)")
         }
         Text {
             Layout.fillWidth: true
             color: Theme.textMutedColor
             font.pixelSize: 12
-            text: "Writes rekordbox.xml with tracks, beat grid, hot cues, loops, crates and playlists. In rekordbox: File > Library > Import, then export to the USB stick for CDJ/XDJ."
+            text: qsTr("Writes rekordbox.xml with tracks, beat grid, hot cues, loops, crates and playlists. In rekordbox: File > Library > Import, then export to the USB stick for CDJ/XDJ.")
             wrapMode: Text.WordWrap
         }
         Text {
             color: Theme.white
-            text: "What to export"
+            text: qsTr("What to export")
         }
         Skin.ComboBox {
             id: setChooser
             Layout.fillWidth: true
-            model: ["(whole library)"]
+            model: [qsTr("(whole library)")]
         }
         Text {
             color: Theme.white
-            text: "Folder (a USB stick path works too)"
+            text: qsTr("Folder (a USB stick path works too)")
         }
         TextField {
             id: folderField
@@ -77,11 +77,11 @@ Popup {
             activeColor: Theme.green
             checkable: true
             checked: true
-            text: "Copy the audio files too (Contents folder)"
+            text: qsTr("Copy the audio files too (Contents folder)")
         }
         Text {
             Layout.fillWidth: true
-            color: "#a6e36b"
+            color: Mixxx.RekordboxExport.failed ? Theme.errorColor : Theme.white
             text: Mixxx.RekordboxExport.status
             visible: text !== ""
             wrapMode: Text.WordWrap
@@ -94,14 +94,14 @@ Popup {
             }
             Skin.Button {
                 activeColor: Theme.white
-                text: "Close"
+                text: qsTr("Close")
 
                 onClicked: root.close()
             }
             Skin.Button {
                 activeColor: Theme.green
                 enabled: !Mixxx.RekordboxExport.busy
-                text: Mixxx.RekordboxExport.busy ? "Exporting..." : "Export"
+                text: Mixxx.RekordboxExport.busy ? qsTr("Exporting...") : qsTr("Export")
 
                 onClicked: Mixxx.RekordboxExport.exportXml(folderField.text,
                         copyBox.checked,

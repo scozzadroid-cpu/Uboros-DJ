@@ -720,6 +720,26 @@
                     <fourteen-bit-lsb/>
                 </options>
             </control>
+            <control>
+                <description>MASTER LEVEL - rotate - Main volume on a Bluetooth speaker (elsewhere the knob works on the sound card of the controller)</description>
+                <group>[Master]</group>
+                <key>PioneerDDJFLX4.masterLevelMSB</key>
+                <status>0xB6</status>
+                <midino>0x08</midino>
+                <options>
+                    <Script-Binding/>
+                </options>
+            </control>
+            <control>
+                <description>MASTER LEVEL - rotate - Main volume on a Bluetooth speaker (elsewhere the knob works on the sound card of the controller)</description>
+                <group>[Master]</group>
+                <key>PioneerDDJFLX4.masterLevelLSB</key>
+                <status>0xB6</status>
+                <midino>0x28</midino>
+                <options>
+                    <Script-Binding/>
+                </options>
+            </control>
 
             <control>
                 <description>CHANNELFADER - slider</description>
@@ -3841,7 +3861,7 @@
                 <group>[Channel1]</group>
                 <key>cue_indicator</key>
                 <status>0x90</status>
-                <midino>0x47</midino>
+                <midino>0x48</midino>
                 <on>0x7F</on>
                 <minimum>0.5</minimum>
             </output>
@@ -3849,7 +3869,7 @@
                 <group>[Channel2]</group>
                 <key>cue_indicator</key>
                 <status>0x91</status>
-                <midino>0x47</midino>
+                <midino>0x48</midino>
                 <on>0x7F</on>
                 <minimum>0.5</minimum>
             </output>

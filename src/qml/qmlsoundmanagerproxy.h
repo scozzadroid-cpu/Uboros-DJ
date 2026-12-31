@@ -168,6 +168,8 @@ class QmlSoundManagerProxy : public QObject {
     void committed(const QString& error = {});
 
   private:
+    void applyConfig();
+
     static inline std::shared_ptr<SoundManager> s_pSoundManager;
 
     PollingControlProxy m_keylockEngine;
@@ -175,6 +177,8 @@ class QmlSoundManagerProxy : public QObject {
     std::shared_ptr<SoundManager> m_pSoundManager;
     SoundManagerConfig m_config;
     QAtomicInt m_commitInProgress;
+    // Android: the DJ chose an input but refused the microphone permission
+    bool m_inputRefused{false};
 };
 
 } // namespace qml

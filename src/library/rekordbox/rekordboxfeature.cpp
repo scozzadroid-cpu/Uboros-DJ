@@ -9,6 +9,7 @@
 #include <QMutexLocker>
 #include <algorithm>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 #include <QtConcurrentRun>
 
@@ -1339,10 +1340,12 @@ QString scanPlainDevice(QSqlDatabase& database,
 // starting this thread (activateChild): a concurrent QVariant copy and
 // destruction, which crashed with "Scudo ERROR: invalid chunk state".
 // deviceItem is only used to append the playlist children (upstream design).
-QString parseDeviceDB(mixxx::DbConnectionPoolPtr dbConnectionPool,
+// useExport false: the drive is listed as if it had no rekordbox export.
+QString readDevice(mixxx::DbConnectionPoolPtr dbConnectionPool,
         TreeItem* deviceItem,
         const QString& device,
-        const QString& devicePath) {
+        const QString& devicePath,
+        bool useExport) {
 
     qDebug() << "parseDeviceDB device: " << device << " devicePath: " << devicePath;
 
@@ -1352,7 +1355,7 @@ QString parseDeviceDB(mixxx::DbConnectionPoolPtr dbConnectionPool,
     setLoadFingerprint(devicePath, QString());
 
     QString dbPath = devicePath + QStringLiteral("/") + kPdbPath;
-    const bool plainDevice = !QFile(dbPath).exists();
+    const bool plainDevice = !useExport || !QFile(dbPath).exists();
 
     // The pooler limits the lifetime all thread-local connections,
     // that should be closed immediately before exiting this function.
@@ -1448,16 +1451,25 @@ QString parseDeviceDB(mixxx::DbConnectionPoolPtr dbConnectionPool,
 
     bool folderOrPlaylistFound = false;
 
+    // A damaged file can have a list of pages that goes round in circles
+    const qint64 maxPages =
+            QFileInfo(dbPath).size() / std::max<qint64>(1, rekordboxDB.len_page()) + 1;
+
     for (int tableOrderIndex = 0; tableOrderIndex < totalTables; tableOrderIndex++) {
         for (const auto& table : *rekordboxDB.tables()) {
             if (table->type() == tableOrder[tableOrderIndex]) {
                 uint16_t lastIndex = table->last_page()->index();
                 rekordbox_pdb_t::page_ref_t* currentRef = table->first_page();
+                qint64 pagesRead = 0;
 
                 while (true) {
+                    if (++pagesRead > maxPages) {
+                        throw std::runtime_error("endless list of pages");
+                    }
                     rekordbox_pdb_t::page_t* page = currentRef->body();
 
-                    if (page->is_data_page()) {
+                    // The rows are of the type of their page (static_cast below)
+                    if (page->is_data_page() && page->type() == table->type()) {
                         for (const auto& rowgroup : *page->row_groups()) {
                             for (const auto& rowRef : *rowgroup->rows()) {
                                 if (rowRef->present()) {
@@ -1594,6 +1606,29 @@ QString parseDeviceDB(mixxx::DbConnectionPoolPtr dbConnectionPool,
     return devicePath;
 }
 
+QString parseDeviceDB(mixxx::DbConnectionPoolPtr dbConnectionPool,
+        TreeItem* deviceItem,
+        const QString& device,
+        const QString& devicePath) {
+    try {
+        return readDevice(dbConnectionPool, deviceItem, device, devicePath, true);
+    } catch (const std::exception& e) {
+        // The parser throws on a damaged or cut off export.pdb (a drive pulled out while
+        // it was written)
+        qWarning() << "The rekordbox export of" << devicePath << "cannot be read:" << e.what();
+    } catch (...) {
+        // Android: libMNN.so carries its own C++ runtime, so the exceptions of the
+        // standard library (a read past the end of the file) are not a std::exception here
+        qWarning() << "The rekordbox export of" << devicePath << "cannot be read";
+    }
+    if (!QFileInfo::exists(devicePath + QStringLiteral("/") + kPdbPath)) {
+        // Unplugged while it was read
+        return QString();
+    }
+    qWarning() << "Listing the audio files of" << devicePath << "instead";
+    return readDevice(dbConnectionPool, deviceItem, device, devicePath, false);
+}
+
 void buildPlaylistTree(
         QSqlDatabase& database,
         TreeItem* parent,
@@ -1604,10 +1639,10 @@ void buildPlaylistTree(
         QMap<uint32_t, QMap<uint32_t, uint32_t>>& playlistTrackMap,
         const QString& playlistPath,
         const QString& device) {
-    for (uint32_t childIndex = 0;
-            childIndex < (uint32_t)playlistTreeMap[parentID].size();
-            childIndex++) {
-        uint32_t childID = playlistTreeMap[parentID][childIndex];
+    // Only the entries that exist, not every index up to the last one: in a damaged
+    // export an index can be any 32-bit number. take(): a folder inside itself ends here.
+    const QMap<uint32_t, uint32_t> children = playlistTreeMap.take(parentID);
+    for (const uint32_t childID : children) {
         if (childID == 0) {
             continue;
         }
@@ -1658,10 +1693,13 @@ void buildPlaylistTree(
 
         if (playlistTrackMap.contains(childID)) {
             // Add playlist tracks for children
-            for (uint32_t trackIndex = 1; trackIndex <=
-                    static_cast<uint32_t>(playlistTrackMap[childID].size());
-                    trackIndex++) {
-                uint32_t rbTrackID = playlistTrackMap[childID][trackIndex];
+            const QMap<uint32_t, uint32_t> tracks = playlistTrackMap.value(childID);
+            for (auto it = tracks.constBegin(); it != tracks.constEnd(); ++it) {
+                const uint32_t trackIndex = it.key();
+                const uint32_t rbTrackID = it.value();
+                if (trackIndex == 0) {
+                    continue;
+                }
 
                 int trackID = -1;
                 QSqlQuery finderQuery(database);
@@ -2945,6 +2983,16 @@ void RekordboxFeature::refreshLibraryModels() {
 void RekordboxFeature::activate() {
     qDebug() << "RekordboxFeature::activate()";
 
+    if (m_devicesFuture.isRunning() || m_tracksFuture.isRunning()) {
+        // A drive is being read (its thread adds the playlists to the tree) or looked
+        // for: a new search now could take that drive out of the tree under it. The
+        // automatic search goes on by itself afterwards
+        emit enableCoverArtDisplay(true);
+        emit switchToView("REKORDBOXHOME");
+        emit disableSearch();
+        return;
+    }
+
     // Let a worker thread do the XML parsing
     m_devicesFuture = QtConcurrent::run(findRekordboxDevices);
     m_devicesFutureWatcher.setFuture(m_devicesFuture);
@@ -2983,6 +3031,13 @@ void RekordboxFeature::activateChild(const QModelIndex& index) {
 
     if (doParseDeviceDB) {
         qDebug() << "Parse Rekordbox Device DB: " << playlist;
+
+        if (m_devicesFuture.isRunning() || m_tracksFuture.isRunning()) {
+            // One drive at a time; this one is still to be read (its data stay as they
+            // are): the automatic search reads it next, or another tap
+            qInfo() << "Another drive is being read, not now:" << playlist;
+            return;
+        }
 
         // Let a worker thread do the XML parsing
         m_backgroundLoad = false;
@@ -3246,10 +3301,12 @@ void RekordboxFeature::onTracksFound() {
         devicePlaylist = m_tracksFuture.result();
     } catch (const std::exception& e) {
         qWarning() << "Failed to load Rekordbox database:" << e.what();
+        m_backgroundLoad = false;
         setBusyText(QString());
         return;
     } catch (...) {
         qWarning() << "Failed to load Rekordbox database";
+        m_backgroundLoad = false;
         setBusyText(QString());
         return;
     }

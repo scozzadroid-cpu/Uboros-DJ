@@ -1,6 +1,7 @@
 package org.mixxx;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Application;
 import android.app.NotificationManager;
 import android.content.Context;
@@ -11,7 +12,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
-import android.widget.Toast;
+
+import java.util.Locale;
 
 /**
  * Turns "Do Not Disturb" on while Mixxx is in the foreground or a deck plays,
@@ -28,7 +30,8 @@ import android.widget.Toast;
  *   why DND is restored as soon as Mixxx is in the background and silent. Killed
  *   while a deck plays there, DND stays on until the next start.)
  * - Needs the "Do Not Disturb access" granted by the user in the system
- *   settings: the settings page is opened once, with an explanation.
+ *   settings: asked once, with an explanation (again when the option is turned
+ *   off and on).
  */
 public class DoNotDisturb {
     private static final String TAG = "MixxxDnd";
@@ -42,10 +45,11 @@ public class DoNotDisturb {
 
     private static boolean sInstalled = false;
     // Main thread only
+    private static boolean sEnabled = false;
     private static boolean sStopped = false;
     private static boolean sPlaying = false;
 
-    /** Called once from native code at startup. */
+    /** Called from native code at startup and when the option changes. */
     public static void start(final Activity activity, final boolean enabled) {
         if (activity == null) {
             return;
@@ -55,32 +59,28 @@ public class DoNotDisturb {
 
     private static void install(final Activity activity, boolean enabled) {
         final Context context = activity.getApplicationContext();
-        // Left over by a previous run that was killed
+        sEnabled = enabled;
+        // Left over by a previous run that was killed, or turned off now
         restore(context);
-        if (!enabled || sInstalled) {
+        if (!enabled) {
+            prefs(context).edit().remove(KEY_ASKED).apply();
             return;
         }
-        sInstalled = true;
 
         if (!hasAccess(context)) {
             SharedPreferences prefs = prefs(context);
             if (!prefs.getBoolean(KEY_ASKED, false)) {
                 prefs.edit().putBoolean(KEY_ASKED, true).apply();
-                Toast.makeText(context,
-                        "Mixxx: allow \"Do Not Disturb\" access so that notifications "
-                                + "stay silent while you play",
-                        Toast.LENGTH_LONG).show();
-                try {
-                    activity.startActivity(new Intent(
-                            Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
-                } catch (Exception e) {
-                    Log.w(TAG, "Cannot open the DND access settings: " + e);
-                }
+                askForAccess(activity);
             }
         } else {
             enable(context);
         }
 
+        if (sInstalled) {
+            return;
+        }
+        sInstalled = true;
         activity.getApplication().registerActivityLifecycleCallbacks(
                 new Application.ActivityLifecycleCallbacks() {
                     @Override
@@ -127,6 +127,31 @@ public class DoNotDisturb {
                 });
     }
 
+    private static void askForAccess(final Activity activity) {
+        if (activity.isFinishing()) {
+            return;
+        }
+        final boolean it = Locale.getDefault().getLanguage().equals("it");
+        new AlertDialog.Builder(activity)
+                .setTitle(it ? "Notifiche in silenzio" : "Silent notifications")
+                .setMessage(it ? "Ubøros DJ può accendere \"Non disturbare\" mentre è aperto, così "
+                                        + "i suoni delle notifiche non finiscono nel mix. Nella "
+                                        + "prossima schermata consenti l'accesso a Ubøros DJ."
+                               : "Ubøros DJ can turn \"Do Not Disturb\" on while it is open, so that "
+                                        + "the sounds of the notifications stay out of the mix. On "
+                                        + "the next screen allow the access for Ubøros DJ.")
+                .setPositiveButton(it ? "Continua" : "Continue", (dialog, which) -> {
+                    try {
+                        activity.startActivity(new Intent(
+                                Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+                    } catch (Exception e) {
+                        Log.w(TAG, "Cannot open the DND access settings: " + e);
+                    }
+                })
+                .setNegativeButton(it ? "Non ora" : "Not now", null)
+                .show();
+    }
+
     /** Called from native code: whether any deck plays now. */
     public static void setPlaying(final Context context, final boolean playing) {
         if (context == null) {
@@ -164,7 +189,7 @@ public class DoNotDisturb {
     }
 
     private static synchronized void enable(Context context) {
-        if (!hasAccess(context)) {
+        if (!sEnabled || !hasAccess(context)) {
             return;
         }
         SharedPreferences prefs = prefs(context);

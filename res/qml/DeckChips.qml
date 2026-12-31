@@ -9,7 +9,7 @@ import "Library/Harmony.js" as Harmony
 // and time left top right, loop and beat counter at the bottom). A reduced
 // DeckInfoBar: the same data and formats, no cover, no marquee; MASTER, SYNC,
 // MT and the stem mode of the SMART CFX are kept because the deck row, where
-// they are shown, is not in this view. Nothing here takes mouse events.
+// they are shown, is not in this view. Only the key and the time take taps.
 Item {
     id: root
 
@@ -245,24 +245,34 @@ Item {
             Text {
                 id: timeText
 
-                // Remaining time as on a DJ player; red in the last 30 s of a
-                // playing track
+                // Remaining time as on a DJ player, or the time played (a tap on
+                // it); red in the last 30 s of a playing track
                 readonly property real remaining: Math.max(0, durationControl.value * (1 - playPositionControl.value))
                 readonly property bool ending: playControl.value > 0 && durationControl.value > 0 && remaining < 30
 
                 anchors.verticalCenter: parent.verticalCenter
                 visible: durationControl.value > 0
                 text: {
-                    const seconds = Math.floor(remaining);
+                    const seconds = Math.floor(Theme.timeElapsed ? Math.max(0, durationControl.value * playPositionControl.value) : remaining);
                     const minutes = Math.floor(seconds / 60);
                     const rest = seconds % 60;
-                    return "-" + minutes + ":" + (rest < 10 ? "0" : "") + rest;
+                    return (Theme.timeElapsed ? "" : "-") + minutes + ":" + (rest < 10 ? "0" : "") + rest;
                 }
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
                 font.weight: Theme.weightLabel
                 font.features: Theme.numericFeatures
                 color: ending ? "#ff3030" : Theme.white
+
+                // Time left / time played, on all decks. The area ends where the one of
+                // the key pill starts, and grows to the edge of the waveform instead
+                MouseArea {
+                    anchors.bottomMargin: -10
+                    anchors.fill: parent
+                    anchors.rightMargin: -11
+                    anchors.topMargin: -5
+                    onClicked: Theme.timeElapsed = !Theme.timeElapsed
+                }
             }
         }
     }
@@ -275,12 +285,15 @@ Item {
         anchors.bottomMargin: 3
         height: 16
         group: root.group
+        takenLeft: pads.visible ? pads.x + pads.width + 4 : 0
     }
 
     // Pad mode of the controller at the bottom, after the loop badge: hot cue
     // A-H (colors) and the beat loop sizes; the other modes show their name
     // only. Nothing until the controller reports its pad mode.
     Skin.DeckPads {
+        id: pads
+
         anchors.left: parent.left
         anchors.leftMargin: 64
         anchors.bottom: parent.bottom
@@ -465,7 +478,7 @@ Item {
 
         group: root.group
         key: "playposition"
-        // Android: playposition changes on every audio callback; feeds only the remaining-time text.
+        // Android: playposition changes on every audio callback; feeds only the time text.
         // Hidden (screen asleep, other view): at most once a second; caught up as soon as shown
         updateInterval: !timeText.visible ? 1000 : (Qt.platform.os === "android" ? 100 : 0)
     }

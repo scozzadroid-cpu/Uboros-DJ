@@ -2,9 +2,20 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QIODevice>
 #include <QTextStream>
 #include <QtDebug>
+
+#ifdef Q_OS_UNIX
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#endif
 
 #include "util/cmdlineargs.h"
 #include "util/color/rgbcolor.h"
@@ -14,6 +25,8 @@
 // TODO(rryan): Move to a utility file.
 namespace {
 const QString kTempFilenameExtension = QStringLiteral(".tmp");
+// The file before the last save (Android, see save() and parse())
+const QString kBackupFilenameExtension = QStringLiteral(".bak");
 const QString kCMakeCacheFile = QStringLiteral("CMakeCache.txt");
 const QLatin1String kSourceDirLine = QLatin1String("mixxx_SOURCE_DIR:STATIC=");
 
@@ -195,6 +208,17 @@ QString ConfigObject<ValueType>::getValueString(const ConfigKey& k) const {
 template <class ValueType> bool ConfigObject<ValueType>::parse() {
     // Open file for reading
     QFile configfile(m_filename);
+#ifdef __ANDROID__
+    // Empty or gone although it was saved before: the phone went off (or the app was
+    // killed) while the file was replaced. The one before has all but the last changes
+    if (!m_filename.isEmpty() && QFileInfo(configfile).size() == 0) {
+        const QString backup = m_filename + kBackupFilenameExtension;
+        if (QFileInfo(backup).size() > 0) {
+            qWarning() << "ConfigObject:" << m_filename << "is empty or missing: using" << backup;
+            configfile.setFileName(backup);
+        }
+    }
+#endif
     if (m_filename.length() < 1 || !configfile.open(QIODevice::ReadOnly)) {
         qDebug() << "ConfigObject: Could not read" << m_filename;
         return false;
@@ -287,6 +311,13 @@ bool ConfigObject<ValueType>::save() {
         return false;
     }
 
+#ifdef Q_OS_UNIX
+    // On the disk before it takes the place of the old one: else a phone that goes off a
+    // few seconds later can be left with an empty file (the rename is there, the data not)
+    if (::fsync(tmpFile.handle()) != 0) {
+        qWarning() << "Could not sync" << tmpFile.fileName() << std::strerror(errno);
+    }
+#endif
     tmpFile.close();
     if (tmpFile.error() !=
             QFile::NoError) { //could be better... should actually say what the error was..
@@ -295,6 +326,26 @@ bool ConfigObject<ValueType>::save() {
         return false;
     }
 
+#ifdef Q_OS_UNIX
+    // rename() replaces the old file in one step: there is no moment without a file
+    const QByteArray target = QFile::encodeName(m_filename);
+#ifdef __ANDROID__
+    if (QFileInfo(m_filename).size() > 0) {
+        const QByteArray backup = QFile::encodeName(m_filename + kBackupFilenameExtension);
+        ::unlink(backup.constData());
+        if (::link(target.constData(), backup.constData()) != 0) {
+            // No hard links on this file system: a copy
+            QFile::copy(m_filename, m_filename + kBackupFilenameExtension);
+        }
+    }
+#endif
+    if (::rename(QFile::encodeName(tmpFile.fileName()).constData(), target.constData()) != 0) {
+        qWarning().nospace() << "Could not rename tmp file to config file: "
+                             << tmpFile.fileName() << ": " << std::strerror(errno);
+        return false;
+    }
+    return true;
+#else
     QFile oldConfig(m_filename);
     // Trying to remove a file that does not exist would fail
     if (oldConfig.exists()) {
@@ -311,6 +362,7 @@ bool ConfigObject<ValueType>::save() {
     }
 
     return true;
+#endif
 }
 
 template<class ValueType>

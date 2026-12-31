@@ -367,7 +367,7 @@ Mixxx.LibrarySourceTree {
         }
         Rectangle {
             // (read for the cells of this column only)
-            visible: cellData.has_stems
+            visible: cellData?.has_stems === true
             // Stage: at the start of the cell, square (the end of the column is where the LOAD
             // buttons of the selected row go, see TrackList.qml)
             anchors.centerIn: Theme.isStage ? undefined : parent
@@ -405,8 +405,8 @@ Mixxx.LibrarySourceTree {
         id: starCell
 
         // (read for the cells of this column only)
-        readonly property bool on: cellData.favourite === true
-        readonly property bool skullOn: cellData.skull === true
+        readonly property bool on: cellData?.favourite === true
+        readonly property bool skullOn: cellData?.skull === true
 
         Row {
             anchors.centerIn: parent
@@ -632,6 +632,13 @@ Mixxx.LibrarySourceTree {
             delegate: DefaultDelegate { }
         }
     ]
+    // USB drives: exported with rekordbox, or plain ones with audio files in
+    // folders (all their tracks and their folders). Found in the background.
+    // First in the list, above the library (Browser.qml hides the entry without a drive on Android)
+    Mixxx.LibraryRekordboxSource {
+        label: qsTr("USB / rekordbox")
+        columns: root.defaultColumns
+    }
     Mixxx.LibraryAllTrackSource {
         label: qsTr("All...")
         columns: root.defaultColumns
@@ -678,12 +685,6 @@ Mixxx.LibrarySourceTree {
     }
     Mixxx.LibraryFolderSource {
         label: qsTr("Folders")
-        columns: root.defaultColumns
-    }
-    // USB drives: exported with rekordbox, or plain ones with audio files in
-    // folders (all their tracks and their folders). Found in the background.
-    Mixxx.LibraryRekordboxSource {
-        label: qsTr("USB / rekordbox")
         columns: root.defaultColumns
     }
     // Folders: quick links, removable devices (USB drives) and the local

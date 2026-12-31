@@ -310,9 +310,15 @@ void RemovableDriveGuard::slotRestoreTick() {
         *pFailedConnection = connect(pPlayer,
                 &BaseTrackPlayer::loadFailed,
                 this,
-                [pConnection, pFailedConnection]() {
+                [this, ejected, pConnection, pFailedConnection]() {
                     QObject::disconnect(*pConnection);
                     QObject::disconnect(*pFailedConnection);
+                    // Tried again at the next tick (as long as the ticks last)
+                    qInfo() << "Removable drive is back but" << ejected.group << "did not load";
+                    m_ejected.append(ejected);
+                    if (!m_restoreTimer.isActive() && m_restoreTicks < kMaxRestoreTicks) {
+                        m_restoreTimer.start(kRestoreTickMillis);
+                    }
                 });
         *pConnection = connect(pPlayer,
                 &BaseTrackPlayer::newTrackLoaded,

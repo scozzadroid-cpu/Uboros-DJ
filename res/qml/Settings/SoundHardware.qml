@@ -641,15 +641,15 @@ Category {
                     root.load()
                 }
             }
-            Item {
-                Layout.fillWidth: true
-            }
             Text {
                 Layout.alignment: Qt.AlignVCenter
+                Layout.fillWidth: true
                 Layout.rightMargin: 16
                 id: errorMessage
                 text: ""
-                color: "#7D3B3B"
+                color: "#E07A7A"
+                font.pixelSize: 13
+                wrapMode: Text.WordWrap
             }
             Skin.FormButton {
                 enabled: root.hasChanges && !root.committing

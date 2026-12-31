@@ -32,6 +32,8 @@ namespace qml {
 ///  - otherwise the EQ: incoming low cut, bass swap at beat 16, outgoing
 ///    fader down over the last 8 beats (stems are used on the deck that has
 ///    them).
+/// After the mix the new track goes back to its own tempo over 32 beats, unless
+/// the DJ moves the tempo.
 class QmlAutoMix : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool active READ isActive WRITE setActive NOTIFY activeChanged)
@@ -107,11 +109,18 @@ class QmlAutoMix : public QObject {
     void reconsiderNext();
     bool inChosenPlaylists(const QString& location) const;
     bool prepareNextDeck(Deck* pPlaying, Deck* pNext);
+    /// The DJ loaded another track on the deck where the next one waits: that one
+    /// becomes the next (true: state changed to WaitingForNext)
+    bool adoptTrackOfTheDj(Deck* pPlaying, Deck* pNext);
+    void connectLoadFailed();
     void startTransition(Deck* pPlaying, Deck* pNext);
     void applyTransition(double beats);
     void finishTransition();
     /// Switched off while mixing
     void releaseTransition();
+    /// The track that stayed goes from the tempo of the mix to its own, in small steps
+    void startTempoReturn(Deck* pDeck);
+    void returnTempo(const Deck* pPlaying);
     void resetDeckMix(Deck* pDeck);
     void setStatus(const QString& status);
     Deck* playingDeck() const;
@@ -145,7 +154,19 @@ class QmlAutoMix : public QObject {
     double m_lastPhraseBeat = -1;
     bool m_stemsFrom = false;
     bool m_stemsTo = false;
+    // Three-stem files: bass and melody are one stem
+    bool m_bassWithMelodyFrom = false;
+    bool m_bassWithMelodyTo = false;
+    // The file chosen last could not be loaded
+    bool m_loadFailed = false;
+    int m_loadFailures = 0; // in a row
+    bool m_loadFailedConnected = false;
     int m_pendingKeyShift = 0;
+    // The deck going back to its own tempo (nullptr: none), the rate last given to it
+    // and the change per tick
+    Deck* m_pReturning = nullptr;
+    double m_returnRate = 1;
+    double m_returnStep = 0;
     PollingControlProxy m_crossfader;
 };
 

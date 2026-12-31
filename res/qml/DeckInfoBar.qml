@@ -786,8 +786,8 @@ Rectangle {
         }
     }
 
-    // Remaining time, as on a DJ player: red and blinking during the last 30 s of
-    // a playing track
+    // Remaining time, as on a DJ player, or the time played (a tap on it): red and
+    // blinking during the last 30 s of a playing track
     Skin.EmbeddedText {
         id: infoBarTime
 
@@ -802,10 +802,10 @@ Rectangle {
         text: {
             if (durationControl.value <= 0)
                 return "";
-            const seconds = Math.floor(remaining);
+            const seconds = Math.floor(Theme.timeElapsed ? Math.max(0, durationControl.value * playPositionControl.value) : remaining);
             const minutes = Math.floor(seconds / 60);
             const rest = seconds % 60;
-            return "-" + minutes + ":" + (rest < 10 ? "0" : "") + rest;
+            return (Theme.timeElapsed ? "" : "-") + minutes + ":" + (rest < 10 ? "0" : "") + rest;
         }
         color: ending ? (blink ? Theme.white : "#ff3030") : Theme.deckTextColor
         font.weight: Theme.weightStrong
@@ -813,6 +813,15 @@ Rectangle {
         font.features: Theme.numericFeatures
         fontSizeMode: Text.HorizontalFit
         minimumPixelSize: 10
+
+        // Time left / time played, on all decks. The area goes down to the edge of the bar,
+        // unless the STEMS chip (a tap too) reaches this column, and not up: the key pill is there
+        MouseArea {
+            anchors.bottomMargin: instantStemBadge.visible && statusChips.x + instantStemBadge.x + instantStemBadge.width > infoBarTime.x ? 0 : -5 - root.chipStrip
+            anchors.fill: parent
+            enabled: durationControl.value > 0
+            onClicked: Theme.timeElapsed = !Theme.timeElapsed
+        }
 
         Timer {
             interval: 500
@@ -834,7 +843,7 @@ Rectangle {
 
             group: root.group
             key: "playposition"
-            // Android: playposition changes on every audio callback; feeds only the remaining-time text.
+            // Android: playposition changes on every audio callback; feeds only the time text.
             // Hidden (DJ view off, screen asleep): at most once a second; caught up as soon as shown
             updateInterval: !infoBarTime.visible ? 1000 : (Qt.platform.os === "android" ? 100 : 0)
         }

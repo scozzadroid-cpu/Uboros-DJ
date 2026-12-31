@@ -30,6 +30,7 @@
 #include "track/track.h"
 #include "util/logger.h"
 #include "soundio/audiocallbackstats.h"
+#include "util/androidexitreason.h"
 #include "util/threadpriority.h"
 
 namespace mixxx {
@@ -47,6 +48,8 @@ const ConfigKey kLiveStemsKey(kStemsGroup, QStringLiteral("LiveStems"));
 const ConfigKey kKeepStemsKey(kStemsGroup, QStringLiteral("KeepStems"));
 const ConfigKey kKeepLimitKey(kStemsGroup, QStringLiteral("KeepLimitGB"));
 constexpr int kDefaultKeepLimitGB = 10;
+// pickJob(): not a segment, the decoded audio of the job is to be freed
+constexpr int kReleaseAudio = -2;
 // Heat and battery are looked at this often (x 200 ms)
 constexpr int kPowerCheckTicks = 25;
 // Speed test (multiple of real time, 0 = not measured) and the revision of the
@@ -97,6 +100,16 @@ QString speedTestMarkerPath() {
     return stemsDataDir() + QStringLiteral("/speedtest_running_rev%1").arg(kSpeedRevision);
 }
 
+// Tests the app ended in the middle of, before the automatic start gives up
+constexpr int kMaxUnfinishedSpeedTests = 3;
+
+void writeSpeedTestMarker(int unfinished) {
+    QFile marker(speedTestMarkerPath());
+    if (marker.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        marker.write(QByteArray::number(unfinished));
+    }
+}
+
 } // namespace
 
 bool instantStemsEnabled() {
@@ -119,6 +132,8 @@ struct StemSeparationService::Job {
     std::atomic<bool> cancelled{false};
     /// Done or failed: never queued again
     std::atomic<bool> finished{false};
+    /// Not decoded yet because of another job, see waitsForOther()
+    std::atomic<bool> waiting{false};
     /// SMART CFX asked for its stems (main thread)
     bool requested = false;
     // Worker thread only
@@ -538,6 +553,13 @@ void StemSeparationService::startIdleJobs() {
         if (pCache->restoring() || pCache->minLevel(0, pCache->frames()) >= level) {
             continue;
         }
+        // The same track on another deck: its pass fills the cache of both
+        if (std::any_of(m_decks.begin(), m_decks.end(), [&pCache](const auto& pOther) {
+                return pOther->pIdleJob && !pOther->pIdleJob->finished.load() &&
+                        pOther->pIdleJob->pCache == pCache;
+            })) {
+            continue;
+        }
         auto pJob = std::make_shared<Job>();
         pJob->group = pDeck->group;
         pJob->pTrack = pDeck->pJob->pTrack;
@@ -632,9 +654,17 @@ void StemSeparationService::slotUpdateControls() {
         if (m_secondsSinceStart >= kSpeedTestDelaySeconds && !anyPlaying) {
             m_autoTestChecked = true;
             // runSpeedTest() leaves a marker while it runs and removes it when it
-            // stops for any reason but a crash: if the test ever crashed the app,
-            // it is not started by itself again
-            if (QFile::exists(speedTestMarkerPath())) {
+            // stops. Left behind = the app ended during the test. After a crash it is not
+            // started by itself again; after a normal end (swiped away, stopped by
+            // Android) it is, a few times
+            int unfinished = 0;
+            if (QFile marker(speedTestMarkerPath()); marker.open(QIODevice::ReadOnly)) {
+                unfinished = std::max(1, marker.readAll().trimmed().toInt());
+            }
+            if (unfinished >= kMaxUnfinishedSpeedTests ||
+                    (unfinished > 0 && mixxx::previousRunCrashed())) {
+                // A crash is not forgotten at the next start
+                writeSpeedTestMarker(kMaxUnfinishedSpeedTests);
                 kLogger.warning() << "The last automatic speed test did not finish: "
                                      "not started again (the Dashboard button does it)";
             } else {
@@ -670,6 +700,7 @@ void StemSeparationService::slotUpdateControls() {
         // Stems requested, the first ones already there (the start-up of the
         // separation does not count), and the deck plays where they are not
         if (!ready && pDeck->pJob->requested && !pDeck->pJob->finished &&
+                !pDeck->pJob->waiting &&
                 pCache->readyChunkCount() > 0 && pDeck->pPlay &&
                 pDeck->pPlay->get() > 0) {
             pDeck->starvedSeconds += 0.2;
@@ -983,13 +1014,15 @@ bool StemSeparationService::speedTestDue() const {
 void StemSeparationService::runSpeedTest() {
     m_speedTestRequested.store(false, std::memory_order_relaxed);
     const auto start = std::chrono::steady_clock::now();
-    // A marker that only a crash leaves behind (see slotUpdateControls())
+    // Left behind when the app ends during the test, with how many times that
+    // happened (see slotUpdateControls())
     QDir().mkpath(stemsDataDir());
     {
-        QFile marker(speedTestMarkerPath());
-        if (marker.open(QIODevice::WriteOnly)) {
-            marker.close();
+        int unfinished = 0;
+        if (QFile marker(speedTestMarkerPath()); marker.open(QIODevice::ReadOnly)) {
+            unfinished = std::max(1, marker.readAll().trimmed().toInt());
         }
+        writeSpeedTestMarker(unfinished + 1);
     }
     m_speedTestRunning.store(true, std::memory_order_relaxed);
     struct MarkerRemover {
@@ -1191,6 +1224,45 @@ bool StemSeparationService::prepareJob(Job* pJob) {
     return true;
 }
 
+bool StemSeparationService::isPlaying(const Job& job) {
+    return job.pPlay && job.pPlay->get() > 0;
+}
+
+bool StemSeparationService::waitsForOther(const Job& job) const {
+    // Caller holds m_mutex
+    if (job.prepared || job.idle) {
+        return false;
+    }
+    return std::any_of(m_jobs.begin(), m_jobs.end(), [&job](const auto& pOther) {
+        if (pOther.get() == &job || pOther->idle || pOther->cancelled.load()) {
+            return false;
+        }
+        if (pOther->pCache == job.pCache) {
+            // The same track on two decks: one separation fills the cache of both
+            return pOther->pSeparator != nullptr;
+        }
+        if (isAutoLength(*pOther->pCache) || isAutoLength(*job.pCache)) {
+            return false;
+        }
+        // Two long tracks: the deck that plays goes first
+        return pOther->pSeparator ? !isPlaying(job) || isPlaying(*pOther)
+                                  : !pOther->prepared && isPlaying(*pOther) && !isPlaying(job);
+    });
+}
+
+std::shared_ptr<StemSeparationService::Job> StemSeparationService::longJobToRelease(
+        const Job& job) const {
+    // Caller holds m_mutex
+    if (job.idle || isAutoLength(*job.pCache)) {
+        return nullptr;
+    }
+    const auto it = std::find_if(m_jobs.begin(), m_jobs.end(), [&job](const auto& pOther) {
+        return pOther.get() != &job && !pOther->idle && pOther->pSeparator &&
+                pOther->pCache != job.pCache && !isAutoLength(*pOther->pCache);
+    });
+    return it == m_jobs.end() ? nullptr : *it;
+}
+
 std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* pSegment) {
     // Caller holds m_mutex. In a deck: the first segment not done from the
     // play position, then from the beginning.
@@ -1198,11 +1270,11 @@ std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* 
                          m_jobs.end(),
                          [](const auto& pJob) { return pJob->cancelled.load(); }),
             m_jobs.end());
-    // First segment of a job not done from its play position (-1: none), and
+    // First segment of a job not done from a play position (-1: none), and
     // how many segments are done in a row from there (its lead)
-    const auto nextSegment = [](const Job& job, int* pLead) {
+    const auto nextSegment = [](const Job& job, const ControlObject* pPlayPosition, int* pLead) {
         const Separator& sep = *job.pSeparator;
-        const double position = job.pPlayPosition ? job.pPlayPosition->get() : 0.0;
+        const double position = pPlayPosition ? pPlayPosition->get() : 0.0;
         const int from = sep.segmentAt(static_cast<long>(std::max(0.0, position) * sep.frames()));
         for (int n = 0; n < sep.segmentCount(); ++n) {
             const int segment = (from + n) % sep.segmentCount();
@@ -1232,6 +1304,19 @@ std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* 
                 continue;
             }
             if (!pJob->prepared) {
+                if (waitsForOther(*pJob)) {
+                    if (!pJob->waiting.exchange(true)) {
+                        kLogger.info() << pJob->group << "Waits for the separation of another deck"
+                                       << pJob->pTrack->getLocation();
+                    }
+                    continue;
+                }
+                pJob->waiting = false;
+                if (auto pRelease = longJobToRelease(*pJob)) {
+                    // The long track of a stopped deck makes room for the one that plays
+                    *pSegment = kReleaseAudio;
+                    return pRelease;
+                }
                 // Decoding the track comes before anything else
                 m_nextJob = index + 1;
                 *pSegment = -1;
@@ -1241,7 +1326,19 @@ std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* 
                 continue;
             }
             int lead = 0;
-            const int segment = nextSegment(*pJob, &lead);
+            int segment = nextSegment(*pJob, pJob->pPlayPosition, &lead);
+            // The deck that waits with the same track needs its part too
+            for (const auto& pOther : m_jobs) {
+                if (pOther == pJob || pOther->idle || pOther->pCache != pJob->pCache) {
+                    continue;
+                }
+                int otherLead = 0;
+                const int otherSegment = nextSegment(*pJob, pOther->pPlayPosition, &otherLead);
+                if (otherSegment >= 0 && otherLead < lead) {
+                    segment = otherSegment;
+                    lead = otherLead;
+                }
+            }
             if (segment >= 0 && (!pBest || lead < bestLead)) {
                 pBest = pJob;
                 bestSegment = segment;
@@ -1274,7 +1371,7 @@ std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* 
             continue;
         }
         int lead = 0;
-        const int segment = nextSegment(*pJob, &lead);
+        const int segment = nextSegment(*pJob, pJob->pPlayPosition, &lead);
         if (segment >= 0) {
             m_nextJob = index + 1;
             *pSegment = segment;
@@ -1287,9 +1384,10 @@ std::shared_ptr<StemSeparationService::Job> StemSeparationService::pickJob(int* 
 bool StemSeparationService::hasRunnableJob() const {
     // Caller holds m_mutex
     const bool anyPlaying = m_anyPlaying.load(std::memory_order_relaxed);
-    return std::any_of(m_jobs.begin(), m_jobs.end(), [anyPlaying](const auto& pJob) {
+    return std::any_of(m_jobs.begin(), m_jobs.end(), [this, anyPlaying](const auto& pJob) {
         return pJob->cancelled.load() ||
-                (!pJob->pCache->restoring() && (!pJob->idle || !anyPlaying));
+                (!pJob->pCache->restoring() && (!pJob->idle || !anyPlaying) &&
+                        !waitsForOther(*pJob));
     });
 }
 
@@ -1344,6 +1442,14 @@ void StemSeparationService::workerLoop() {
                 }
                 continue;
             }
+        }
+        if (segment == kReleaseAudio) {
+            // Decoded again when its turn comes; the stems already made stay in the cache
+            kLogger.info() << pJob->group << "Makes room for the deck that plays";
+            pJob->pSeparator->flush();
+            pJob->pSeparator.reset();
+            pJob->prepared = false;
+            continue;
         }
         if (!ensureNet(pJob->level)) {
             if (pJob->level == StemCache::kBest && ensureNet(StemCache::kBalanced)) {

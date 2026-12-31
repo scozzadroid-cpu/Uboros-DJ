@@ -6,7 +6,7 @@ Item {
     id: root
 
     required property string group
-    property real rpm: 33
+    property real rpm: 100 / 3 // 33 1/3, as a record
     property bool indicatorVisible: true
     property alias indicator: indicatorContainer.contentItem
 

@@ -33,7 +33,7 @@ Rectangle {
     // The time left, as the deck bar of the other interfaces shows it; a tap on the time
     // shows the time played instead, on both decks, until the app is closed (a view choice:
     // the position display of the preferences is left as it is)
-    readonly property bool showRemaining: !Theme.stageTimeElapsed
+    readonly property bool showRemaining: !Theme.timeElapsed
     // A track is on the deck
     readonly property bool loaded: trackLoadedControl.value != 0
     // A track that could not be opened: said in the title band for a while
@@ -92,7 +92,7 @@ Rectangle {
     readonly property color unlitColor: "#6c6c6c"
 
     function toggleTimeMode() {
-        Theme.stageTimeElapsed = !Theme.stageTimeElapsed;
+        Theme.timeElapsed = !Theme.timeElapsed;
     }
 
     color: Theme.stageBlack

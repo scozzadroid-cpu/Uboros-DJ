@@ -58,6 +58,26 @@ ApplicationWindow {
         orientationSettle.restart()
     onHeightChanged: if (orientationChanging)
         orientationSettle.restart()
+    // Android: the controller used last over Bluetooth is searched at the start, unless one is
+    // connected with the cable (BluetoothMidi.java looks, now and while it searches)
+    Timer {
+        interval: 5000
+        running: root.isAndroid
+        onTriggered: Mixxx.BluetoothMidi.reconnect()
+    }
+    // A search that ends without the controller, at the start or after a lost link: the
+    // Dashboard says why, the DJ view says that nothing is searching any more
+    property string bluetoothState: "idle"
+    Connections {
+        target: root.isAndroid ? Mixxx.BluetoothMidi : null
+
+        function onStatusChanged() {
+            const ended = root.bluetoothState !== "idle" && Mixxx.BluetoothMidi.state === "idle";
+            root.bluetoothState = Mixxx.BluetoothMidi.state;
+            if (ended && !root.dashboardMode && ["notfound", "failed", "off"].includes(Mixxx.BluetoothMidi.error))
+                root.showNotice(qsTr("The Bluetooth controller is not connected. Search for it again in the Dashboard, under Controllers."), true);
+        }
+    }
     Timer {
         id: orientationSettle
 
@@ -85,7 +105,47 @@ ApplicationWindow {
         Mixxx.Config.setScreenOrientation(dashboardOrientation());
     }
 
+    // A deck is playing: the DJ view stays, whatever happens to the controller
+    readonly property bool deckPlaying: deck1Play.value > 0 || deck2Play.value > 0 || deck3Play.value > 0 || deck4Play.value > 0
+    property bool controllerLost: false
+
+    Mixxx.ControlProxy {
+        id: deck1Play
+
+        group: "[Channel1]"
+        key: "play"
+    }
+    Mixxx.ControlProxy {
+        id: deck2Play
+
+        group: "[Channel2]"
+        key: "play"
+    }
+    Mixxx.ControlProxy {
+        id: deck3Play
+
+        group: "[Channel3]"
+        key: "play"
+    }
+    Mixxx.ControlProxy {
+        id: deck4Play
+
+        group: "[Channel4]"
+        key: "play"
+    }
+
     onControllerCountChanged: {
+        if (controllerLost && controllerCount > 0) {
+            controllerLost = false;
+            showNotice(qsTr("The controller is back."), false);
+        }
+        // Lost in the middle of a set (a cable, or Bluetooth out of range): no jump to the
+        // portrait Dashboard, the screen has everything to go on
+        if (isAndroid && !dashboardMode && controllerCount === 0 && deckPlaying) {
+            controllerLost = true;
+            showNotice(qsTr("Controller lost. The music goes on: use the screen, the mixer button is at the top left."), true);
+            return;
+        }
         // Controller plugged in while on the dashboard: go to the DJ view
         if (dashboardMode && controllerCount > 0 && !dashboardByUser)
             enterDjView();
@@ -475,6 +535,9 @@ ApplicationWindow {
                     checkable: true
                     checked: liveStemsControl.value > 0
                     text: "Live Stems"
+                    // The separation is only in the Android build: elsewhere
+                    // the button would do nothing (ready stem files still play)
+                    visible: root.isAndroid
 
                     onClicked: liveStemsControl.value = liveStemsControl.value > 0 ? 0 : 1
 
@@ -1167,6 +1230,36 @@ ApplicationWindow {
         x: Math.round((parent.width - width) / 2)
         y: toolbar.height + 4
         height: Math.min(implicitHeight, parent.height - y - 8)
+    }
+    function showNotice(text, warning) {
+        notice.show(text, warning === true);
+    }
+    Skin.Notice {
+        id: notice
+        width: Math.min(parent.width - 16, 460)
+        x: Math.round((parent.width - width) / 2)
+        y: toolbar.height + 4
+    }
+    Mixxx.ControlProxy {
+        group: "[Recording]"
+        key: "problem"
+        onValueChanged: (value) => {
+            if (value === 1)
+                root.showNotice(qsTr("Recording: less than 1 GB free on the phone."), true);
+            else if (value === 2)
+                root.showNotice(qsTr("Recording: the file could not be created. Check the free space and the Recordings folder."), true);
+        }
+    }
+    // Android: a song sent by another app ("Share", "Open with")
+    Connections {
+        function onRequestAdded(title) {
+            root.showNotice(qsTr("Added to the playlist Requests: %1").arg(title), false);
+        }
+        function onRequestFailed() {
+            root.showNotice(qsTr("The shared file could not be added: not an audio file the app plays, or no room left."), true);
+        }
+
+        target: Mixxx.Library
     }
     Skin.AutoMixNotice {
         id: autoMixNotice

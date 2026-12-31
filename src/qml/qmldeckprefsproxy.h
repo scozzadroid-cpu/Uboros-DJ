@@ -24,6 +24,8 @@ namespace qml {
 ///   * keylockMode       [Controls],keylockMode       -> [ChannelN],keylockMode      (0 original key, 1 current key)
 ///   * keyunlockMode     [Controls],keyunlockMode     -> [ChannelN],keyunlockMode    (0 reset the key, 1 keep it)
 ///   * rateRangePercent  [Controls],RateRangePercent  -> [ChannelN],rateRange        (4 6 8 10 16 24 50 90 %)
+/// Of the mixer, one control for all the decks:
+///   * crossfaderReverse [Mixer Profile],xFaderReverse -> the control with the same name (left end = right deck)
 /// Read by the engine when a track is loaded (config only, no control to write):
 ///   * speedAutoReset    [Controls],SpeedAutoReset    (0 none, 1 pitch, 2 pitch and speed, 3 speed)
 ///   * loadPoint         [Controls],CueRecall         (0 main cue, 1 beginning, 2 first sound, 3 intro start, 4 first hotcue)
@@ -37,6 +39,7 @@ class QmlDeckPrefsProxy : public QObject {
     Q_PROPERTY(int rateRangePercent READ rateRangePercent WRITE setRateRangePercent NOTIFY changed)
     Q_PROPERTY(int speedAutoReset READ speedAutoReset WRITE setSpeedAutoReset NOTIFY changed)
     Q_PROPERTY(int loadPoint READ loadPoint WRITE setLoadPoint NOTIFY changed)
+    Q_PROPERTY(bool crossfaderReverse READ crossfaderReverse WRITE setCrossfaderReverse NOTIFY changed)
 
   public:
     explicit QmlDeckPrefsProxy(UserSettingsPointer pConfig, QObject* parent = nullptr);
@@ -50,6 +53,7 @@ class QmlDeckPrefsProxy : public QObject {
     int rateRangePercent() const;
     int speedAutoReset() const;
     int loadPoint() const;
+    bool crossfaderReverse() const;
 
     void setCueMode(int mode);
     void setKeylockMode(int mode);
@@ -57,6 +61,7 @@ class QmlDeckPrefsProxy : public QObject {
     void setRateRangePercent(int percent);
     void setSpeedAutoReset(int mode);
     void setLoadPoint(int mode);
+    void setCrossfaderReverse(bool reverse);
 
     /// [Controls],AllowTrackLoadToPlayingDeck (default no, like the rekordbox Load Lock):
     /// may the library load a track into a deck that is playing?

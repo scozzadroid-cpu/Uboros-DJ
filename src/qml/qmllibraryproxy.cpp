@@ -3,6 +3,7 @@
 
 #include <QAbstractItemModel>
 #include <algorithm>
+#include <QFileInfo>
 #include <QQmlEngine>
 #include <QSqlQuery>
 #include <QUrl>
@@ -12,7 +13,12 @@
 #include "library/trackcollectionmanager.h"
 #ifdef __ANDROID__
 #include <QCoreApplication>
+#include <QFuture>
 #include <QJniObject>
+#include <QtConcurrentRun>
+#include <QtCore/private/qjnihelpers_p.h>
+#include <functional>
+#include <mutex>
 #endif
 
 #include "library/dao/playlistdao.h"
@@ -33,9 +39,107 @@
 namespace mixxx {
 namespace qml {
 
+#ifdef __ANDROID__
+namespace {
+/// The intents that arrive while the app runs. It listens from the moment the native
+/// library is loaded: what comes before the interface is ready waits here.
+class IntentInbox : public QtAndroidPrivate::NewIntentListener {
+  public:
+    using Receiver = std::function<void(const QJniObject&)>;
+
+    IntentInbox() {
+        QtAndroidPrivate::registerNewIntentListener(this);
+    }
+
+    /// Android main thread
+    bool handleNewIntent(JNIEnv* pEnv, jobject intent) override {
+        Q_UNUSED(pEnv);
+        const QJniObject received(intent);
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_receiver) {
+            m_receiver(received);
+        } else {
+            m_waiting.append(received);
+        }
+        return false;
+    }
+
+    void setReceiver(Receiver receiver) {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        m_receiver = std::move(receiver);
+        if (m_receiver) {
+            for (const QJniObject& intent : std::as_const(m_waiting)) {
+                m_receiver(intent);
+            }
+            m_waiting.clear();
+        }
+    }
+
+  private:
+    std::mutex m_mutex;
+    Receiver m_receiver;
+    QList<QJniObject> m_waiting;
+};
+
+// Never deleted: Android can call it until the process ends
+IntentInbox* const s_pIntentInbox = new IntentInbox();
+
+/// The songs sent by other apps ("Share", "Open with"): the intent that started the
+/// app and the ones that arrive while it runs. The file is copied on a worker thread
+/// (org.mixxx.SharedAudio); no deck is ever touched.
+class SharedAudioReceiver : public QObject {
+  public:
+    explicit SharedAudioReceiver(QmlLibraryProxy* pLibrary)
+            : QObject(pLibrary),
+              m_pLibrary(pLibrary) {
+        // Called on the main thread of Android
+        s_pIntentInbox->setReceiver([this](const QJniObject& intent) {
+            QMetaObject::invokeMethod(
+                    this, [this, intent]() { receive(intent); }, Qt::QueuedConnection);
+        });
+        // Once: the interface can be loaded again
+        static bool s_startIntentRead = false;
+        if (!s_startIntentRead) {
+            s_startIntentRead = true;
+            const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+            receive(activity.callObjectMethod("getIntent", "()Landroid/content/Intent;"));
+        }
+    }
+    ~SharedAudioReceiver() override {
+        s_pIntentInbox->setReceiver({});
+    }
+
+  private:
+    void receive(const QJniObject& intent) {
+        if (!intent.isValid() ||
+                !QJniObject::callStaticMethod<jboolean>("org/mixxx/SharedAudio",
+                        "hasAudio",
+                        "(Landroid/content/Intent;)Z",
+                        intent.object<jobject>())) {
+            return;
+        }
+        QtConcurrent::run([intent]() {
+            const QJniObject context = QNativeInterface::QAndroidApplication::context();
+            return QJniObject::callStaticObjectMethod("org/mixxx/SharedAudio",
+                    "copy",
+                    "(Landroid/content/Context;Landroid/content/Intent;)Ljava/lang/String;",
+                    context.object<jobject>(),
+                    intent.object<jobject>())
+                    .toString();
+        }).then(this, [this](const QString& path) { m_pLibrary->addRequest(path); });
+    }
+
+    QmlLibraryProxy* const m_pLibrary;
+};
+} // namespace
+#endif
+
 QmlLibraryProxy::QmlLibraryProxy(QObject* parent)
         : QObject(parent) {
     m_driveClock.start();
+#ifdef __ANDROID__
+    new SharedAudioReceiver(this);
+#endif
 }
 
 QmlLibraryTrackListModel* QmlLibraryProxy::model() const {
@@ -69,6 +173,15 @@ QVariantList QmlLibraryProxy::playlists() const {
     return out;
 }
 
+bool QmlLibraryProxy::isInPlaylist(const QmlTrackProxy* track, int playlistId) const {
+    if (!s_pLibrary || !s_pLibrary->trackCollectionManager() || !track || !track->internal()) {
+        return false;
+    }
+    const PlaylistDAO& playlistDao =
+            s_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistDAO();
+    return playlistDao.isTrackInPlaylist(track->internal()->getId(), playlistId);
+}
+
 bool QmlLibraryProxy::addToPlaylist(const QmlTrackProxy* track, int playlistId) const {
     if (!s_pLibrary || !s_pLibrary->trackCollectionManager() || !track || !track->internal() ||
             playlistId < 0) {
@@ -97,6 +210,35 @@ int QmlLibraryProxy::createPlaylist(const QString& name) const {
     PlaylistDAO& playlistDao =
             s_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistDAO();
     return playlistDao.createUniquePlaylist(&unique, PlaylistDAO::PLHT_NOT_HIDDEN);
+}
+
+void QmlLibraryProxy::addRequest(const QString& path) {
+    if (path.isEmpty() || !s_pLibrary || !s_pLibrary->trackCollectionManager()) {
+        emit requestFailed();
+        return;
+    }
+    TrackCollectionManager* pTrackCollectionManager = s_pLibrary->trackCollectionManager();
+    const TrackPointer pTrack =
+            pTrackCollectionManager->getOrAddTrack(TrackRef::fromFilePath(path));
+    const QString playlistName = QStringLiteral("Requests");
+    PlaylistDAO& playlistDao = pTrackCollectionManager->internalCollection()->getPlaylistDAO();
+    int playlistId = pTrack ? playlistDao.getPlaylistIdFromName(playlistName) : -1;
+    if (pTrack && playlistId < 0) {
+        playlistId = createPlaylist(playlistName);
+    }
+    if (playlistId < 0) {
+        qWarning() << "Cannot add the shared file to the requests:" << path;
+        emit requestFailed();
+        return;
+    }
+    const TrackId trackId = pTrack->getId();
+    pTrackCollectionManager->unhideTracks({trackId});
+    // The same song sent twice is one row
+    if (!playlistDao.isTrackInPlaylist(trackId, playlistId)) {
+        playlistDao.appendTrackToPlaylist(trackId, playlistId);
+    }
+    const QString title = pTrack->getTitle();
+    emit requestAdded(title.isEmpty() ? QFileInfo(path).completeBaseName() : title);
 }
 
 bool QmlLibraryProxy::isDriveMissing(const QString& fileUrl, int epoch) const {

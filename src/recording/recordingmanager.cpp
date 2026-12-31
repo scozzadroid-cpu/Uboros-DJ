@@ -37,6 +37,8 @@ RecordingManager::RecordingManager(UserSettingsPointer pConfig, EngineMixer* pEn
             this,
             &RecordingManager::slotToggleRecording);
     m_pCoRecStatus = std::make_unique<ControlObject>(ConfigKey(RECORDING_PREF_KEY, "status"));
+    m_pCoRecProblem = std::make_unique<ControlObject>(ConfigKey(RECORDING_PREF_KEY, "problem"));
+    m_pCoRecProblem->setReadOnly();
 
     m_split_size = getFileSplitSize();
     m_split_time = getFileSplitSeconds();
@@ -259,6 +261,12 @@ void RecordingManager::slotBytesRecorded(int bytes) {
 
 void RecordingManager::warnFreespace() {
     qWarning() << "RecordingManager: less than 1 GiB free space";
+#ifdef __ANDROID__
+    // The QML interface tells it (Notice.qml): a message box can block it on Android.
+    // 0 first: the same value again would not be a change
+    m_pCoRecProblem->forceSet(0);
+    m_pCoRecProblem->forceSet(1);
+#else
     ErrorDialogProperties* props = ErrorDialogHandler::instance()->newDialogProperties();
     props->setType(DLG_WARNING);
     props->setTitle(tr("Low Disk Space Warning"));
@@ -271,6 +279,7 @@ void RecordingManager::warnFreespace() {
     props->setModal(false);
 
     ErrorDialogHandler::instance()->requestErrorDialog(props);
+#endif
 }
 
 void RecordingManager::slotIsRecording(bool isRecordingActive, bool error) {
@@ -281,6 +290,11 @@ void RecordingManager::slotIsRecording(bool isRecordingActive, bool error) {
     emit isRecording(isRecordingActive);
 
     if (error) {
+#ifdef __ANDROID__
+        qWarning() << "RecordingManager: could not create" << m_recordingLocation;
+        m_pCoRecProblem->forceSet(0);
+        m_pCoRecProblem->forceSet(2);
+#else
         ErrorDialogProperties* props = ErrorDialogHandler::instance()->newDialogProperties();
         props->setType(DLG_WARNING);
         props->setTitle(tr("Recording"));
@@ -289,6 +303,7 @@ void RecordingManager::slotIsRecording(bool isRecordingActive, bool error) {
                        +"<p>"+tr("You can change the location of the Recordings folder in Preferences -> Recording.")
                        +"</p></html>");
         ErrorDialogHandler::instance()->requestErrorDialog(props);
+#endif
     }
 }
 

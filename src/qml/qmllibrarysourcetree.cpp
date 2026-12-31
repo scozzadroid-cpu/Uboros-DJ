@@ -75,12 +75,12 @@ QQmlListProperty<QmlLibrarySource> QmlLibrarySourceTree::sources() {
 
 void QmlLibrarySourceTree::componentComplete() {
     // Entries of the plugins (src/plugins; none without UBOROS_PLUGINS_DIR),
-    // above the USB drives (the Rekordbox source)
+    // above the local folders
     const auto& plugins = plugins::PluginHost::instance().plugins();
     if (!plugins.isEmpty()) {
         qsizetype at = m_sources.size();
         for (qsizetype i = 0; i < m_sources.size(); ++i) {
-            if (qobject_cast<QmlLibraryRekordboxSource*>(m_sources.at(i))) {
+            if (qobject_cast<QmlLibraryBrowseSource*>(m_sources.at(i))) {
                 at = i;
                 break;
             }

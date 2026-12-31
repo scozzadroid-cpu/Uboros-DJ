@@ -84,6 +84,8 @@ class QmlApplication : public QObject {
     std::unique_ptr<RemovableDriveGuard> m_pRemovableDriveGuard;
     // Recording of the main mix: defaults, adb control, clock in the log
     std::unique_ptr<AndroidRecordingRemote> m_pRecordingRemote;
+    // [Config],android_dnd: Do Not Disturb while the app runs, switch of the Dashboard
+    std::unique_ptr<ControlPushButton> m_pDndEnabled;
     // Do Not Disturb (DoNotDisturb.java) stays while a deck plays
     void watchDecksForDnd(int decks);
     void tellDndPlaying();
@@ -110,6 +112,9 @@ class QmlApplication : public QObject {
     // device appears, the saved configuration is tried again.
     void tryRestoreSoundConfig();
     bool m_soundFallback = false;
+    // SoundManager::userConfigSaves() at that moment: more of them = the user has
+    // chosen another output meanwhile
+    int m_soundFallbackSaves = 0;
     std::unique_ptr<SoundManagerConfig> m_pSavedSoundConfig;
 };
 

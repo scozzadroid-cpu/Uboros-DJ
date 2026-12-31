@@ -73,7 +73,7 @@ public class UsbImporter {
 
     private static void startOnMainThread(Context context, String destRoot) {
         if (sRunning) {
-            showMessage(context, "Importazione già in corso");
+            showMessage(context, "An import is already running");
             return;
         }
         UsbMassStorageDevice[] devices;
@@ -81,14 +81,14 @@ public class UsbImporter {
             devices = UsbMassStorageDevice.getMassStorageDevices(context);
         } catch (Exception e) {
             Log.e(TAG, "Cannot list USB mass storage devices", e);
-            showMessage(context, "Errore nella ricerca delle chiavette USB: " + e);
+            showMessage(context, "Looking for USB drives failed: " + e);
             return;
         }
         Log.i(TAG, "Found " + devices.length + " USB mass storage device(s)");
         if (devices.length == 0) {
             showMessage(context,
-                    "Nessuna chiavetta USB trovata.\n\n"
-                            + "Collegala al telefono (anche tramite hub) e riprova.");
+                    "No USB drive found.\n\n"
+                            + "Plug it into the phone (a hub is fine too) and try again.");
             return;
         }
         sRunning = true;
@@ -99,7 +99,7 @@ public class UsbImporter {
                 sPending.add(device);
             }
         }
-        showProgress(context, "Chiavetta USB", "Richiesta di accesso alla chiavetta...");
+        showProgress(context, "USB drive", "Asking for access to the drive...");
         processNext(context, destRoot);
     }
 
@@ -199,7 +199,7 @@ public class UsbImporter {
             final String finalError = error;
             sMainHandler.post(() -> {
                 if (finalError != null) {
-                    finish(context, "Errore durante l'importazione:\n" + finalError);
+                    finish(context, "The import failed:\n" + finalError);
                 } else {
                     processNext(context, destRoot);
                 }
@@ -209,7 +209,7 @@ public class UsbImporter {
 
     private static void importDevice(Context context, UsbMassStorageDevice device, String destRoot)
             throws IOException {
-        updateProgress(context, "Apertura della chiavetta...");
+        updateProgress(context, "Opening the drive...");
         device.init();
         List<Partition> partitions = device.getPartitions();
         Log.i(TAG, "Device " + device.getUsbDevice().getDeviceName() + ": "
@@ -241,13 +241,13 @@ public class UsbImporter {
                     if (dir == null || !dir.isDirectory()) {
                         continue;
                     }
-                    updateProgress(context, "Lettura delle cartelle (" + folder + ")...");
+                    updateProgress(context, "Reading the folders (" + folder + ")...");
                     collect(dir, new File(destDir, folder), all);
                 }
             } else {
                 // Plain drive: the audio files, in their folders. The library
                 // lists the copy like a plain drive plugged in.
-                updateProgress(context, "Ricerca dei file audio...");
+                updateProgress(context, "Looking for audio files...");
                 collectAudio(root, destDir, all, 0);
                 if (all.isEmpty()) {
                     Log.i(TAG, "Partition '" + label + "': no audio files");
@@ -278,8 +278,8 @@ public class UsbImporter {
             }
             long available = new StatFs(destDir.getPath()).getAvailableBytes();
             if (bytesToCopy + kReservedBytes > available) {
-                throw new IOException("Spazio insufficiente: servono "
-                        + (bytesToCopy / (1024 * 1024)) + " MB, liberi "
+                throw new IOException("Not enough space: it needs "
+                        + (bytesToCopy / (1024 * 1024)) + " MB, free "
                         + (available / (1024 * 1024)) + " MB");
             }
             long copied = 0;
@@ -293,7 +293,7 @@ public class UsbImporter {
                 FileToCopy file = files.get(i);
                 long elapsedS = Math.max(1, (System.currentTimeMillis() - startMs) / 1000);
                 updateProgress(context, String.format(
-                        "Copia di \"%s\" in corso\n\nFile %d di %d\n%d / %d MB (%.1f MB/s)\n\n%s",
+                        "Copying \"%s\"\n\nFile %d of %d\n%d / %d MB (%.1f MB/s)\n\n%s",
                         label, i + 1, files.size(), copied / (1024 * 1024),
                         bytesToCopy / (1024 * 1024),
                         copied / (1024.0 * 1024.0) / elapsedS,
@@ -303,19 +303,28 @@ public class UsbImporter {
             Log.i(TAG, "Copied " + copied + " bytes in "
                             + (System.currentTimeMillis() - startMs) + " ms to " + destDir);
             synchronized (sPending) {
-                sImported.add(label + (pdb != null ? " (rekordbox, " : " (file audio, ")
-                        + files.size() + " file copiati, " + skipped + " già presenti)");
+                sImported.add(label + (pdb != null ? " (rekordbox, " : " (audio files, ")
+                        + files.size() + " files copied, " + skipped + " already there)");
             }
         }
     }
 
     private static final List<String> sImported = new ArrayList<>();
 
+    /**
+     * Whether a name read from the drive stays in its folder: a drive written on
+     * purpose could hold "../../x" and have files written out of the destination.
+     */
+    private static boolean isSafeName(String name) {
+        return !name.isEmpty() && !name.equals(".") && !name.equals("..")
+                && name.indexOf('/') < 0 && name.indexOf('\0') < 0;
+    }
+
     private static void collect(UsbFile dir, File destDir, List<FileToCopy> out)
             throws IOException {
         for (UsbFile child : dir.listFiles()) {
             String name = child.getName();
-            if (name.equals(".") || name.equals("..")) {
+            if (!isSafeName(name)) {
                 continue;
             }
             File dest = new File(destDir, name);
@@ -337,7 +346,7 @@ public class UsbImporter {
             "LOST.DIR", "Android", "PIONEER", "MIXXX"};
     private static final int kMaxDepth = 16;
 
-    private static boolean isAudioFile(String name) {
+    static boolean isAudioFile(String name) {
         int dot = name.lastIndexOf('.');
         if (dot < 0) {
             return false;
@@ -368,7 +377,7 @@ public class UsbImporter {
                 return;
             }
             String name = child.getName();
-            if (name.startsWith(".")) {
+            if (name.startsWith(".") || !isSafeName(name)) {
                 continue;
             }
             File dest = new File(destDir, name);
@@ -480,7 +489,8 @@ public class UsbImporter {
 
     private static String sanitize(String label) {
         String result = label == null ? "" : label.trim().replaceAll("[^A-Za-z0-9 _.-]", "_");
-        return result.isEmpty() ? "USB" : result;
+        // Also not "." or "..": the label is the name of a folder
+        return result.matches("\\.*") ? "USB" : result;
     }
 
     // UI, always on the main thread
@@ -495,7 +505,7 @@ public class UsbImporter {
                           .setTitle(title)
                           .setMessage(message)
                           .setCancelable(false)
-                          .setNegativeButton("Annulla", (dialog, which) -> {
+                          .setNegativeButton("Cancel", (dialog, which) -> {
                               sCancelled = true;
                               synchronized (sPending) {
                                   sPending.clear();
@@ -521,15 +531,15 @@ public class UsbImporter {
         if (error != null) {
             message = error;
         } else if (sCancelled) {
-            message = "Importazione annullata. I file già copiati restano e non verranno ricopiati.";
+            message = "Import cancelled. The files already copied stay and are not copied again.";
         } else {
             synchronized (sPending) {
                 if (sImported.isEmpty()) {
-                    message = "Nessuna chiavetta con un export rekordbox "
-                            + "o con file audio trovata.";
+                    message = "No drive with a rekordbox export "
+                            + "or with audio files found.";
                 } else {
-                    message = "Importato:\n" + String.join("\n", sImported)
-                            + "\n\nTocca \"USB / rekordbox\" nella libreria per vederlo.";
+                    message = "Imported:\n" + String.join("\n", sImported)
+                            + "\n\nTap \"USB / rekordbox\" in the library to see it.";
                 }
             }
         }
@@ -547,7 +557,7 @@ public class UsbImporter {
             return;
         }
         sDialog = new AlertDialog.Builder(context)
-                          .setTitle("Chiavetta USB")
+                          .setTitle("USB drive")
                           .setMessage(message)
                           .setPositiveButton("OK", null)
                           .create();

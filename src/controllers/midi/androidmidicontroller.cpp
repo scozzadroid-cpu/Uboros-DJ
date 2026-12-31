@@ -33,6 +33,9 @@ constexpr int kMaxSendFailures = 3;
 constexpr int kDeviceTypeUsb = 1;
 constexpr int kDeviceTypeBluetooth = 3;
 
+// Bluetooth: shortest time between two values of the same control change
+constexpr mixxx::Duration kBluetoothControlChangeInterval = mixxx::Duration::fromMillis(40);
+
 constexpr unsigned char kSysexStart = 0xF0;
 constexpr unsigned char kSysexEnd = 0xF7;
 
@@ -133,6 +136,7 @@ int AndroidMidiController::open(const QString& resourcePath) {
     m_receiveErrorReported = false;
     m_deviceGone = false;
     m_sendFailures = 0;
+    m_controlChanges.clear();
 
     qCInfo(m_logBase) << "AndroidMidiController: Opening" << getName()
                       << "id" << m_deviceInfo.deviceId
@@ -212,6 +216,7 @@ int AndroidMidiController::close() {
     stopEngine();
     MidiController::close();
 
+    flushControlChanges(true);
     releaseDevice();
     resetParser();
 
@@ -253,6 +258,7 @@ bool AndroidMidiController::poll() {
     if (!m_pOutputPort || m_deviceGone) {
         return false;
     }
+    flushControlChanges();
 
     int numPackets = 0;
     while (numPackets < kMaxPacketsPerPoll) {
@@ -398,6 +404,41 @@ void AndroidMidiController::setDeviceGone(const char* pReason, qint64 result) {
 }
 
 void AndroidMidiController::sendShortMsg(unsigned char status,
+        unsigned char byte1,
+        unsigned char byte2) {
+    if (m_deviceInfo.type == kDeviceTypeBluetooth && (status & 0xF0) == 0xB0) {
+        ControlChange& control = m_controlChanges[static_cast<quint16>((status << 8) | byte1)];
+        const mixxx::Duration now = mixxx::Time::elapsed();
+        if (control.sent > mixxx::Duration::empty() &&
+                now - control.sent < kBluetoothControlChangeInterval) {
+            control.value = byte2;
+            control.pending = true;
+            return;
+        }
+        control.sent = now;
+        control.pending = false;
+    }
+    sendShortMsgNow(status, byte1, byte2);
+}
+
+void AndroidMidiController::flushControlChanges(bool closing) {
+    if (m_controlChanges.isEmpty()) {
+        return;
+    }
+    const mixxx::Duration now = mixxx::Time::elapsed();
+    for (auto it = m_controlChanges.begin(); it != m_controlChanges.end(); ++it) {
+        if (it->pending &&
+                (closing || now - it->sent >= kBluetoothControlChangeInterval)) {
+            it->pending = false;
+            it->sent = now;
+            sendShortMsgNow(static_cast<unsigned char>(it.key() >> 8),
+                    static_cast<unsigned char>(it.key() & 0xFF),
+                    it->value);
+        }
+    }
+}
+
+void AndroidMidiController::sendShortMsgNow(unsigned char status,
         unsigned char byte1,
         unsigned char byte2) {
     if (!m_pInputPort || m_deviceGone) {

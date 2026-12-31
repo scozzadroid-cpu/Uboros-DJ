@@ -2,6 +2,7 @@
 
 #include <amidi/AMidi.h>
 
+#include <QHash>
 #include <QJniObject>
 #include <array>
 #include <cstdint>
@@ -89,6 +90,13 @@ class AndroidMidiController : public MidiController {
         return true;
     }
 
+    void sendShortMsgNow(unsigned char status,
+            unsigned char byte1,
+            unsigned char byte2);
+    /// Bluetooth: sends the last value of the control changes held back; all of
+    /// them when the controller closes, else those whose time has come
+    void flushControlChanges(bool closing = false);
+
     /// Closes the native ports, releases the AMidiDevice and closes the Java
     /// MidiDevice. Safe to call multiple times.
     void releaseDevice();
@@ -101,6 +109,15 @@ class AndroidMidiController : public MidiController {
     void resetParser();
 
     const AndroidMidiDeviceInfo m_deviceInfo;
+
+    /// Bluetooth has little room: a control that changes all the time (the
+    /// level meters) is sent 25 times a second, always with its last value
+    struct ControlChange {
+        mixxx::Duration sent;
+        unsigned char value = 0;
+        bool pending = false;
+    };
+    QHash<quint16, ControlChange> m_controlChanges;
 
     /// android.media.midi.MidiDevice, valid while open
     QJniObject m_javaDevice;

@@ -28,12 +28,12 @@ var descriptions = {
         "en": "The original look: blue, amber and white waves, compact decks."
     },
     "club": {
-        "it": "Grafite neutro con accento blu; griglia bianca sottile con la battuta in rosso.",
-        "en": "Neutral graphite with a blue accent; thin white beat grid with the bar start in red."
+        "it": "Familiare per chi viene da rekordbox: grafite neutro con accento blu, griglia bianca sottile con la battuta in rosso.",
+        "en": "Familiar if you come from rekordbox: neutral graphite with a blue accent, thin white beat grid with the bar start in red."
     },
     "stack": {
-        "it": "Quasi nero, colori saturi; onde colorate per frequenza: bassi rossi, medi verdi, alti azzurri.",
-        "en": "Near black, vivid colors; waves colored by frequency: red lows, green mids, light blue highs."
+        "it": "Familiare per chi viene da Serato: quasi nero, colori saturi, onde colorate per frequenza (bassi rossi, medi verdi, alti azzurri).",
+        "en": "Familiar if you come from Serato: near black, vivid colors, waves colored by frequency (red lows, green mids, light blue highs)."
     },
     "stage": {
         "it": "Schermo da lettore DJ autonomo: nero, grigi neutri, onde grandi blu-ambra-crema, colonne per deck, pannelli deck in basso.",

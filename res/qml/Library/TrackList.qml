@@ -77,6 +77,9 @@ Rectangle {
             switch (focusWidget) {
                 case Skin.FocusedWidgetControl.WidgetKind.LibraryView:
                     view.forceActiveFocus();
+                    // The cursor must be on the screen when it comes here from the
+                    // sources: the list may have been scrolled away from it
+                    Qt.callLater(view.showCursor);
                     break;
             }
         }
@@ -343,6 +346,11 @@ Rectangle {
             player.loadTrackFromLocationUrl(urls[0], play);
         }
 
+        // Asked by the cells (Track.qml)
+        function openTrackMenu(row, track, capabilities, scenePosition) {
+            trackMenu.openFor(view.model, row, track, capabilities, scenePosition);
+        }
+
         // The controller cursor (e.g. the BROWSE encoder of a DJ controller) is
         // on the track list and not on the sources (see Control.qml): the
         // cells (Cell.qml) draw the selected row stronger, or dim
@@ -440,6 +448,17 @@ Rectangle {
             if (c === stageLoadColumn && width >= 0)
                 return width + root.loadGutter;
             return width;
+        }
+
+        // The selected row into view, or the first one on the screen when none is
+        function showCursor() {
+            if (!root.visible || !model || rows === 0)
+                return;
+            const picked = selectionModel.selectedIndexes;
+            if (picked.length > 0)
+                positionViewAtRow(picked[0].row, TableView.Contain);
+            else
+                selectionModel.selectRow(Math.max(0, topRow));
         }
 
         function updateColumnSize() {
@@ -694,6 +713,10 @@ Rectangle {
                 z: 2
             }
         }
+    }
+
+    LibraryComponent.TrackMenu {
+        id: trackMenu
     }
 
     Timer {

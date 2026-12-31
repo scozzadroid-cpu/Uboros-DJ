@@ -19,7 +19,8 @@
 // *                        (reloop). Memory cues do not exist in Mixxx
 // *   SHIFT + BEAT SYNC    Tempo Range (6 / 10 / 16 / 25 %); keylock is not on
 // *                        the controller in this layout
-// *   SHIFT + CUE          jump to the track start and stop (start_stop, XML)
+// *   SHIFT + CUE          back to the track start, play state kept (start, as
+// *                        in the default mapping)
 // *   LOAD pressed twice   Instant Doubles
 // *   BROWSE press         move the cursor between sources and track list (XML)
 // *   SHIFT + BROWSE press same as the press (the table has no SHIFT function)
