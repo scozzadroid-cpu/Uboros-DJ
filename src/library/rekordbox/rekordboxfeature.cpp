@@ -8,8 +8,14 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <memory>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 #include <QtConcurrentRun>
 
@@ -113,6 +119,18 @@ struct memory_cue_loop_t {
     mixxx::RgbColor::optional_t color;
 };
 
+// An index of a working table. These tables are dropped at every start, by older
+// versions too, and their indexes go with them. Without it the list is only slower.
+void createTableIndex(QSqlDatabase& database, const QString& tableName, const QString& columns) {
+    QString name = tableName + QChar('_') + columns;
+    name.remove(QChar(' ')).replace(QChar(','), QChar('_'));
+    QSqlQuery query(database);
+    if (!query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_%1 ON %2 (%3)")
+                            .arg(name, tableName, columns))) {
+        LOG_FAILED_QUERY(query);
+    }
+}
+
 bool createLibraryTable(QSqlDatabase& database, const QString& tableName) {
     qDebug() << "Creating Rekordbox library table: " << tableName;
 
@@ -144,6 +162,8 @@ bool createLibraryTable(QSqlDatabase& database, const QString& tableName) {
         LOG_FAILED_QUERY(query);
         return false;
     }
+    // Each entry of each playlist looks its track up
+    createTableIndex(database, tableName, QStringLiteral("rb_id, device"));
 
     return true;
 }
@@ -184,6 +204,9 @@ bool createPlaylistTracksTable(QSqlDatabase& database, const QString& tableName)
         LOG_FAILED_QUERY(query);
         return false;
     }
+    createTableIndex(database, tableName, QStringLiteral("playlist_id"));
+    // clearDeviceTables() looks up each track of a drive that went away
+    createTableIndex(database, tableName, QStringLiteral("track_id"));
 
     return true;
 }
@@ -549,6 +572,7 @@ bool insertTrack(
         QMap<uint32_t, QString>& keysMap,
         const QString& devicePath,
         const QString& device,
+        const QSet<QString>& filesOnDrive,
         int audioFilesCount) {
     int rbID = static_cast<int>(track->id());
     QString title = getText(track->title());
@@ -559,7 +583,8 @@ bool insertTrack(
     QString location = devicePath + getText(track->file_path());
     // A file that is not on the drive (the export lists more than was copied, or
     // an imported copy was deleted) is not listed: it could not be loaded
-    if (!QFileInfo::exists(location)) {
+    // (the listing of Contents/ already found most files: no stat for those)
+    if (!filesOnDrive.contains(location) && !QFileInfo::exists(location)) {
         return false;
     }
     float bpm = static_cast<float>(track->tempo() / 100.0);
@@ -600,33 +625,32 @@ bool insertTrack(
             mixxx::RgbColor::toQVariant(
                     colorFromID(static_cast<int>(track->color_id()))));
 
-    if (!query.exec()) {
-        LOG_FAILED_QUERY(query);
-    }
-
     int trackID = -1;
-    QSqlQuery finderQuery(database);
-    finderQuery.prepare("select id from " + kRekordboxLibraryTable +
-            " where rb_id=:rb_id and device=:device");
-    finderQuery.bindValue(":rb_id", rbID);
-    finderQuery.bindValue(":device", device);
-
-    if (!finderQuery.exec()) {
-        LOG_FAILED_QUERY(finderQuery)
-                << "rbID:" << rbID;
-    }
-
-    if (finderQuery.next()) {
-        trackID = finderQuery.value(finderQuery.record().indexOf("id")).toInt();
+    if (query.exec()) {
+        trackID = query.lastInsertId().toInt();
     } else {
-        // The insert failed (e.g. the same file listed twice): use the row of
-        // that file so the track is not lost
-        QSqlQuery byLocation(database);
-        byLocation.prepare("select id from " + kRekordboxLibraryTable +
-                " where location=:location");
-        byLocation.bindValue(":location", location);
-        if (byLocation.exec() && byLocation.next()) {
-            trackID = byLocation.value(0).toInt();
+        LOG_FAILED_QUERY(query);
+        QSqlQuery finderQuery(database);
+        finderQuery.prepare("select id from " + kRekordboxLibraryTable +
+                " where rb_id=:rb_id and device=:device");
+        finderQuery.bindValue(":rb_id", rbID);
+        finderQuery.bindValue(":device", device);
+        if (!finderQuery.exec()) {
+            LOG_FAILED_QUERY(finderQuery)
+                    << "rbID:" << rbID;
+        }
+        if (finderQuery.next()) {
+            trackID = finderQuery.value(0).toInt();
+        } else {
+            // The insert failed (e.g. the same file listed twice): use the row of
+            // that file so the track is not lost
+            QSqlQuery byLocation(database);
+            byLocation.prepare("select id from " + kRekordboxLibraryTable +
+                    " where location=:location");
+            byLocation.bindValue(":location", location);
+            if (byLocation.exec() && byLocation.next()) {
+                trackID = byLocation.value(0).toInt();
+            }
         }
     }
     if (trackID < 0) {
@@ -733,7 +757,8 @@ bool listAudioFiles(const QString& devicePath,
     if (pDirsRead) {
         *pDirsRead = dirsRead;
     }
-    return true;
+    // Unplugged in the last folders: the list is not complete
+    return QFileInfo::exists(devicePath);
 }
 
 // The data of each file, from the Mixxx library when the track is already
@@ -928,8 +953,8 @@ QString analysisFoldersToken(const QString& devicePath) {
 // modification time (one stat each) and a hash of their names. Empty when the
 // drive went away. A very big drive (a stat is ~1 ms on a USB stick) is only
 // checked by names: the size and the time stay -1.
+constexpr int kMaxStatted = 3000;
 QString contentsToken(const QString& devicePath, const QList<PlainTrack>& tracks) {
-    constexpr int kMaxStatted = 3000;
     const bool withStat = tracks.size() <= kMaxStatted;
     QCryptographicHash names(QCryptographicHash::Sha1);
     const QDir root(devicePath);
@@ -947,6 +972,10 @@ QString contentsToken(const QString& devicePath, const QList<PlainTrack>& tracks
             totalSize += info.size();
             newest = std::max(newest, info.lastModified().toSecsSinceEpoch());
         }
+    }
+    // Unplugged during the last files: their sizes are not true
+    if (!QFileInfo::exists(devicePath)) {
+        return QString();
     }
     return QStringLiteral("%1:%2:%3:%4")
             .arg(tracks.size())
@@ -1048,6 +1077,62 @@ bool driveRewritten(const QString& stored, const QString& current) {
     return false;
 }
 
+// FAT keeps local times and the system turns them into UTC with its time zone: after
+// a change to summer time or a journey every time of an unchanged drive is moved by
+// the same amount. True when that is the only difference; a drive that was written to
+// has a new time in one place only, or a new size.
+bool onlyTimeZoneChanged(const QString& stored, const QString& current) {
+    // Where the time is in the value of each token ("size:time", "count:size:time:names")
+    static const QHash<QString, int> kTimeField = {{QStringLiteral("export.pdb"), 1},
+            {QStringLiteral("exportExt.pdb"), 1},
+            {QStringLiteral("exportLibrary.db"), 1},
+            {QStringLiteral("USBANLZ"), 1},
+            {QStringLiteral("Contents"), 2}};
+    constexpr qint64 kMaxShiftSecs = 26 * 3600;
+    constexpr qint64 kShiftStepSecs = 15 * 60;
+    const QStringList before = stored.split(QChar('|'));
+    const QStringList now = current.split(QChar('|'));
+    if (before.size() != now.size()) {
+        return false;
+    }
+    qint64 shift = 0;
+    int shifted = 0;
+    for (int i = 0; i < now.size(); ++i) {
+        const int field = kTimeField.value(now.at(i).section(QChar('='), 0, 0), -1);
+        if (field < 0) {
+            if (before.at(i) != now.at(i)) {
+                return false;
+            }
+            continue;
+        }
+        QStringList a = before.at(i).split(QChar(':'));
+        QStringList b = now.at(i).split(QChar(':'));
+        if (a.size() != b.size()) {
+            return false;
+        }
+        if (b.size() > field) {
+            const qint64 timeBefore = a.at(field).toLongLong();
+            const qint64 timeNow = b.at(field).toLongLong();
+            // 0 or less: no time (no audio files, or too many to look at each)
+            if (timeBefore > 0 && timeNow > 0) {
+                const qint64 delta = timeNow - timeBefore;
+                if (delta == 0 || (shifted > 0 && delta != shift)) {
+                    return false;
+                }
+                shift = delta;
+                ++shifted;
+                a[field].clear();
+                b[field].clear();
+            }
+        }
+        if (a != b) {
+            return false;
+        }
+    }
+    // One time alone could be a file written again
+    return shifted >= 2 && shift % kShiftStepSecs == 0 && std::abs(shift) <= kMaxShiftSecs;
+}
+
 // What differs between two fingerprints, for the log
 QString fingerprintDifference(const QString& stored, const QString& current) {
     if (stored.isEmpty()) {
@@ -1084,20 +1169,12 @@ void appendHandCopiedTracks(QSqlDatabase& database,
         int allPlaylistId,
         int position,
         const QSet<QString>& exportedPaths,
-        QString* pContentsToken) {
+        QList<PlainTrack> tracks) {
     if (allPlaylistId == kInvalidPlaylistId) {
         return;
     }
     QElapsedTimer timer;
     timer.start();
-    QList<PlainTrack> tracks;
-    if (!listAudioFiles(devicePath, QStringLiteral("Contents"), &tracks, nullptr)) {
-        return;
-    }
-    const qint64 listedMs = timer.elapsed();
-    // Before the files that the export lists are taken out: all of Contents/
-    *pContentsToken = contentsToken(devicePath, tracks);
-    const qint64 tokenMs = timer.elapsed() - listedMs;
     tracks.removeIf([&exportedPaths](const PlainTrack& track) {
         return exportedPaths.contains(pathKey(track.location));
     });
@@ -1138,8 +1215,7 @@ void appendHandCopiedTracks(QSqlDatabase& database,
     }
     qInfo() << "Rekordbox device" << device << ":" << tracks.size()
             << "file(s) in Contents/ that are not in export.pdb," << timer.elapsed()
-            << "ms (listing" << listedMs << "ms, stat of the files for the USB cache"
-            << tokenMs << "ms)";
+            << "ms";
 }
 
 // Worker thread. The genres of a drive (17/12/2026, user: filter the tracks by
@@ -1251,11 +1327,25 @@ QString scanPlainDevice(QSqlDatabase& database,
     QList<PlainTrack> tracks;
     QList<PlainRow> rows;
     int dirsRead = 0;
+    QString fingerprint;
     if (!listAudioFiles(devicePath, QString(), &tracks, &dirsRead)) {
         return QString();
     }
     qInfo() << "Plain drive" << device << ":" << tracks.size() << "audio file(s) in"
             << dirsRead << "folder(s)," << timer.elapsed() << "ms";
+    // USB cache for a drive without rekordbox export too. Read before the tags: a file
+    // changed in between then shows as changed the next time. Without an export only
+    // the files themselves tell a change, so a drive too big to look at each has none.
+    // Nor has one whose export could not be read: it must be imported once it can.
+    if (tracks.size() <= kMaxStatted &&
+            !QFileInfo::exists(devicePath + QStringLiteral("/") + kPdbPath)) {
+        const QString head = driveFingerprintHead(devicePath);
+        const QString contents = contentsToken(devicePath, tracks);
+        if (contents.isEmpty()) {
+            return QString();
+        }
+        fingerprint = head + QStringLiteral("|Contents=") + contents;
+    }
     // The data of each file, read before writing anything: the database stays
     // free for the interface while the files are read
     int tagsRead = 0;
@@ -1332,7 +1422,27 @@ QString scanPlainDevice(QSqlDatabase& database,
             << "read from the files," << folderPlaylists.size() << "folder(s),"
             << timer.elapsed() << "ms";
     appendGenreEntries(database, deviceItem, devicePath, devicePlaylistId);
+    setLoadFingerprint(devicePath, fingerprint);
     return devicePath;
+}
+
+// Worker thread. The whole export in memory: the parser jumps around in it, and every
+// jump of a file stream is another read of the drive. Throws when it cannot be read.
+std::unique_ptr<std::istream> openExport(const QString& dbPath) {
+    // A few MB for thousands of tracks; a damaged size is left to the file stream
+    constexpr qint64 kMaxInMemory = 64LL * 1024 * 1024;
+    QFile file(dbPath);
+    if (file.size() > kMaxInMemory) {
+        return std::make_unique<std::ifstream>(dbPath.toStdString(), std::ifstream::binary);
+    }
+    if (!file.open(QIODevice::ReadOnly)) {
+        throw std::runtime_error("export.pdb cannot be opened");
+    }
+    const QByteArray content = file.readAll();
+    if (content.isEmpty() || content.size() != file.size()) {
+        throw std::runtime_error("export.pdb cannot be read to its end");
+    }
+    return std::make_unique<std::istringstream>(content.toStdString(), std::ios::binary);
 }
 
 // Runs on a worker thread: it gets the label and the path by value. It used to
@@ -1383,6 +1493,26 @@ QString readDevice(mixxx::DbConnectionPoolPtr dbConnectionPool,
     const QString fingerprintHead = driveFingerprintHead(devicePath);
     const qint64 headMs = loadTimer.elapsed();
 
+    // Listed before the transaction: the drive is slow, and the database stays free
+    // for the interface meanwhile. The same list tells which tracks are there.
+    QList<PlainTrack> contentFiles;
+    if (!listAudioFiles(devicePath, QStringLiteral("Contents"), &contentFiles, nullptr)) {
+        return QString();
+    }
+    const qint64 listedMs = loadTimer.elapsed();
+    const QString contentsFingerprint = contentsToken(devicePath, contentFiles);
+    const qint64 statMs = loadTimer.elapsed();
+    QSet<QString> filesOnDrive;
+    filesOnDrive.reserve(contentFiles.size());
+    for (const PlainTrack& file : std::as_const(contentFiles)) {
+        filesOnDrive.insert(file.location);
+    }
+    mixxx::FileInfo fileInfo(dbPath);
+    if (!Sandbox::askForAccess(&fileInfo)) {
+        return QString();
+    }
+    const std::unique_ptr<std::istream> pExport = openExport(dbPath);
+
     ScopedTransaction transaction(database);
 
     // Playlists left by an earlier load of this drive would make the inserts below fail
@@ -1410,12 +1540,7 @@ QString readDevice(mixxx::DbConnectionPoolPtr dbConnectionPool,
 
     queryInsertIntoDevicePlaylistTracks.bindValue(":playlist_id", playlistID);
 
-    mixxx::FileInfo fileInfo(dbPath);
-    if (!Sandbox::askForAccess(&fileInfo)) {
-        return QString();
-    }
-    std::ifstream ifs(dbPath.toStdString(), std::ifstream::binary);
-    kaitai::kstream ks(&ifs);
+    kaitai::kstream ks(pExport.get());
 
     rekordbox_pdb_t rekordboxDB = rekordbox_pdb_t(&ks);
 
@@ -1524,6 +1649,7 @@ QString readDevice(mixxx::DbConnectionPoolPtr dbConnectionPool,
                                                     keysMap,
                                                     devicePath,
                                                     device,
+                                                    filesOnDrive,
                                                     audioFilesCount)) {
                                             audioFilesCount++;
                                         }
@@ -1584,14 +1710,13 @@ QString readDevice(mixxx::DbConnectionPoolPtr dbConnectionPool,
     transaction.commit();
     const qint64 importedMs = loadTimer.elapsed();
 
-    QString contentsFingerprint;
     appendHandCopiedTracks(database,
             devicePath,
             device,
             playlistID,
             audioFilesCount,
             exportedPaths,
-            &contentsFingerprint);
+            std::move(contentFiles));
     // Only a drive read completely gets a fingerprint
     if (!contentsFingerprint.isEmpty()) {
         setLoadFingerprint(devicePath,
@@ -1600,8 +1725,9 @@ QString readDevice(mixxx::DbConnectionPoolPtr dbConnectionPool,
     // After the tracks copied by hand: they are in the drive's list too
     appendGenreEntries(database, deviceItem, devicePath, playlistID);
     qInfo() << "Rekordbox device" << device << ": loaded in" << loadTimer.elapsed()
-            << "ms (fingerprint of the folders" << headMs << "ms, export read and imported"
-            << importedMs - headMs << "ms," << audioFilesCount << "track(s))";
+            << "ms (fingerprint of the folders" << headMs << "ms, listing of Contents/"
+            << listedMs - headMs << "ms, stat of its files" << statMs - listedMs
+            << "ms, export read and imported" << importedMs - statMs << "ms," << audioFilesCount << "track(s))";
 
     return devicePath;
 }
@@ -1694,6 +1820,9 @@ void buildPlaylistTree(
         if (playlistTrackMap.contains(childID)) {
             // Add playlist tracks for children
             const QMap<uint32_t, uint32_t> tracks = playlistTrackMap.value(childID);
+            QSqlQuery finderQuery(database);
+            finderQuery.prepare("select id from " + kRekordboxLibraryTable +
+                    " where rb_id=:rb_id and device=:device");
             for (auto it = tracks.constBegin(); it != tracks.constEnd(); ++it) {
                 const uint32_t trackIndex = it.key();
                 const uint32_t rbTrackID = it.value();
@@ -1702,9 +1831,6 @@ void buildPlaylistTree(
                 }
 
                 int trackID = -1;
-                QSqlQuery finderQuery(database);
-                finderQuery.prepare("select id from " + kRekordboxLibraryTable +
-                        " where rb_id=:rb_id and device=:device");
                 finderQuery.bindValue(":rb_id", rbTrackID);
                 finderQuery.bindValue(":device", device);
 
@@ -2836,6 +2962,7 @@ RekordboxFeature::RekordboxFeature(
 void RekordboxFeature::autoScanDevices() {
     // A volume (USB stick, SD card) that came or went, rekordbox or not: the
     // tracks on it are there or not (the library lists leave out the missing ones)
+    m_volumesVerified = false;
     {
         QStringList volumes;
         for (const QStorageInfo& volume : QStorageInfo::mountedVolumes()) {
@@ -2850,6 +2977,7 @@ void RekordboxFeature::autoScanDevices() {
             if (!first) {
                 if (auto* pAvailability = TrackAvailability::instance()) {
                     pAvailability->verify();
+                    m_volumesVerified = true;
                 }
             }
         }
@@ -2864,6 +2992,7 @@ void RekordboxFeature::autoScanDevices() {
 
 void RekordboxFeature::loadDevice(
         TreeItem* item, const QString& label, const QString& path) {
+    m_loadTimer.start();
     m_tracksFuture = QtConcurrent::run(parseDeviceDB,
             static_cast<Library*>(parent())->dbConnectionPool(),
             item,
@@ -3061,8 +3190,10 @@ void RekordboxFeature::onRekordboxDevicesFound() {
     const auto finishScan = qScopeGuard([this, &devicesChanged]() {
         m_scansDone++;
         m_startupHold = false;
-        if (devicesChanged) {
-            // A drive came or went: its tracks are there or not
+        const bool verified = std::exchange(m_volumesVerified, false);
+        if (devicesChanged && !verified) {
+            // A drive came or went: its tracks are there or not (one stat for each track
+            // of the library: not twice when autoScanDevices() has just asked for it)
             if (auto* pAvailability = TrackAvailability::instance()) {
                 pAvailability->verify();
             }
@@ -3317,6 +3448,7 @@ void RekordboxFeature::onTracksFound() {
         return;
     }
 
+    const qint64 listMs = m_loadTimer.elapsed();
     qDebug() << "Show Rekordbox Device Playlist: " << devicePlaylist;
 
     m_pRekordboxPlaylistModel->setPlaylist(devicePlaylist);
@@ -3325,22 +3457,35 @@ void RekordboxFeature::onTracksFound() {
     }
     m_backgroundLoad = false;
 
-    // Pre-analyze all the tracks of this device, once per device and run
+    // Pre-analyze all the tracks of this device, every time it is read: the same drive
+    // can come back with other tracks, and an unchanged one is only compared
     // A drive just read: a write error on a drive plugged before (pulled out,
     // full) says nothing about this one
     m_exportDisabled = false;
     m_exportReadOnlyLogged = false;
-    if (m_pConfig->getValue(mixxx::deviceanalysis::preanalysisConfigKey(), true) &&
-            devicePlaylist != m_preanalysisPlaylist) {
-        if (m_preanalysisTimer.isActive()) {
+    QString state = QStringLiteral("not prepared (switched off)");
+    if (m_pConfig->getValue(mixxx::deviceanalysis::preanalysisConfigKey(), true)) {
+        if (m_preanalysisTimer.isActive() && devicePlaylist != m_preanalysisPlaylist) {
             // Another drive is being prepared: this one waits for its turn
             if (!m_preanalysisPending.contains(devicePlaylist)) {
                 m_preanalysisPending.append(devicePlaylist);
             }
+            state = QStringLiteral("waiting for another drive");
         } else {
-            startPreanalysis(devicePlaylist);
+            state = startPreanalysis(devicePlaylist);
         }
     }
+    int tracks = 0;
+    QSqlQuery count(m_pTrackCollection->database());
+    count.prepare("SELECT COUNT(*) FROM " + kRekordboxPlaylistTracksTable + " pt JOIN " +
+            kRekordboxPlaylistsTable + " p ON p.id=pt.playlist_id WHERE p.name=:path");
+    count.bindValue(":path", devicePlaylist);
+    if (count.exec() && count.next()) {
+        tracks = count.value(0).toInt();
+    }
+    qInfo().noquote() << "USB load:" << devicePlaylist << "-" << state << "-" << tracks
+                      << "track(s) - list read in" << listMs << "ms, done in"
+                      << m_loadTimer.elapsed() << "ms";
 }
 
 namespace {
@@ -3470,7 +3615,11 @@ void RekordboxFeature::sweepDriveCaches() {
     m_pConfig->save();
 }
 
-void RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
+// Returns what the drive is for the USB cache (for the log): reused, changed, new
+QString RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
+    // The same drive read again: its rows are new ones, a pass over the old ones ends
+    m_preanalysisTimer.stop();
+    QString state = QStringLiteral("new");
     m_preanalysisPlaylist = devicePlaylist;
     if (!m_driveCachesSwept) {
         m_driveCachesSwept = true;
@@ -3489,7 +3638,7 @@ void RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
     // Not cached: the lists of the drive (rebuilt from export.pdb at every
     // load, so they never show a track that is not in the export) and what is
     // done when a track is loaded (it is read from the drive again then).
-    // The fingerprint is empty for a drive not read completely and for a drive
+    // The fingerprint is empty for a drive not read completely and for a big drive
     // without rekordbox export: those are prepared as ever.
     QString fingerprint = loadFingerprint(devicePlaylist);
     if (!fingerprint.isEmpty()) {
@@ -3499,7 +3648,16 @@ void RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
                                 ? QStringLiteral("1")
                                 : QStringLiteral("0"));
         const ConfigKey cacheKey = driveCacheKey(devicePlaylist);
-        const QString stored = m_pConfig->getValueString(cacheKey);
+        QString stored = m_pConfig->getValueString(cacheKey);
+        if (stored != fingerprint && onlyTimeZoneChanged(stored, fingerprint)) {
+            qInfo() << "USB cache: only the time zone changed for" << devicePlaylist;
+            stored = fingerprint;
+            m_pConfig->setValue(cacheKey, stored);
+            m_pConfig->save();
+        }
+        if (!stored.isEmpty()) {
+            state = QStringLiteral("changed");
+        }
         QString reason;
         if (stored != fingerprint) {
             reason = fingerprintDifference(stored, fingerprint);
@@ -3514,7 +3672,7 @@ void RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
                        " analyses are not read again";
             // Another drive may be waiting
             startNextPreanalysis();
-            return;
+            return QStringLiteral("reused");
         }
         qInfo() << "USB cache: changed because" << reason << "- preparing" << devicePlaylist;
         // The same drive written to again (export or volume changed): what the app kept of the old
@@ -3533,7 +3691,7 @@ void RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
         m_driveRecords.append({devicePlaylist, fingerprint, false, false});
     } else {
         qInfo() << "USB cache: not used for" << devicePlaylist
-                << "(no rekordbox export, or the drive was not read completely)";
+                << "(too many files without a rekordbox export, or not read completely)";
     }
     m_prepTimer.start();
     m_prepWorkMs = 0;
@@ -3581,6 +3739,7 @@ void RekordboxFeature::startPreanalysis(const QString& devicePlaylist) {
     // Let the UI settle first
     m_preanalysisTimer.start(1500);
     setBusyText(tr("Preparing USB drive…"));
+    return state;
 }
 
 void RekordboxFeature::startNextPreanalysis() {

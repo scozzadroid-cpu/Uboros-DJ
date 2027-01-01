@@ -183,7 +183,7 @@ class RekordboxFeature : public BaseExternalLibraryFeature {
     // Drives read while another one was being prepared: their turn comes after
     QStringList m_preanalysisPending;
     std::shared_ptr<std::atomic<bool>> m_pPrefetchStop;
-    void startPreanalysis(const QString& devicePlaylist);
+    QString startPreanalysis(const QString& devicePlaylist);
     void startNextPreanalysis();
     int m_preanalysisRow = 0;
 
@@ -247,6 +247,8 @@ class RekordboxFeature : public BaseExternalLibraryFeature {
     bool m_startupBusy = false;
 #endif
     QStringList m_volumes; // the mounted volumes at the last look (autoScanDevices)
+    // The look going on found other volumes and had the tracks checked already
+    bool m_volumesVerified = false;
     int m_scansDone = 0;
     // A slot that changes several things one after the other: the start is not
     // over in between
@@ -278,6 +280,7 @@ class RekordboxFeature : public BaseExternalLibraryFeature {
     QTimer m_autoScanTimer;
     bool m_autoScan = false;
     bool m_backgroundLoad = false;
+    QElapsedTimer m_loadTimer; // since the drive being read was found
     void loadDevice(TreeItem* item, const QString& label, const QString& path);
 
     QSharedPointer<BaseTrackCache> m_trackSource;
