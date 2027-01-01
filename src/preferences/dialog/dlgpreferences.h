@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QRect>
 #include <QStringList>
+#include <functional>
 #include <memory>
 
 #include "control/controlpushbutton.h"
@@ -89,6 +90,22 @@ class DlgPreferences : public QDialog, public Ui::DlgPreferencesDlg {
     void resizeEvent(QResizeEvent* e);
 
   private:
+    using PageFactory = std::function<DlgPreferencePage*()>;
+    struct DeferredPage {
+        PageFactory create;
+        QTreeWidgetItem* pTreeItem;
+        QString title;
+        QString iconFile;
+    };
+    /// Adds a page that has no effect until the dialog is shown. With the
+    /// QML interface its widgets are created when the dialog is first shown.
+    void addPassivePage(bool deferred,
+            PageFactory create,
+            const QString& pageTitle,
+            const QString& iconFile);
+    void createDeferredPages();
+    QList<DeferredPage> m_deferredPages;
+
     DlgPreferencePage* currentPage();
     void fixSliderStyle();
     QList<PreferencesPage> m_allPages;

@@ -215,6 +215,8 @@ void allshader::DigitsRenderNode::updateTexture(rendergraph::Context* pContext,
     dynamic_cast<TextureMaterial&>(material())
             .setTexture(std::make_unique<Texture>(pContext, image));
     markDirtyMaterial();
+    // The size of the digits may have changed
+    m_geometryValid = false;
 }
 
 void allshader::DigitsRenderNode::update(
@@ -223,6 +225,18 @@ void allshader::DigitsRenderNode::update(
         bool multiLine,
         const QString& s1,
         const QString& s2) {
+    // Same text at the same place (paused deck): nothing to upload
+    if (m_geometryValid && x == m_x && y == m_y && multiLine == m_multiLine &&
+            s1 == m_s1 && s2 == m_s2) {
+        return;
+    }
+    m_geometryValid = true;
+    m_x = x;
+    m_y = y;
+    m_multiLine = multiLine;
+    m_s1 = s1;
+    m_s2 = s2;
+
     const int numVerticesPerRectangle = 6;
     const int reserved = (s1.length() + s2.length()) * numVerticesPerRectangle;
     geometry().allocate(reserved);
@@ -252,6 +266,7 @@ void allshader::DigitsRenderNode::update(
 }
 
 void allshader::DigitsRenderNode::clear() {
+    m_geometryValid = false;
     if (geometry().vertexCount() == 0) {
         return;
     }

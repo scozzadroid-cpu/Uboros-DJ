@@ -15,6 +15,37 @@
 
 using namespace rendergraph;
 
+namespace {
+
+constexpr int kVerticesPerLine = 6; // 2 triangles
+
+// A new vertex count makes the scene graph build its batches again. Beats
+// enter and leave the view all the time, so keep some spare room.
+int reservedVertexCount(int current, int needed) {
+    constexpr int kStep = 8 * kVerticesPerLine;
+    if (needed <= current && current <= 2 * needed + 2 * kStep) {
+        return current;
+    }
+    return (needed + kStep - 1) / kStep * kStep;
+}
+
+// The spare vertices become empty triangles, which draw nothing
+void clearSpareVertices(VertexUpdater* pUpdater, int vertexCount) {
+    while (pUpdater->index() < vertexCount) {
+        pUpdater->addRectangle({0.f, 0.f}, {0.f, 0.f});
+    }
+}
+
+// An empty node must not be marked dirty again on every frame
+void clearGeometry(GeometryNode* pNode) {
+    if (pNode->geometry().vertexCount() != 0) {
+        pNode->geometry().allocate(0);
+        pNode->markDirtyGeometry();
+    }
+}
+
+} // namespace
+
 namespace allshader {
 
 WaveformRenderBeat::WaveformRenderBeat(WaveformWidgetRenderer* waveformWidget,
@@ -44,10 +75,8 @@ void WaveformRenderBeat::draw(QPainter* painter, QPaintEvent* event) {
 
 void WaveformRenderBeat::preprocess() {
     if (!preprocessInner()) {
-        geometry().allocate(0);
-        markDirtyGeometry();
-        m_pDownbeatNode->geometry().allocate(0);
-        m_pDownbeatNode->markDirtyGeometry();
+        clearGeometry(this);
+        clearGeometry(m_pDownbeatNode);
     }
 }
 
@@ -102,7 +131,6 @@ bool WaveformRenderBeat::preprocessInner() {
 
     const float rendererBreadth = m_waveformRenderer->getBreadth();
 
-    const int numVerticesPerLine = 6; // 2 triangles
     const float height = m_isSlipRenderer ? rendererBreadth / 2 : rendererBreadth;
     // Ticks: two short rectangles (at the top and at the bottom) for each beat
     // instead of one over the whole height
@@ -135,8 +163,11 @@ bool WaveformRenderBeat::preprocessInner() {
         }
     }
 
-    geometry().allocate(numBeatsInRange * numVerticesPerLine * linesPerBeat);
-    m_pDownbeatNode->geometry().allocate(numDownbeats * numVerticesPerLine * linesPerBeat);
+    const int numBeatVertices = numBeatsInRange * kVerticesPerLine * linesPerBeat;
+    const int numDownbeatVertices = numDownbeats * kVerticesPerLine * linesPerBeat;
+    geometry().allocate(reservedVertexCount(geometry().vertexCount(), numBeatVertices));
+    m_pDownbeatNode->geometry().allocate(reservedVertexCount(
+            m_pDownbeatNode->geometry().vertexCount(), numDownbeatVertices));
 
     VertexUpdater vertexUpdater{geometry().vertexDataAs<Geometry::Point2D>()};
     VertexUpdater downbeatUpdater{
@@ -166,13 +197,15 @@ bool WaveformRenderBeat::preprocessInner() {
             vertexUpdater.addRectangle({x1, 0.f}, {x1 + 1.f, height});
         }
     }
+    DEBUG_ASSERT(numBeatVertices == vertexUpdater.index());
+    DEBUG_ASSERT(numDownbeatVertices == downbeatUpdater.index());
+    clearSpareVertices(&vertexUpdater, geometry().vertexCount());
+    clearSpareVertices(&downbeatUpdater, m_pDownbeatNode->geometry().vertexCount());
+
     markDirtyGeometry();
     m_pDownbeatNode->markDirtyGeometry();
     m_pDownbeatNode->material().setUniform(1, m_downbeatColor);
     m_pDownbeatNode->markDirtyMaterial();
-
-    DEBUG_ASSERT(numBeatsInRange * numVerticesPerLine * linesPerBeat == vertexUpdater.index());
-    DEBUG_ASSERT(numDownbeats * numVerticesPerLine * linesPerBeat == downbeatUpdater.index());
 
     material().setUniform(1, m_color);
     markDirtyMaterial();

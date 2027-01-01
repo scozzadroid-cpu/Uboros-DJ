@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QString>
+
 #include "rendergraph/context.h"
 #include "rendergraph/geometrynode.h"
 #include "util/class.h"
@@ -46,5 +48,12 @@ class allshader::DigitsRenderNode : public rendergraph::GeometryNode {
     float m_height{};
     float m_maxHeight{};
     float m_adjustedFontPointSize{};
+    // Arguments of the last update()
+    bool m_geometryValid{false};
+    float m_x{};
+    float m_y{};
+    bool m_multiLine{false};
+    QString m_s1;
+    QString m_s2;
     DISALLOW_COPY_AND_ASSIGN(DigitsRenderNode);
 };

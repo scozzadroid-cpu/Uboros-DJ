@@ -7,6 +7,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QtGlobal>
+#include <utility>
 
 #include "controllers/dlgprefcontrollers.h"
 #include "library/library.h"
@@ -96,6 +97,10 @@ DlgPreferences::DlgPreferences(
     } else {
         m_iconsPath.setPath(":/images/preferences/dark/");
     }
+
+    // No skin loader: the dialog is created hidden for the QML interface and
+    // is rarely shown
+    const bool deferPassivePages = !pSkinLoader;
 
     // Construct page widgets and associated sidebar items
     m_pSoundDlg = std::make_unique<DlgPrefSound>(this, pSoundManager, m_pConfig);
@@ -192,16 +197,18 @@ DlgPreferences::DlgPreferences(
             tr("Effects"),
             "ic_preferences_effects.svg");
 
-    addPageWidget(PreferencesPage(
-                          new DlgPrefAutoDJ(this, m_pConfig),
-                          new QTreeWidgetItem(contentsTreeWidget, QTreeWidgetItem::Type)),
+    addPassivePage(
+            deferPassivePages,
+            [this]() { return new DlgPrefAutoDJ(this, m_pConfig); },
             tr("Auto DJ"),
             "ic_preferences_autodj.svg");
 
 #ifdef __BROADCAST__
-    addPageWidget(PreferencesPage(
-                          new DlgPrefBroadcast(this, pSettingsManager->broadcastSettings()),
-                          new QTreeWidgetItem(contentsTreeWidget, QTreeWidgetItem::Type)),
+    addPassivePage(
+            deferPassivePages,
+            [this, pBroadcastSettings = pSettingsManager->broadcastSettings()]() {
+                return new DlgPrefBroadcast(this, pBroadcastSettings);
+            },
             tr("Live Broadcasting"),
             "ic_preferences_broadcast.svg");
 #endif // __BROADCAST__
@@ -230,9 +237,10 @@ DlgPreferences::DlgPreferences(
             "ic_preferences_replaygain.svg");
 
 #ifdef __MODPLUG__
-    addPageWidget(PreferencesPage(
-                          new DlgPrefModplug(this, m_pConfig),
-                          new QTreeWidgetItem(contentsTreeWidget, QTreeWidgetItem::Type)),
+    // The saved settings are applied by CoreServices at startup
+    addPassivePage(
+            deferPassivePages,
+            [this]() { return new DlgPrefModplug(this, m_pConfig); },
             tr("Modplug Decoder"),
             "ic_preferences_modplug.svg");
 #endif // __MODPLUG__
@@ -331,6 +339,9 @@ void DlgPreferences::onHide() {
 }
 
 void DlgPreferences::onShow() {
+    // First, because the default geometry depends on the size of the pages
+    createDeferredPages();
+
     // init m_geometry
     if (m_geometry.length() < 4) {
         // load default values (optimum size)
@@ -497,6 +508,29 @@ void DlgPreferences::addPageWidget(PreferencesPage page,
     int iframe = 2 * sa->frameWidth();
     m_pageSizeHint = m_pageSizeHint.expandedTo(
             page.pDlg->sizeHint() + QSize(iframe, iframe));
+}
+
+void DlgPreferences::addPassivePage(bool deferred,
+        PageFactory create,
+        const QString& pageTitle,
+        const QString& iconFile) {
+    // The item is added now in both cases: it keeps its place in the list
+    auto* pTreeItem = new QTreeWidgetItem(contentsTreeWidget, QTreeWidgetItem::Type);
+    if (deferred) {
+        m_deferredPages.append(DeferredPage{
+                std::move(create), pTreeItem, pageTitle, iconFile});
+        return;
+    }
+    addPageWidget(PreferencesPage(create(), pTreeItem), pageTitle, iconFile);
+}
+
+void DlgPreferences::createDeferredPages() {
+    const QList<DeferredPage> pages = std::exchange(m_deferredPages, {});
+    for (const DeferredPage& page : pages) {
+        addPageWidget(PreferencesPage(page.create(), page.pTreeItem),
+                page.title,
+                page.iconFile);
+    }
 }
 
 DlgPreferencePage* DlgPreferences::currentPage() {

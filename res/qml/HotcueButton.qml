@@ -19,14 +19,31 @@ Skin.Button {
         activate: root.down
         onIsSetChanged: {
             if (!isSet)
-                popup.close();
+                popupLoader.close();
         }
     }
 
-    Skin.HotcuePopup {
-        id: popup
+    // Created when it is first opened (one per hot cue button)
+    Loader {
+        id: popupLoader
 
-        hotcue: hotcue
+        function close() {
+            if (item)
+                item.close();
+        }
+        function openAt(x, y) {
+            active = true;
+            item.x = x;
+            item.y = y;
+            item.open();
+        }
+
+        active: false
+
+        sourceComponent: Skin.HotcuePopup {
+            hotcue: hotcue
+            parent: root
+        }
     }
 
     MouseArea {
@@ -35,11 +52,8 @@ Skin.Button {
         anchors.fill: parent
         acceptedButtons: Qt.RightButton
         onClicked: (mouse) => {
-            if (hotcue.isSet) {
-                popup.x = mouse.x;
-                popup.y = mouse.y;
-                popup.open();
-            }
+            if (hotcue.isSet)
+                popupLoader.openAt(mouse.x, mouse.y);
         }
     }
 }

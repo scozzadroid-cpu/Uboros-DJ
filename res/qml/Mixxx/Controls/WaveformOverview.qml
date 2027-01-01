@@ -25,6 +25,8 @@ Mixxx.WaveformOverview {
 
         group: root.group
         key: "playposition"
+        // Only written here (the seek), nothing reads it
+        updateInterval: 1000
     }
 
     Item {

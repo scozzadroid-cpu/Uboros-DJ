@@ -685,12 +685,9 @@ ApplicationWindow {
                     id: beatFxIndicator
 
                     // Shrinks (down to a minimum) when the toolbar is full, so that
-                    // Dashboard and "?" at the right end never go off screen. Not
-                    // fillWidth: the free space of the bar is given up first, so the
-                    // effect name is only shortened when the bar is really full
-                    // (Stage: fillWidth is what lets it shrink; the other profiles keep the
-                    // size it asks for)
-                    Layout.fillWidth: Theme.isStage
+                    // Dashboard and "?" at the right end never go off screen.
+                    // fillWidth is what lets it shrink; it never grows past its own size
+                    Layout.fillWidth: true
                     Layout.preferredWidth: implicitWidth
                     Layout.maximumWidth: implicitWidth
                     Layout.minimumWidth: 120

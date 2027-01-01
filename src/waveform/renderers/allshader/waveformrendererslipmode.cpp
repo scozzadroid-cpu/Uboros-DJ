@@ -78,8 +78,10 @@ void WaveformRendererSlipMode::setup(const QDomNode& node, const SkinContext& sk
 
 void WaveformRendererSlipMode::preprocess() {
     if (!preprocessInner()) {
-        geometry().allocate(0);
-        markDirtyGeometry();
+        if (geometry().vertexCount() != 0) {
+            geometry().allocate(0);
+            markDirtyGeometry();
+        }
     }
 }
 

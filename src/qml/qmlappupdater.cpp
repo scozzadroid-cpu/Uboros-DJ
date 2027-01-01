@@ -26,6 +26,8 @@ const QString kUrlKey = QStringLiteral("Url");
 const QString kDefaultUrl = QStringLiteral("https://uroboros-web-nine.vercel.app/update.json");
 constexpr int kFirstCheckMs = 60 * 1000;
 constexpr int kFastPollMs = 500;
+// Nothing to follow: fewer wake-ups
+constexpr int kIdlePollMs = 2000;
 constexpr int kIdleStatusMs = 5000;
 constexpr int kBlockedRetryMs = 5 * 60 * 1000;
 constexpr int kDailyMs = 24 * 60 * 60 * 1000;
@@ -220,6 +222,10 @@ void QmlAppUpdater::poll() {
     const bool active = m_state == QLatin1String("checking") ||
             m_state == QLatin1String("downloading") ||
             m_state == QLatin1String("installing");
+    const int pollMs = m_forceStatus || active ? kFastPollMs : kIdlePollMs;
+    if (m_pollTimer.interval() != pollMs) {
+        m_pollTimer.setInterval(pollMs);
+    }
     if (!m_forceStatus && !active && nowMs - m_lastStatusMs < kIdleStatusMs) {
         if (dirty) {
             emit changed();

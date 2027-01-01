@@ -181,7 +181,7 @@ Rectangle {
             // keeps the label, the sort arrow and the width of the column itself before the strip
             readonly property int loadStrip: Theme.isStage && index === view.stageLoadColumn ? root.loadGutter : 0
             // The title column keeps 16 dp at its start for the tick of a played track (SourceTree.qml)
-            readonly property int markRoom: view.model && view.model.columns.length === view.libraryColumnKinds.length && view.libraryColumnKinds[index] === "title" ? 16 : 0
+            readonly property int markRoom: view.libraryColumns && view.libraryColumnKinds[index] === "title" ? 16 : 0
 
             implicitHeight: Theme.isStage ? 26 : columnName.contentHeight + 5
             implicitWidth: columnName.contentWidth + 5
@@ -402,6 +402,9 @@ Rectangle {
         // shows (hidden ones have no width): that column keeps its own width and its own cells,
         // the strip is added to it and stays empty. Set by updateColumnSize()
         property int stageLoadColumn: -1
+        // The columns are the library ones, not those of Browse. Set by updateColumnSize()
+        // (model.columns has no change signal, a binding on it warns)
+        property bool libraryColumns: false
 
         function findStageLoadColumn() {
             if (!Theme.isStage || model == null)
@@ -465,6 +468,7 @@ Rectangle {
             usedWidth = 0;
             dynamicColumnCount = 0;
             stageLoadColumn = findStageLoadColumn();
+            libraryColumns = model != null && model.columns.length === libraryColumnKinds.length;
             if (model == null) {
                 return;
             }
@@ -699,18 +703,21 @@ Rectangle {
             // }
 
             // The drive of this track is not connected: veil and a mark at the start of the row
-            Rectangle {
+            // (made only for the cells that need it)
+            Loader {
+                active: item.driveMissing
                 anchors.fill: parent
-                color: Qt.rgba(Theme.darkGray.r, Theme.darkGray.g, Theme.darkGray.b, 0.62)
-                visible: item.driveMissing
                 z: 1
-            }
-            Rectangle {
-                color: Theme.yellow
-                height: parent.height
-                visible: item.driveMissing
-                width: 3
-                z: 2
+
+                sourceComponent: Rectangle {
+                    color: Qt.rgba(Theme.darkGray.r, Theme.darkGray.g, Theme.darkGray.b, 0.62)
+
+                    Rectangle {
+                        color: Theme.yellow
+                        height: parent.height
+                        width: 3
+                    }
+                }
             }
         }
     }
@@ -770,7 +777,7 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 36
-        width: busyLabel.implicitWidth + 48
+        width: Math.min(busyLabel.implicitWidth + 48, parent.width - 16)
         height: busyLabel.implicitHeight + 18
         radius: Theme.isStage ? 0 : height / 2
         color: Theme.isStage ? Theme.stageBar : "#e6141c24"
@@ -794,6 +801,9 @@ Rectangle {
             anchors.left: busyDot.right
             anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            elide: Text.ElideRight
             text: deviceBusyBanner.busyText
             color: Theme.white
             font.family: Theme.fontFamily

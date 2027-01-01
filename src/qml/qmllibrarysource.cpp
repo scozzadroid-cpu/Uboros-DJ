@@ -39,6 +39,10 @@ AllTrackLibraryFeature::AllTrackLibraryFeature(Library* pLibrary, UserSettingsPo
     m_pSidebarModel->setRootItem(TreeItem::newRoot(this));
 }
 
+// The features below do not call select() before showTrackModel(): the signal is
+// direct, and the QmlLibraryTrackListModel made by slotShowTrackModel() always
+// calls it. Twice would read and sort the whole list twice.
+
 void AllTrackLibraryFeature::activate() {
     emit showTrackModel(m_pLibraryTableModel);
 }
@@ -150,7 +154,6 @@ void GroupedTrackFeature::activate() {
     // the search), the search itself is left to the text field of the list
     m_pTableModel->setExtraFilter(QString());
     m_pTableModel->setSearch(QString());
-    m_pTableModel->select();
     emit showTrackModel(m_pTableModel);
 }
 
@@ -263,7 +266,6 @@ void GroupedTrackFeature::activateChild(const QModelIndex& index) {
         // The whole genre ("=": Disco is not Italo Disco nor Disco lento)
         m_pTableModel->setExtraFilter(QStringLiteral("genre:=\"%1\"").arg(value));
         m_pTableModel->setSearch(QString());
-        m_pTableModel->select();
         emit showTrackModel(m_pTableModel);
         return;
     }
@@ -272,7 +274,6 @@ void GroupedTrackFeature::activateChild(const QModelIndex& index) {
     m_pTableModel->setExtraFilter(QStringLiteral("%1:\"%2\"").arg(
             field, m_mode == Mode::Folder ? value + '/' : value));
     m_pTableModel->setSearch(QString());
-    m_pTableModel->select();
     emit showTrackModel(m_pTableModel);
 }
 
@@ -489,7 +490,6 @@ void FavouritesFeature::activate() {
     // (always ANDed with the search), the search itself is left to the text field
     m_pTableModel->setExtraFilter(QStringLiteral("rating:>0"));
     m_pTableModel->setSearch(QString());
-    m_pTableModel->select();
     emit showTrackModel(m_pTableModel);
 }
 

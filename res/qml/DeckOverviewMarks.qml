@@ -160,6 +160,8 @@ Item {
 
         group: root.group
         key: "beat_prev"
+        // Hidden: at most once a second
+        updateInterval: root.visible ? 0 : 1000
     }
 
     Mixxx.ControlProxy {
@@ -167,6 +169,8 @@ Item {
 
         group: root.group
         key: "beat_next"
+        // Hidden: at most once a second
+        updateInterval: root.visible ? 0 : 1000
     }
 
     Mixxx.ControlProxy {

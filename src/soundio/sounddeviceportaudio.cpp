@@ -157,6 +157,7 @@ SoundDevicePortAudio::SoundDevicePortAudio(UserSettingsPointer config,
         m_deviceId.name = deviceInfo->name;
     }
     m_deviceId.portAudioIndex = devIndex;
+    m_deviceDebugName = m_deviceId.debugName();
     m_strDisplayName = QString::fromUtf8(deviceInfo->name);
     m_numInputChannels = mixxx::audio::ChannelCount(m_deviceInfo->maxInputChannels);
     m_numOutputChannels = mixxx::audio::ChannelCount(m_deviceInfo->maxOutputChannels);
@@ -867,7 +868,7 @@ int SoundDevicePortAudio::callbackProcessDrift(
         PaStreamCallbackFlags statusFlags) {
     Q_UNUSED(timeInfo);
     Trace trace("SoundDevicePortAudio::callbackProcessDrift %1",
-            m_deviceId.debugName());
+            m_deviceDebugName);
 
     if (statusFlags & (paOutputUnderflow | paInputOverflow)) {
         m_pSoundManager->underflowHappened(7);
@@ -1065,7 +1066,7 @@ int SoundDevicePortAudio::callbackProcess(const SINT framesPerBuffer,
         const PaStreamCallbackTimeInfo *timeInfo,
         PaStreamCallbackFlags statusFlags) {
     Q_UNUSED(timeInfo);
-    Trace trace("SoundDevicePortAudio::callbackProcess %1", m_deviceId.debugName());
+    Trace trace("SoundDevicePortAudio::callbackProcess %1", m_deviceDebugName);
 
     if (statusFlags & (paOutputUnderflow | paInputOverflow)) {
         m_pSoundManager->underflowHappened(1);
@@ -1120,7 +1121,7 @@ int SoundDevicePortAudio::callbackProcessClkRef(
     updateCallbackEntryToDacTime(framesPerBuffer, timeInfo);
 
     Trace trace("SoundDevicePortAudio::callbackProcessClkRef %1",
-            m_deviceId.debugName());
+            m_deviceDebugName);
 
     //qDebug() << "SoundDevicePortAudio::callbackProcess:" << m_deviceId;
 
@@ -1228,7 +1229,7 @@ int SoundDevicePortAudio::callbackProcessClkRef(
     // Send audio from the soundcard's input off to the SoundManager...
     if (in) {
         ScopedTimer t(QStringLiteral("SoundDevicePortAudio::callbackProcess input %1"),
-                m_deviceId.debugName());
+                m_deviceDebugName);
         composeInputBuffer(in, framesPerBuffer, 0, m_inputParams.channelCount);
         m_pSoundManager->pushInputBuffers(m_audioInputs, framesPerBuffer);
     }
@@ -1237,13 +1238,13 @@ int SoundDevicePortAudio::callbackProcessClkRef(
 
     {
         ScopedTimer t(QStringLiteral("SoundDevicePortAudio::callbackProcess prepare %1"),
-                m_deviceId.debugName());
+                m_deviceDebugName);
         m_pSoundManager->onDeviceOutputCallback(framesPerBuffer);
     }
 
     if (out) {
         ScopedTimer t(QStringLiteral("SoundDevicePortAudio::callbackProcess output %1"),
-                m_deviceId.debugName());
+                m_deviceDebugName);
 
         if (m_outputParams.channelCount <= 0) {
             qWarning()

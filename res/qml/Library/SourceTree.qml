@@ -77,7 +77,8 @@ Mixxx.LibrarySourceTree {
     readonly property color playedTextColor: Theme.isStage ? "#8f8f8f" : "#6f8fb0"
     // The tick before the title of a played track
     readonly property color playedMarkColor: Theme.isStage ? "#d6d6d6" : "#9cc0e4"
-    readonly property real referenceBpm: referenceDeck ? referenceDeck.bpm.value : 0
+    // To 0.1 BPM: a tempo move does not repaint every BPM cell at each step
+    readonly property real referenceBpm: referenceDeck ? Math.round(referenceDeck.bpm.value * 10) / 10 : 0
 
     // Played tonight (11/12/2026). The "played" flag of the library is never set for the tracks of
     // a rekordbox stick (they are not in the library, and not in the history either), so the list
@@ -286,18 +287,6 @@ Mixxx.LibrarySourceTree {
         }
 
         Text {
-            visible: cell.markRoom > 0 && cell.playedNow
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.isStage ? 8 : (Qt.platform.os === "android" ? 6 : 15)
-            anchors.verticalCenter: parent.verticalCenter
-            text: "✓"
-            color: Theme.isStage && cell.selected ? Theme.white : root.playedMarkColor
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.isStage ? 16 : Theme.trackFontSize
-            font.weight: Theme.weightStrong
-        }
-
-        Text {
             id: value
             anchors.fill: parent
             anchors.leftMargin: (Theme.isStage ? 8 : (Qt.platform.os === "android" ? 6 : 15)) + cell.markRoom
@@ -312,6 +301,25 @@ Mixxx.LibrarySourceTree {
             elide: Text.ElideRight
             color: cell.textColor
             font.weight: cell.textBold ? Theme.weightLabel : Theme.weightBody
+        }
+    }
+
+    // The title, with the tick of a played track (made for this column only)
+    component TitleDelegate: DefaultDelegate {
+        id: titleCell
+
+        markRoom: 16
+
+        Text {
+            visible: titleCell.playedNow
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.isStage ? 8 : (Qt.platform.os === "android" ? 6 : 15)
+            anchors.verticalCenter: parent.verticalCenter
+            text: "✓"
+            color: Theme.isStage && selected ? Theme.white : root.playedMarkColor
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.isStage ? 16 : Theme.trackFontSize
+            font.weight: Theme.weightStrong
         }
     }
 
@@ -560,7 +568,7 @@ Mixxx.LibrarySourceTree {
             columnIdx: Mixxx.TrackListColumn.SQLColumns.Title
 
             // 16 dp at the start for the tick of a played track (the header: TrackList.qml)
-            delegate: DefaultDelegate { markRoom: 16 }
+            delegate: TitleDelegate { }
         },
         Mixxx.TrackListColumn {
             label: qsTr("Artist")

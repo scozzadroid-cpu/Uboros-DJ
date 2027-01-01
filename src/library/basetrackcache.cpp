@@ -205,6 +205,10 @@ void BaseTrackCache::replaceRecentTrack(TrackPointer pTrack) const {
 }
 
 void BaseTrackCache::replaceRecentTrack(TrackId trackId, TrackPointer pTrack) const {
+    if (pTrack && pTrack == m_recentTrackPtr && trackId == m_recentTrackId) {
+        // Already the recent track (every cell of a loaded track comes here)
+        return;
+    }
     // reset recent track first, because that may evict if from GlobalTrackCache cache
     // causing updateIndexWithQuery() which resets the recent track again.
     resetRecentTrack();
@@ -271,6 +275,7 @@ bool BaseTrackCache::updateIndexWithQuery(const QString& queryString) {
 
     int numColumns = columnCount();
     int idColumn = query.record().indexOf(m_idColumn);
+    const int locationColumn = fieldIndex(ColumnCache::COLUMN_TRACKLOCATIONSTABLE_LOCATION);
 
     while (query.next()) {
         TrackId trackId(query.value(idColumn));
@@ -281,7 +286,7 @@ bool BaseTrackCache::updateIndexWithQuery(const QString& queryString) {
         record.resize(numColumns);
 
         for (int i = 0; i < numColumns; ++i) {
-            if (fieldIndex(ColumnCache::COLUMN_TRACKLOCATIONSTABLE_LOCATION) == i) {
+            if (i == locationColumn) {
                 // Database stores all locations with Qt separators: "/"
                 // Here we want to cache the display string with native separators.
                 QString location = query.value(i).toString();
@@ -525,17 +530,11 @@ void BaseTrackCache::filterAndSort(const QSet<TrackId>& trackIds,
         buildIndex();
     }
 
-    // The id string we need for our QSqlQuery
-    QStringList idStrings;
-    // The id set we need for removing/adding dirty tracks
-    QSet<TrackId> ids;
-    // TODO(rryan) consider making this the data passed in and a separate
-    // QVector for output
+    // The dirty tracks of this list. There are only a few of them, so go
+    // through them and not through all the tracks of the list.
     QSet<TrackId> dirtyTracks;
-    for (const auto& trackId : trackIds) {
-        idStrings << trackId.toString();
-        ids << trackId;
-        if (m_dirtyTracks.contains(trackId)) {
+    for (const auto& trackId : std::as_const(m_dirtyTracks)) {
+        if (trackIds.contains(trackId)) {
             dirtyTracks.insert(trackId);
         }
     }
@@ -622,9 +621,9 @@ void BaseTrackCache::filterAndSort(const QSet<TrackId>& trackIds,
         // The track should be in the result set if
         // the search and extra filter are empty
         // or
-        // the track matches the search and ids (if not empty) contains its id
+        // the track matches the search (dirtyTracks has only tracks of trackIds)
         bool shouldBeInResultSet = searchPlusExtraFilter.isEmpty() ||
-                ((ids.isEmpty() || ids.contains(trackId)) && pQuery->match(pTrack));
+                pQuery->match(pTrack);
 
         // If the track is in this result set.
         bool isInResultSet = trackToIndex->contains(trackId);

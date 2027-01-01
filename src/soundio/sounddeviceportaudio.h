@@ -94,6 +94,9 @@ class SoundDevicePortAudio : public SoundDevice {
     double m_burstAverageFill = 0;
     int m_burstCooldown = 0;
 
+    // Name of the device for the traces of the audio callback. Made once: every
+    // call of debugName() allocates memory.
+    QString m_deviceDebugName;
     // A string describing the last PortAudio error to occur.
     QString m_lastError;
     // Whether we have set the thread priority to realtime or not.

@@ -243,15 +243,17 @@ void BaseSqlTableModel::select() {
     QSet<TrackId> trackIds;
     int idColumn = -1;
     int posColumn = -1;
+    bool columnsResolved = false;
     while (query.next()) {
-        QSqlRecord sqlRecord = query.record();
-
-        if (idColumn < 0) {
+        // The column numbers are the same for every row. Building a QSqlRecord
+        // is expensive (names, fields and values), so do it only once.
+        if (!columnsResolved) {
+            const QSqlRecord sqlRecord = query.record();
             idColumn = sqlRecord.indexOf(m_idColumn);
-        }
-
-        if (posColumn == -1 && hasPositionColumn()) {
-            posColumn = sqlRecord.indexOf(PLAYLISTTABLE_POSITION);
+            if (hasPositionColumn()) {
+                posColumn = sqlRecord.indexOf(PLAYLISTTABLE_POSITION);
+            }
+            columnsResolved = true;
         }
 
         // TODO(XXX): Can we get rid of the hard-coded assumption that
@@ -265,18 +267,18 @@ void BaseSqlTableModel::select() {
             return;
         }
 
-        TrackId trackId(sqlRecord.value(idColumn));
+        TrackId trackId(query.value(idColumn));
         trackIds.insert(trackId);
 
         RowInfo rowInfo;
         rowInfo.trackId = trackId;
         rowInfo.row = rowInfos.size();
 
-        rowInfo.columnValues.reserve(sqlRecord.count());
+        rowInfo.columnValues.reserve(m_tableColumns.size());
         for (int i = 0; i < m_tableColumns.size(); ++i) {
-            rowInfo.columnValues.push_back(sqlRecord.value(i));
+            rowInfo.columnValues.push_back(query.value(i));
         }
-        rowInfos.push_back(rowInfo);
+        rowInfos.push_back(std::move(rowInfo));
     }
 
     if (sDebug) {
@@ -775,6 +777,10 @@ TrackPointer BaseSqlTableModel::getTrack(const QModelIndex& index) const {
 
 TrackId BaseSqlTableModel::getTrackId(const QModelIndex& index) const {
     if (index.isValid()) {
+        if (index.model() == this && index.row() < m_rowInfo.size()) {
+            // The id read by select(), without the lookup of the column by name
+            return m_rowInfo.at(index.row()).trackId;
+        }
         return TrackId(getFieldVariant(index, m_idColumn));
     } else {
         return TrackId();

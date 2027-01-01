@@ -70,7 +70,12 @@ void QmlWaveformDisplay::slotWindowChanged(QQuickWindow* window) {
 
     m_dirtyFlag.setFlag(DirtyFlag::Window, true);
     if (window) {
-        connect(window, &QQuickWindow::afterFrameEnd, this, &QmlWaveformDisplay::slotFrameSwapped);
+        // Unique: coming back to the same window must not connect twice
+        connect(window,
+                &QQuickWindow::afterFrameEnd,
+                this,
+                &QmlWaveformDisplay::slotFrameSwapped,
+                Qt::UniqueConnection);
     }
     m_timer.restart();
 }
