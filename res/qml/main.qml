@@ -854,15 +854,16 @@ ApplicationWindow {
                     activeColor: Theme.white
                     // Android: the settings are in the Dashboard (the popup and the desktop dialog do not fit a phone)
                     visible: !root.isAndroid
-                    checked: settingsPopup.opened
+                    checked: settingsLoader.item?.opened ?? false
                     icon.height: 16
                     icon.source: "images/gear.svg"
                     icon.width: 16
                     implicitWidth: 36
 
                     onClicked: {
-                        if (!settingsPopup.opened) {
-                            settingsPopup.open();
+                        settingsLoader.active = true;
+                        if (!settingsLoader.item.opened) {
+                            settingsLoader.item.open();
                         }
                     }
                     onPressAndHold: {
@@ -1183,34 +1184,49 @@ ApplicationWindow {
         showLibraryControl.value = tutorialSaved.library;
         tutorialApplyTimer.restart();
     }
-    Skin.Tutorial {
+    // Created when it is first opened
+    Loader {
         id: tutorial
 
-        onPrepareView: view => root.tutorialView(view)
-        onRestoreView: {
-            root.tutorialRestore();
-            // Opened from the Dashboard: the back key goes to it again
-            if (root.dashboardMode)
-                dashboard.forceActiveFocus();
+        readonly property bool opened: item ? item.opened : false
+
+        function open() {
+            active = true;
+            item.open();
         }
-        targets: ({
-                toolbar: toolbar,
-                show4DecksButton: show4DecksButton,
-                maximizeLibraryButton: maximizeLibraryButton,
-                showMixerButton: showMixerButton,
-                waveformViewButton: waveformViewButton,
-                autoMixButton: autoMixButton,
-                liveStemsButton: liveStemsButton,
-                beatFxIndicator: beatFxIndicator,
-                perfModeButton: perfModeButton,
-                showDashboardButton: showDashboardButton,
-                helpButton: helpButton,
-                showPreferencesButton: showPreferencesButton,
-                deck1waveform: deck1waveform,
-                decks12: decks12,
-                crossfader: crossfader,
-                library: library
-            })
+
+        active: false
+        anchors.fill: parent
+        focus: opened
+        z: 1000
+
+        sourceComponent: Skin.Tutorial {
+            onPrepareView: view => root.tutorialView(view)
+            onRestoreView: {
+                root.tutorialRestore();
+                // Opened from the Dashboard: the back key goes to it again
+                if (root.dashboardMode)
+                    dashboard.forceActiveFocus();
+            }
+            targets: ({
+                    toolbar: toolbar,
+                    show4DecksButton: show4DecksButton,
+                    maximizeLibraryButton: maximizeLibraryButton,
+                    showMixerButton: showMixerButton,
+                    waveformViewButton: waveformViewButton,
+                    autoMixButton: autoMixButton,
+                    liveStemsButton: liveStemsButton,
+                    beatFxIndicator: beatFxIndicator,
+                    perfModeButton: perfModeButton,
+                    showDashboardButton: showDashboardButton,
+                    helpButton: helpButton,
+                    showPreferencesButton: showPreferencesButton,
+                    deck1waveform: deck1waveform,
+                    decks12: decks12,
+                    crossfader: crossfader,
+                    library: library
+                })
+        }
     }
     // First run: after the startup check, once, unless it was skipped/finished.
     // Only in the DJ view (the steps point at the decks and the toolbar): in
@@ -1232,12 +1248,25 @@ ApplicationWindow {
             root.enterDashboard();
         }
     }
-    Skin.AutoMixPlaylistPopup {
+    // Created when it is first opened
+    Loader {
         id: autoMixPlaylistPopup
-        width: Math.min(parent.width - 16, 420)
-        x: Math.round((parent.width - width) / 2)
-        y: toolbar.height + 4
-        height: Math.min(implicitHeight, parent.height - y - 8)
+
+        function open() {
+            active = true;
+            item.open();
+        }
+
+        active: false
+        anchors.fill: parent
+
+        sourceComponent: Skin.AutoMixPlaylistPopup {
+            parent: autoMixPlaylistPopup
+            width: Math.min(autoMixPlaylistPopup.width - 16, 420)
+            x: Math.round((autoMixPlaylistPopup.width - width) / 2)
+            y: toolbar.height + 4
+            height: Math.min(implicitHeight, autoMixPlaylistPopup.height - y - 8)
+        }
     }
     function showNotice(text, warning) {
         notice.show(text, warning === true);
@@ -1275,39 +1304,60 @@ ApplicationWindow {
         x: Math.round((parent.width - width) / 2)
         y: toolbar.height + 4
     }
-    Skin.ExportPopup {
+    // Created when it is first opened
+    Loader {
         id: exportPopup
-        width: Math.min(parent.width - 16, 520)
-        x: Math.round((parent.width - width) / 2)
-        y: Math.round((parent.height - height) / 2)
+
+        function open() {
+            active = true;
+            item.open();
+        }
+
+        active: false
+        anchors.fill: parent
+
+        sourceComponent: Skin.ExportPopup {
+            parent: exportPopup
+            width: Math.min(exportPopup.width - 16, 520)
+            x: Math.round((exportPopup.width - width) / 2)
+            y: Math.round((exportPopup.height - height) / 2)
+        }
     }
-    Skin.Settings {
-        id: settingsPopup
-        height: (root.compact || root.narrow) ? parent.height - 8 : Math.max(840, parent.height * 0.7)
-        modal: true
-        width: (root.compact || root.narrow) ? parent.width - 16 : Math.max(1400, parent.width * 0.8)
-        x: Math.round((parent.width - width) / 2)
-        y: Math.round((parent.height - height) / 2)
+    // Created when it is first opened: its pages (audio routing above all) were
+    // a large part of the startup, and on Android it is never opened
+    Loader {
+        id: settingsLoader
 
-        Overlay.modal: Rectangle {
-            id: overlayModal
-            property real radius: 12
+        active: false
+        anchors.fill: parent
 
-            // Android: no GaussianBlur behind modal popups (16-sample FBO pass over
-            // the whole window); the plain 60% dim used without acceleration instead.
-            readonly property bool hasHardwareAcceleration: !root.isAndroid && Mixxx.Config.useAcceleration()
+        sourceComponent: Skin.Settings {
+            height: (root.compact || root.narrow) ? parent.height - 8 : Math.max(840, parent.height * 0.7)
+            modal: true
+            width: (root.compact || root.narrow) ? parent.width - 16 : Math.max(1400, parent.width * 0.8)
+            x: Math.round((parent.width - width) / 2)
+            y: Math.round((parent.height - height) / 2)
 
-            anchors.fill: parent
-            color: Qt.alpha('#00000010', hasHardwareAcceleration ? 1.0 : 0.6)
+            Overlay.modal: Rectangle {
+                id: overlayModal
+                property real radius: 12
 
-            Repeater {
-                model: hasHardwareAcceleration ? 1 : 0
-                GaussianBlur {
-                    anchors.fill: overlayModal
-                    deviation: 4
-                    radius: Math.max(0, overlayModal.radius)
-                    samples: 16
-                    source: content
+                // Android: no GaussianBlur behind modal popups (16-sample FBO pass over
+                // the whole window); the plain 60% dim used without acceleration instead.
+                readonly property bool hasHardwareAcceleration: !root.isAndroid && Mixxx.Config.useAcceleration()
+
+                anchors.fill: parent
+                color: Qt.alpha('#00000010', hasHardwareAcceleration ? 1.0 : 0.6)
+
+                Repeater {
+                    model: hasHardwareAcceleration ? 1 : 0
+                    GaussianBlur {
+                        anchors.fill: overlayModal
+                        deviation: 4
+                        radius: Math.max(0, overlayModal.radius)
+                        samples: 16
+                        source: content
+                    }
                 }
             }
         }
