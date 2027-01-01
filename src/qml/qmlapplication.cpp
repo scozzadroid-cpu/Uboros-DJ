@@ -43,6 +43,7 @@
 #include "moc_qmlapplication.cpp"
 #include "preferences/configobject.h"
 #include "plugins/pluginhost.h"
+#include "controllers/stemeqswitch.h"
 #include "qml/qmlconfigproxy.h"
 #include "qml/keysyncfollower.h"
 #include "qml/qmldeckprefsproxy.h"
@@ -541,6 +542,7 @@ QmlApplication::QmlApplication(
           m_autoReload() {
     QQuickStyle::setStyle("Basic");
 
+    StemEqSwitch::instance().setConfig(m_pCoreServices->getSettings());
     m_pCoreServices->initialize(app);
     // One family for the whole interface: the texts without a font.family
     // (library rows, dashboard, dialogs) used the system font (Roboto on

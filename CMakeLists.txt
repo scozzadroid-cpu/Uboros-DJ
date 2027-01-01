@@ -1208,6 +1208,7 @@ add_library(
   src/controllers/legacycontrollersettings.cpp
   src/controllers/legacycontrollersettingslayout.cpp
   src/controllers/mappingfunctions.cpp
+  src/controllers/stemeqswitch.cpp
   src/controllers/controllermappinginfoenumerator.cpp
   src/controllers/controllermappingtablemodel.cpp
   src/controllers/controlleroutputmappingtablemodel.cpp

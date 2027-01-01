@@ -245,6 +245,10 @@ class QmlControllerDeviceProxy : public QObject {
     /// Functions of a DJ controller that the loaded mapping does not have
     /// (ids, see controllers/mappingfunctions.h)
     Q_PROPERTY(QStringList missingFunctions READ missingFunctions NOTIFY mappingChanged)
+    /// File name of that mapping, without the folder
+    Q_PROPERTY(QString activeMappingFile READ activeMappingFile NOTIFY mappingChanged)
+    /// The user chose a button that turns the EQ knobs into stem volumes
+    Q_PROPERTY(bool stemEqButton READ stemEqButton NOTIFY stemEqButtonChanged)
     Q_PROPERTY(bool edited MEMBER m_edited NOTIFY editedChanged)
     Q_PROPERTY(QSet<QmlControllerMappingProxy*> availableMappings MEMBER
                     m_mappings NOTIFY mappingsChanged)
@@ -293,6 +297,14 @@ class QmlControllerDeviceProxy : public QObject {
     }
     QString activeMappingName() const;
     QStringList missingFunctions() const;
+    QString activeMappingFile() const;
+    bool stemEqButton() const;
+    /// The next button pressed on the controller becomes that button
+    Q_INVOKABLE void learnStemEqButton();
+    Q_INVOKABLE void stopLearningStemEqButton();
+    Q_INVOKABLE void clearStemEqButton();
+    /// True the first time only, for each controller
+    Q_INVOKABLE bool firstStemEqNotice();
     QString vendor() const;
     QString product() const;
     QString serialNumber() const;
@@ -325,6 +337,7 @@ class QmlControllerDeviceProxy : public QObject {
             const MappingInfo& mapping);
 #endif
     void deviceLearned();
+    void stemEqButtonChanged();
 
   private:
     bool m_edited;

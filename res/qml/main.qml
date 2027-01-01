@@ -140,16 +140,61 @@ ApplicationWindow {
     Timer {
         id: missingFunctionsTimer
 
+        property var stemEqAsked: []
+
         interval: 4000
         onTriggered: {
             const devices = (Mixxx.ControllerManager.knownDevices || []).concat(Mixxx.ControllerManager.unknownDevices || []);
-            const texts = devices.map(device => controllerFunctions.notice(device)).filter(text => text !== "");
-            if (texts.length > 0)
-                root.showNotice(texts.join("\n"), true);
+            const texts = [];
+            let choose = null;
+            for (const device of devices) {
+                const possible = controllerFunctions.stemEqPossible(device) && !device.stemEqButton;
+                const missing = controllerFunctions.missingIds(device);
+                // The choice of the button says already what to do without stem buttons
+                if (!(possible && missing.length === 1 && missing[0] === "stems"))
+                    texts.push(controllerFunctions.notice(device));
+                // The button that switches EQ and stems: which one to choose, at every start
+                // until there is one; which one it is, the first time only
+                if (possible) {
+                    if (!stemEqAsked.includes(device.name)) {
+                        stemEqAsked.push(device.name);
+                        texts.push(controllerFunctions.stemEqText(device));
+                        choose = choose || device;
+                    }
+                } else if (controllerFunctions.stemEqText(device) !== "" && device.firstStemEqNotice()) {
+                    texts.push(controllerFunctions.stemEqText(device));
+                }
+            }
+            const text = texts.filter(text => text !== "").join("\n");
+            if (text === "")
+                return;
+            if (choose)
+                notice.ask(text, controllerFunctions.tr("Choose", "Scegli"), () => root.chooseStemEqButton(choose));
+            else
+                root.showNotice(text, true);
         }
     }
     Skin.ControllerFunctions {
         id: controllerFunctions
+    }
+    // The next button pressed on the controller switches its EQ knobs between EQ and stems
+    property var stemEqDevice: null
+    function chooseStemEqButton(device) {
+        stemEqDevice = device;
+        device.learnStemEqButton();
+        notice.ask(controllerFunctions.tr("Press the button on %1. What it did before, it will not do any more.", "Premi il tasto su %1. Quello che faceva prima non lo farà più.").arg(device.name), controllerFunctions.tr("Cancel", "Annulla"), null);
+    }
+    Connections {
+        function onStemEqButtonChanged() {
+            const device = root.stemEqDevice;
+            root.stemEqDevice = null;
+            if (!device || !device.stemEqButton)
+                return;
+            device.firstStemEqNotice();
+            root.showNotice(controllerFunctions.stemEqText(device), false);
+        }
+
+        target: root.stemEqDevice
     }
 
     onControllerCountChanged: {
@@ -1291,6 +1336,14 @@ ApplicationWindow {
     }
     Skin.Notice {
         id: notice
+
+        onClosed: {
+            // Closed, or its time is over, without a button pressed
+            if (root.stemEqDevice) {
+                root.stemEqDevice.stopLearningStemEqButton();
+                root.stemEqDevice = null;
+            }
+        }
         width: Math.min(parent.width - 16, 460)
         x: Math.round((parent.width - width) / 2)
         y: toolbar.height + 4

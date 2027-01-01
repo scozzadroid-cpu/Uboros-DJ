@@ -32,6 +32,7 @@
 #include "controllers/legacycontrollersettings.h"
 #include "controllers/legacycontrollersettingslayout.h"
 #include "controllers/mappingfunctions.h"
+#include "controllers/stemeqswitch.h"
 #include "controllers/midi/midicontroller.h"
 #include "controllers/scripting/legacy/controllerscriptenginelegacy.h"
 #include "moc_qmlpreferencesproxy.cpp"
@@ -336,6 +337,10 @@ QmlControllerDeviceProxy::QmlControllerDeviceProxy(Controller* pInternal,
           m_pMapping(nullptr) {
     clear();
     connect(m_pInternal, &Controller::openChanged, this, &QmlControllerDeviceProxy::enabledChanged);
+    connect(&StemEqSwitch::instance(),
+            &StemEqSwitch::buttonChanged,
+            this,
+            &QmlControllerDeviceProxy::stemEqButtonChanged);
 }
 
 QmlControllerDeviceProxy::Type QmlControllerDeviceProxy::getType() const {
@@ -402,6 +407,25 @@ QString QmlControllerDeviceProxy::activeMappingName() const {
 QStringList QmlControllerDeviceProxy::missingFunctions() const {
     std::shared_ptr<LegacyControllerMapping> pMapping = m_pInternal->getMapping();
     return pMapping ? missingMappingFunctions(*pMapping) : QStringList();
+}
+QString QmlControllerDeviceProxy::activeMappingFile() const {
+    std::shared_ptr<LegacyControllerMapping> pMapping = m_pInternal->getMapping();
+    return pMapping ? QFileInfo(pMapping->filePath()).fileName() : QString();
+}
+bool QmlControllerDeviceProxy::stemEqButton() const {
+    return StemEqSwitch::instance().hasButton(m_pInternal->getName());
+}
+void QmlControllerDeviceProxy::learnStemEqButton() {
+    StemEqSwitch::instance().startLearning(m_pInternal->getName());
+}
+void QmlControllerDeviceProxy::stopLearningStemEqButton() {
+    StemEqSwitch::instance().stopLearning();
+}
+void QmlControllerDeviceProxy::clearStemEqButton() {
+    StemEqSwitch::instance().clearButton(m_pInternal->getName());
+}
+bool QmlControllerDeviceProxy::firstStemEqNotice() {
+    return StemEqSwitch::instance().firstTime(m_pInternal->getName());
 }
 QString QmlControllerDeviceProxy::vendor() const {
     auto vendorId = m_pInternal->getVendorId();

@@ -31,6 +31,8 @@ constexpr Function kFunctions[] = {
         {"library",
                 R"(\bLoadSelected|\[Library\]|\bSelect(NextTrack|PrevTrack|TrackKnob)\b|\bMove(Vertical|Up|Down)\b)"},
         {"effects", R"(EffectRack1|\bEffectUnit\b)"},
+        // The EQ knobs become stem volumes with a button (DDJ-FLX4, DDJ-200)
+        {"stemEq", R"(\beqToStems|\bsmartCfxHeld\b)"},
         {"stems", R"(CommonStems|_Stem\d|_Stem["'])"},
 };
 

@@ -12,6 +12,7 @@
 #include "defs_urls.h"
 #include "errordialoghandler.h"
 #include "mixer/playermanager.h"
+#include "controllers/stemeqswitch.h"
 #include "moc_midicontroller.cpp"
 #include "util/make_const_iterator.h"
 #include "util/math.h"
@@ -38,6 +39,7 @@ MidiController::MidiController(const QString& deviceName)
 
 void MidiController::slotBeforeEngineShutdown() {
     Controller::slotBeforeEngineShutdown();
+    mixxx::StemEqSwitch::instance().deviceClosed(getName());
     m_pMapping->removeInputHandlerMappings();
 }
 
@@ -311,6 +313,19 @@ void MidiController::receivedShortMessage(unsigned char status,
         }
     }
 
+    // The button that the user chose for "EQ knobs = stems" comes before the mapping
+    using mixxx::StemEqSwitch;
+    const auto result = StemEqSwitch::instance().message(getName(), status, control, value);
+    if (result != StemEqSwitch::Result::NotMine) {
+        if (result != StemEqSwitch::Result::Used && opCode == MidiOpCode::NoteOn) {
+            // Its light, where it has one: most controllers use the note of the button
+            sendShortMsg(status,
+                    control,
+                    result == StemEqSwitch::Result::SwitchedOn ? 0x7F : 0x00);
+        }
+        return;
+    }
+
     for (auto [it, end] =
                     m_pMapping->getInputMappings().equal_range(mappingKey.key);
             it != end;
@@ -475,6 +490,11 @@ void MidiController::processInputMapping(const MidiInputMapping& mapping,
     // mapping is <button> we override the Midi 'status' appropriately.
     if (mapping.options & (MidiOption::Button | MidiOption::Switch)) {
         opCode = MidiOpCode::NoteOn;
+    }
+
+    if (mixxx::StemEqSwitch::instance().knob(
+                configKey.group, configKey.item, pCO->getParameterForMidi(newValue))) {
+        return;
     }
 
     if (mapping.options.testFlag(MidiOption::SoftTakeover)) {

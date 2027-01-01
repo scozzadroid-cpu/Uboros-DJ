@@ -8,6 +8,7 @@
 #include "control/controlpotmeter.h"
 #include "controllers/scripting/legacy/controllerscriptenginelegacy.h"
 #include "controllers/scripting/legacy/scriptconnectionjsproxy.h"
+#include "controllers/stemeqswitch.h"
 #include "mixer/playermanager.h"
 #include "moc_controllerscriptinterfacelegacy.cpp"
 #include "util/cmdlineargs.h"
@@ -163,6 +164,10 @@ void ControllerScriptInterfaceLegacy::setValue(
     ControlObjectScript* coScript = getControlObjectScript(group, name);
 
     if (coScript != nullptr) {
+        if (mixxx::StemEqSwitch::instance().knob(
+                    group, name, coScript->getParameterForValue(newValue))) {
+            return;
+        }
         ControlObject* pControl = ControlObject::getControl(
                 coScript->getKey(), ControlFlag::AllowMissingOrInvalid);
         if (pControl &&
@@ -196,6 +201,9 @@ void ControllerScriptInterfaceLegacy::setParameter(
     ControlObjectScript* coScript = getControlObjectScript(group, name);
 
     if (coScript != nullptr) {
+        if (mixxx::StemEqSwitch::instance().knob(group, name, newParameter)) {
+            return;
+        }
         ControlObject* pControl = ControlObject::getControl(
                 coScript->getKey(), ControlFlag::AllowMissingOrInvalid);
         if (pControl && !m_st.ignore(pControl, newParameter)) {

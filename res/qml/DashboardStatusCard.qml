@@ -108,6 +108,50 @@ Rectangle {
                 wrapMode: Text.WordWrap
             }
         }
+        // The button that switches the EQ knobs between EQ and stems
+        Repeater {
+            model: card.knownDevices.concat(card.unknownDevices)
+
+            delegate: ColumnLayout {
+                id: stemEqRow
+
+                required property var modelData
+
+                Layout.fillWidth: true
+                spacing: 8
+                visible: stemEqLabel.text !== ""
+
+                Text {
+                    id: stemEqLabel
+
+                    Layout.fillWidth: true
+                    color: Theme.midGray
+                    font.pixelSize: 13
+                    text: stemEqRow.modelData.activeMappingName ? controllerFunctions.stemEqText(stemEqRow.modelData) : ""
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    spacing: 8
+                    visible: controllerFunctions.stemEqPossible(stemEqRow.modelData)
+
+                    FormButton {
+                        Layout.preferredHeight: 44
+                        Layout.preferredWidth: 150
+                        text: stemEqRow.modelData.stemEqButton ? controllerFunctions.tr("Change button", "Cambia tasto") : controllerFunctions.tr("Choose button", "Scegli tasto")
+
+                        onClicked: ApplicationWindow.window.chooseStemEqButton(stemEqRow.modelData)
+                    }
+                    FormButton {
+                        Layout.preferredHeight: 44
+                        Layout.preferredWidth: 110
+                        text: controllerFunctions.tr("Remove", "Togli")
+                        visible: stemEqRow.modelData.stemEqButton
+
+                        onClicked: stemEqRow.modelData.clearStemEqButton()
+                    }
+                }
+            }
+        }
     }
     ControllerFunctions {
         id: controllerFunctions
