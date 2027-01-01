@@ -93,6 +93,9 @@ class allshader::WaveformRenderMark : public ::WaveformRenderMarkBase,
     rendergraph::GeometryNode* m_pPlayPosNode;
     float m_playPosHeight;
     float m_playPosDevicePixelRatio;
+    // Last geometry of m_pPlayPosNode
+    float m_playMarkerOffset{};
+    float m_playMarkerBreadth{-1.f};
 
     DigitsRenderNode* m_pDigitsRenderNode{};
 

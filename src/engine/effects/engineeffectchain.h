@@ -74,6 +74,7 @@ class EngineEffectChain final : public EffectsRequestHandler {
     mixxx::SampleBuffer m_buffer2;
     ChannelHandleMap<ChannelHandleMap<ChannelStatus>> m_chainStatusForChannelMatrix;
     EngineEffectsDelay m_effectsDelay;
+    bool m_effectsDelayUsed{false};
 
     DISALLOW_COPY_AND_ASSIGN(EngineEffectChain);
 };

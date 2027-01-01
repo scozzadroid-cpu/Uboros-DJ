@@ -12,6 +12,7 @@ class ControlPickerMenu : public QMenu {
     virtual ~ControlPickerMenu();
 
     const QList<ConfigKey>& controlsAvailable() const {
+        ensureBuilt();
         return m_controlsAvailable;
     }
 
@@ -134,6 +135,9 @@ class ControlPickerMenu : public QMenu {
     QString m_buttonParameterStr;
     QString m_libraryStr;
 
+    void ensureBuilt() const;
+    void build();
+    mutable bool m_built{false};
     QList<ConfigKey> m_controlsAvailable;
     QHash<ConfigKey, QString> m_descriptionsByKey;
     QHash<ConfigKey, QString> m_titlesByKey;

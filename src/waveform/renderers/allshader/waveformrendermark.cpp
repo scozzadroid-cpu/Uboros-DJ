@@ -1,6 +1,7 @@
 #include "waveform/renderers/allshader/waveformrendermark.h"
 
 #include <QPainterPath>
+#include <vector>
 
 #include "moc_waveformrendermark.cpp"
 #include "rendergraph/context.h"
@@ -51,6 +52,8 @@ class WaveformMarkNode : public rendergraph::GeometryNode {
                 .setTexture(std::make_unique<Texture>(pContext, image));
         m_textureWidth = image.width();
         m_textureHeight = image.height();
+        m_positioned = false;
+        markDirtyMaterial();
     }
     void update(float x, float y, float devicePixelRatio) {
 #ifdef MIXXX_DEBUG_ASSERTIONS_ENABLED
@@ -59,6 +62,16 @@ class WaveformMarkNode : public rendergraph::GeometryNode {
         DEBUG_ASSERT(std::abs(x - roundToPixel(x)) < epsilon);
         DEBUG_ASSERT(std::abs(y - roundToPixel(y)) < epsilon);
 #endif
+        // The node stays in the tree from frame to frame: report a change,
+        // and only a real one (paused deck = nothing to upload)
+        if (m_positioned && x == m_x && y == m_y &&
+                devicePixelRatio == m_devicePixelRatio) {
+            return;
+        }
+        m_positioned = true;
+        m_x = x;
+        m_y = y;
+        m_devicePixelRatio = devicePixelRatio;
         TexturedVertexUpdater vertexUpdater{
                 geometry().vertexDataAs<Geometry::TexturedPoint2D>()};
         vertexUpdater.addRectangle({x, y},
@@ -66,6 +79,7 @@ class WaveformMarkNode : public rendergraph::GeometryNode {
                         y + m_textureHeight / devicePixelRatio},
                 {0.f, 0.f},
                 {1.f, 1.f});
+        markDirtyGeometry();
     }
     float textureWidth() const {
         return m_textureWidth;
@@ -75,12 +89,24 @@ class WaveformMarkNode : public rendergraph::GeometryNode {
     }
 
     void setAlpha(float alpha) {
+        if (alpha == m_alpha) {
+            return;
+        }
+        m_alpha = alpha;
         material().setUniform(1, alpha);
+        markDirtyMaterial();
     }
 
   public:
     float m_textureWidth{};
     float m_textureHeight{};
+
+  private:
+    bool m_positioned{false};
+    float m_x{};
+    float m_y{};
+    float m_devicePixelRatio{};
+    float m_alpha{-1.f};
 };
 
 class WaveformMarkNodeGraphics : public WaveformMark::Graphics {
@@ -90,7 +116,8 @@ class WaveformMarkNodeGraphics : public WaveformMark::Graphics {
             rendergraph::Context* pContext,
             const QImage& image)
             : m_pNode(std::make_unique<WaveformMarkNode>(
-                      pOwner, isEndMark, pContext, image)) {
+                      pOwner, isEndMark, pContext, image)),
+              m_pRawNode(static_cast<WaveformMarkNode*>(m_pNode.get())) {
     }
     void updateTexture(rendergraph::Context* pContext, const QImage& image) {
         waveformMarkNode()->updateTexture(pContext, image);
@@ -114,14 +141,15 @@ class WaveformMarkNodeGraphics : public WaveformMark::Graphics {
     std::unique_ptr<rendergraph::BaseNode> detachNode() {
         return std::move(m_pNode);
     }
-
-  private:
+    // The same node, whether it is owned here or by the tree
     WaveformMarkNode* waveformMarkNode() const {
-        DEBUG_ASSERT(m_pNode);
-        return static_cast<WaveformMarkNode*>(m_pNode.get());
+        return m_pRawNode;
     }
 
+  private:
+    // Null while the node is shown (owned by the tree)
     std::unique_ptr<rendergraph::BaseNode> m_pNode;
+    WaveformMarkNode* m_pRawNode;
 };
 
 constexpr float kPlayPosWidth{11.f};
@@ -271,6 +299,7 @@ void allshader::WaveformRenderMark::updateRangeNode(GeometryNode* pNode,
             {posx1, posy1}, {posx2, posy2}, {r, g, b, a}, {r, g, b, 0.f});
     vertexUpdater.addRectangleVGradient(
             {posx1, posy4}, {posx2, posy3}, {r, g, b, a}, {r, g, b, 0.f});
+    pNode->markDirtyGeometry();
 }
 
 bool allshader::WaveformRenderMark::isSubtreeBlocked() const {
@@ -283,25 +312,12 @@ void allshader::WaveformRenderMark::update() {
     }
 
     // For each WaveformMark we create a GeometryNode with Texture
-    // (in updateMarkImage). Of these GeometryNodes, we append the
-    // the ones that need to be shown on screen as children to
-    // m_pMarkNodesParent (transferring ownership).
-    //
-    // At the beginning of a new frame, we remove all the child nodes
-    // from m_pMarkNodesParent and store each with their mark
-    // (transferring ownership). Later in this function we move the
-    // visible nodes back to m_pMarkNodesParent children.
-    while (auto* pChild = m_pMarkNodesParent->firstChild()) {
-        auto pNode = m_pMarkNodesParent->detachChildNode(pChild);
-        WaveformMarkNode* pWaveformMarkNode = static_cast<WaveformMarkNode*>(pNode.get());
-        // Determine its WaveformMark
-        auto* pMark = pWaveformMarkNode->m_pOwner;
-        auto* pGraphics = static_cast<WaveformMarkNodeGraphics*>(
-                pWaveformMarkNode->m_isEndMark ? pMark->m_pEndGraphics.get()
-                                               : pMark->m_pGraphics.get());
-        // Store the nodes with the WaveformMark
-        pGraphics->attachNode(std::move(pNode));
-    }
+    // (in updateMarkImage). The ones to be shown on screen are children of
+    // m_pMarkNodesParent (which owns them), the others are stored with their
+    // mark. They are moved only when the set of visible marks changes: each
+    // node added or removed makes the scene graph rebuild its render lists
+    // and upload the whole scene again, not just the waveform.
+    std::vector<WaveformMarkNodeGraphics*> visibleGraphics;
 
     auto positionType = m_isSlipRenderer ? ::WaveformRendererAbstract::Slip
                                          : ::WaveformRendererAbstract::Play;
@@ -376,8 +392,7 @@ void allshader::WaveformRenderMark::update() {
                             : 0,
                     devicePixelRatio);
 
-            // transfer back to m_pMarkNodesParent children, for rendering
-            m_pMarkNodesParent->appendChildNode(pMarkNodeGraphics->detachNode());
+            visibleGraphics.push_back(pMarkNodeGraphics);
 
             visible = true;
         }
@@ -421,8 +436,7 @@ void allshader::WaveformRenderMark::update() {
                                     : 0,
                             devicePixelRatio);
                     pMarkEndNodeGraphics->setAlpha(static_cast<float>(pMark->opacity()));
-                    // transfer back to m_pMarkNodesParent children, for rendering
-                    m_pMarkNodesParent->appendChildNode(pMarkEndNodeGraphics->detachNode());
+                    visibleGraphics.push_back(pMarkEndNodeGraphics);
                 }
                 visible = true;
             }
@@ -432,6 +446,32 @@ void allshader::WaveformRenderMark::update() {
             marksOnScreen.append(
                     WaveformWidgetRenderer::WaveformMarkOnScreen{
                             pMark, static_cast<int>(drawOffset)});
+        }
+    }
+
+    // Same marks in the same (drawing) order as in the last frame?
+    auto* pShownNode = m_pMarkNodesParent->firstChild();
+    bool sameMarks = true;
+    for (auto* pGraphics : visibleGraphics) {
+        if (!pShownNode || pShownNode != pGraphics->waveformMarkNode()) {
+            sameMarks = false;
+            break;
+        }
+        pShownNode = pShownNode->nextSibling();
+    }
+    if (!sameMarks || pShownNode) {
+        // Give all the nodes back to their marks, then show the visible ones
+        while (auto* pChild = m_pMarkNodesParent->firstChild()) {
+            auto pNode = m_pMarkNodesParent->detachChildNode(pChild);
+            auto* pWaveformMarkNode = static_cast<WaveformMarkNode*>(pNode.get());
+            auto* pMark = pWaveformMarkNode->m_pOwner;
+            auto* pGraphics = static_cast<WaveformMarkNodeGraphics*>(
+                    pWaveformMarkNode->m_isEndMark ? pMark->m_pEndGraphics.get()
+                                                   : pMark->m_pGraphics.get());
+            pGraphics->attachNode(std::move(pNode));
+        }
+        for (auto* pGraphics : visibleGraphics) {
+            m_pMarkNodesParent->appendChildNode(pGraphics->detachNode());
         }
     }
 
@@ -446,8 +486,12 @@ void allshader::WaveformRenderMark::update() {
 
     const float playMarkerPos = static_cast<float>(m_waveformRenderer->getPlayMarkerPosition() *
             m_waveformRenderer->getLength());
-    {
-        const float drawOffset = roundToPixel(playMarkerPos + kPlayPosOffset);
+    const float playMarkerOffset = roundToPixel(playMarkerPos + kPlayPosOffset);
+    if (playMarkerOffset != m_playMarkerOffset ||
+            m_waveformRenderer->getBreadth() != m_playMarkerBreadth) {
+        m_playMarkerOffset = playMarkerOffset;
+        m_playMarkerBreadth = m_waveformRenderer->getBreadth();
+        const float drawOffset = playMarkerOffset;
         TexturedVertexUpdater vertexUpdater{
                 m_pPlayPosNode->geometry()
                         .vertexDataAs<Geometry::TexturedPoint2D>()};
@@ -455,6 +499,7 @@ void allshader::WaveformRenderMark::update() {
                 {drawOffset + kPlayPosWidth, static_cast<float>(m_waveformRenderer->getBreadth())},
                 {0.f, 0.f},
                 {1.f, 1.f});
+        m_pPlayPosNode->markDirtyGeometry();
     }
 
     if (m_untilMarkShowBeats || m_untilMarkShowTime) {
@@ -583,6 +628,7 @@ void allshader::WaveformRenderMark::updatePlayPosMarkTexture(rendergraph::Contex
 
     dynamic_cast<TextureMaterial&>(m_pPlayPosNode->material())
             .setTexture(std::make_unique<Texture>(pContext, image));
+    m_pPlayPosNode->markDirtyMaterial();
 }
 
 void allshader::WaveformRenderMark::drawTriangle(QPainter* painter,

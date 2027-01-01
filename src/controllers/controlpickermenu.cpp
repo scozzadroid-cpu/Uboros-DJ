@@ -49,6 +49,20 @@ ControlPickerMenu::ControlPickerMenu(QWidget* pParent)
     // TODO(ronso0) "translate" legacy 'Master' to 'Main' in main branch?
     m_otherGroupsTrMap.insert("Master", "Master");
 
+    connect(this, &QMenu::aboutToShow, this, [this]() { ensureBuilt(); });
+}
+
+void ControlPickerMenu::ensureBuilt() const {
+    // Thousands of actions: about 20 MB and a part of the startup for a menu
+    // that most users never open. Built the first time something asks for it.
+    if (m_built) {
+        return;
+    }
+    m_built = true;
+    const_cast<ControlPickerMenu*>(this)->build();
+}
+
+void ControlPickerMenu::build() {
     // Mixer Controls
     QMenu* pMixerMenu = addSubmenu(tr("Mixer"));
     // Crossfader / Orientation
@@ -2040,13 +2054,16 @@ int ControlPickerMenu::addAvailableControl(const ConfigKey& key,
 }
 
 bool ControlPickerMenu::controlExists(const ConfigKey& key) const {
+    ensureBuilt();
     return m_titlesByKey.contains(key);
 }
 
 QString ControlPickerMenu::descriptionForConfigKey(const ConfigKey& key) const {
+    ensureBuilt();
     return m_descriptionsByKey.value(key, QString());
 }
 
 QString ControlPickerMenu::controlTitleForConfigKey(const ConfigKey& key) const {
+    ensureBuilt();
     return m_titlesByKey.value(key, QString());
 }

@@ -271,8 +271,16 @@ bool EngineEffectChain::process(const ChannelHandle& inputHandle,
             }
         }
 
-        m_effectsDelay.setDelayFrames(effectChainGroupDelayFrames);
-        m_effectsDelay.process(pIn, numSamples);
+        // No built-in effect reports a delay. Until one does, don't copy the
+        // input of every chain into its ring buffer at each callback: it takes
+        // memory and throws useful data out of the CPU cache.
+        if (effectChainGroupDelayFrames != 0) {
+            m_effectsDelayUsed = true;
+        }
+        if (m_effectsDelayUsed) {
+            m_effectsDelay.setDelayFrames(effectChainGroupDelayFrames);
+            m_effectsDelay.process(pIn, numSamples);
+        }
 
         if (processingOccured) {
             // pIntermediateInput is the output of the last processed effect. It would be the

@@ -703,21 +703,29 @@ ApplicationWindow {
                     visualHeight: 28
                     activeColor: Theme.white
                     checkable: true
-                    checked: devToolsWindow.visible
+                    checked: devToolsLoader.item?.visible ?? false
                     text: "Develop"
                     visible: !root.isAndroid
 
                     onClicked: {
+                        devToolsLoader.active = true;
+                        const devToolsWindow = devToolsLoader.item;
                         if (devToolsWindow.visible)
                             devToolsWindow.close();
                         else
                             devToolsWindow.show();
                     }
 
-                    DeveloperToolsWindow {
-                        id: devToolsWindow
-                        height: 480
-                        width: 640
+                    // Created when it is first opened: its table holds every
+                    // control of the app (40 MB), also where the button is hidden
+                    Loader {
+                        id: devToolsLoader
+
+                        active: false
+                        sourceComponent: DeveloperToolsWindow {
+                            height: 480
+                            width: 640
+                        }
                     }
                 }
                 // Recording of the main mix ([Recording], WAV in

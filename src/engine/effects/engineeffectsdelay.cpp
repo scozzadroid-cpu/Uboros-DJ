@@ -1,6 +1,7 @@
 #include "engine/effects/engineeffectsdelay.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #include "moc_engineeffectsdelay.cpp"
@@ -11,12 +12,14 @@ EngineEffectsDelay::EngineEffectsDelay()
         : m_currentDelaySamples(0),
           m_prevDelaySamples(0),
           m_delayBufferWritePos(0) {
-    m_pDelayBuffer = SampleUtil::alloc(kDelayBufferSize);
-    SampleUtil::clear(m_pDelayBuffer, kDelayBufferSize);
+    // Zeroed by the system: the pages take memory only once they are written.
+    // 1.5 MB for each of the ~30 effect chains otherwise.
+    m_pDelayBuffer = static_cast<CSAMPLE*>(
+            std::calloc(static_cast<std::size_t>(kDelayBufferSize), sizeof(CSAMPLE)));
 }
 
 EngineEffectsDelay::~EngineEffectsDelay() {
-    SampleUtil::free(m_pDelayBuffer);
+    std::free(m_pDelayBuffer);
 }
 
 void EngineEffectsDelay::process(CSAMPLE* pInOut,

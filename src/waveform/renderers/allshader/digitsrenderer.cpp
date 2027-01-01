@@ -214,6 +214,7 @@ void allshader::DigitsRenderNode::updateTexture(rendergraph::Context* pContext,
 
     dynamic_cast<TextureMaterial&>(material())
             .setTexture(std::make_unique<Texture>(pContext, image));
+    markDirtyMaterial();
 }
 
 void allshader::DigitsRenderNode::update(
@@ -247,10 +248,15 @@ void allshader::DigitsRenderNode::update(
     }
 
     DEBUG_ASSERT(reserved == vertexUpdater.index());
+    markDirtyGeometry();
 }
 
 void allshader::DigitsRenderNode::clear() {
+    if (geometry().vertexCount() == 0) {
+        return;
+    }
     geometry().allocate(0);
+    markDirtyGeometry();
 }
 
 float allshader::DigitsRenderNode::addVertices(TexturedVertexUpdater& vertexUpdater,
