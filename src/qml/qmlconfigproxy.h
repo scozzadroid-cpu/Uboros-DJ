@@ -105,6 +105,8 @@ class QmlConfigProxy : public QObject {
     void setNormalizeLevel(bool enabled);
     bool stemLock() const;
     bool crossfaderOffAtStart() const;
+    /// The same for QmlApplication, which has no proxy
+    static bool crossfaderOffAtStart(const UserSettingsPointer& pConfig);
     void setCrossfaderOffAtStart(bool enabled);
     void setStemLock(bool enabled);
     int screenOffMinutes() const;

@@ -1207,6 +1207,7 @@ add_library(
   src/controllers/controllermappinginfo.cpp
   src/controllers/legacycontrollersettings.cpp
   src/controllers/legacycontrollersettingslayout.cpp
+  src/controllers/mappingfunctions.cpp
   src/controllers/controllermappinginfoenumerator.cpp
   src/controllers/controllermappingtablemodel.cpp
   src/controllers/controlleroutputmappingtablemodel.cpp
@@ -3944,6 +3945,9 @@ if(QML)
   target_link_libraries(mixxx-lib PRIVATE mixxx-qml-lib)
   # Plugins outside of this tree (-DUBOROS_PLUGINS_DIR=..., PLUGINS.md): nothing without the option
   include(cmake/UborosPlugins.cmake)
+  if(UBOROS_PLUGINS_DIR)
+    target_compile_definitions(mixxx-qml-lib PRIVATE __UBOROS_PRIVATE__)
+  endif()
 
   # FIXME: Currently we need to add these include directories due to
   # QTBUG-87221. We should figure out a better way to fix this.

@@ -242,6 +242,9 @@ class QmlControllerDeviceProxy : public QObject {
     /// Name of the mapping currently loaded in the controller (may not be in
     /// availableMappings when the mapping has no product match).
     Q_PROPERTY(QString activeMappingName READ activeMappingName NOTIFY mappingChanged)
+    /// Functions of a DJ controller that the loaded mapping does not have
+    /// (ids, see controllers/mappingfunctions.h)
+    Q_PROPERTY(QStringList missingFunctions READ missingFunctions NOTIFY mappingChanged)
     Q_PROPERTY(bool edited MEMBER m_edited NOTIFY editedChanged)
     Q_PROPERTY(QSet<QmlControllerMappingProxy*> availableMappings MEMBER
                     m_mappings NOTIFY mappingsChanged)
@@ -289,6 +292,7 @@ class QmlControllerDeviceProxy : public QObject {
         }
     }
     QString activeMappingName() const;
+    QStringList missingFunctions() const;
     QString vendor() const;
     QString product() const;
     QString serialNumber() const;

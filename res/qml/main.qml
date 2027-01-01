@@ -134,7 +134,28 @@ ApplicationWindow {
         key: "play"
     }
 
+    // What the controller just connected cannot do (read from its mapping): said once per
+    // connection, a little later because the mapping is loaded after the device appears
+    property int controllerCountBefore: 0
+    Timer {
+        id: missingFunctionsTimer
+
+        interval: 4000
+        onTriggered: {
+            const devices = (Mixxx.ControllerManager.knownDevices || []).concat(Mixxx.ControllerManager.unknownDevices || []);
+            const texts = devices.map(device => controllerFunctions.notice(device)).filter(text => text !== "");
+            if (texts.length > 0)
+                root.showNotice(texts.join("\n"), true);
+        }
+    }
+    Skin.ControllerFunctions {
+        id: controllerFunctions
+    }
+
     onControllerCountChanged: {
+        if (controllerCount > controllerCountBefore && !controllerLost)
+            missingFunctionsTimer.restart();
+        controllerCountBefore = controllerCount;
         if (controllerLost && controllerCount > 0) {
             controllerLost = false;
             showNotice(qsTr("The controller is back."), false);

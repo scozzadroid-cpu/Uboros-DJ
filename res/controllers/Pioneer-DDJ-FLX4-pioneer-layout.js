@@ -41,25 +41,9 @@
 // * tracks".
 // ****************************************************************************
 
-// Push-button pulse (1 then 0): a control that is already at 1 does not see
-// a second "1"
-PioneerDDJFLX4.pulse = function(group, key) {
-    engine.setValue(group, key, 1);
-    engine.setValue(group, key, 0);
-};
-
 //
-// 4 BEAT/EXIT and CUE/LOOP CALL
+// CUE/LOOP CALL (4 BEAT/EXIT is in the base script)
 //
-
-PioneerDDJFLX4.fourBeatExitPressed = function(_channel, _control, value, _status, group) {
-    if (value === 0) { return; } // release
-    if (engine.getValue(group, "loop_enabled") > 0) {
-        PioneerDDJFLX4.pulse(group, "reloop_exit");
-    } else {
-        PioneerDDJFLX4.pulse(group, "beatloop_4_activate");
-    }
-};
 
 // Loop on: scale the loop. Loop off: "call" = switch the last loop on again
 // (jumps to it if the play position is already past it)

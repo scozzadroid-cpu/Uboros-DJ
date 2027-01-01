@@ -43,6 +43,7 @@
 #include "moc_qmlapplication.cpp"
 #include "preferences/configobject.h"
 #include "plugins/pluginhost.h"
+#include "qml/qmlconfigproxy.h"
 #include "qml/keysyncfollower.h"
 #include "qml/qmldeckprefsproxy.h"
 #include "qml/asyncimageprovider.h"
@@ -775,7 +776,7 @@ QmlApplication::QmlApplication(
                              false)
                     ? 1.0
                     : 0.0);
-    // The crossfader: off at start when the setting says so (default); the decks 1-4 are
+    // The crossfader: off at start when the setting says so (default of the private build); the decks 1-4 are
     // taken out of it with the orientation "center" (the way SMART FADER did in the script)
     m_pCrossfaderEnabled = std::make_unique<ControlPushButton>(
             ConfigKey(QStringLiteral("[Skin]"), QStringLiteral("crossfader_enabled")), false, 1.0);
@@ -784,9 +785,8 @@ QmlApplication::QmlApplication(
         applyCrossfaderEnabled(value > 0.0);
     });
     {
-        const bool offAtStart = m_pCoreServices->getSettings()->getValue(
-                ConfigKey(QStringLiteral("[Controls]"), QStringLiteral("CrossfaderOffAtStart")),
-                true);
+        const bool offAtStart = QmlConfigProxy::crossfaderOffAtStart(
+                m_pCoreServices->getSettings());
         m_pCrossfaderEnabled->set(offAtStart ? 0.0 : 1.0);
         // set() does not announce a value that is the default (0 when the setting is on)
         applyCrossfaderEnabled(!offAtStart);

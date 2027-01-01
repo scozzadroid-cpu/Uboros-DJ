@@ -218,6 +218,13 @@ const ConfigKey kStemLockKey(QStringLiteral("[Controls]"), QStringLiteral("Smart
 // Crossfader off at start (default on: the user's private build, 09/12/2026); QmlApplication reads it
 const ConfigKey kCrossfaderOffAtStartKey(
         QStringLiteral("[Controls]"), QStringLiteral("CrossfaderOffAtStart"));
+// The private build (the one with plugins) starts without the crossfader, the
+// public one with it. The choice of the user, once made, always wins.
+#ifdef __UBOROS_PRIVATE__
+constexpr bool kCrossfaderOffAtStartDefault = true;
+#else
+constexpr bool kCrossfaderOffAtStartDefault = false;
+#endif
 
 // Sets the engine's ReplayGain controls (EnginePregain): on, a track is played at
 // its measured loudness (a track not measured yet at -6 dB, until its analysis
@@ -266,7 +273,12 @@ void QmlConfigProxy::setStemLock(bool enabled) {
 }
 
 bool QmlConfigProxy::crossfaderOffAtStart() const {
-    return m_pConfig->getValue(kCrossfaderOffAtStartKey, true);
+    return crossfaderOffAtStart(m_pConfig);
+}
+
+// static
+bool QmlConfigProxy::crossfaderOffAtStart(const UserSettingsPointer& pConfig) {
+    return pConfig->getValue(kCrossfaderOffAtStartKey, kCrossfaderOffAtStartDefault);
 }
 
 void QmlConfigProxy::setCrossfaderOffAtStart(bool enabled) {

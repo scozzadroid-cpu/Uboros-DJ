@@ -31,6 +31,7 @@
 #include "controllers/legacycontrollermappingfilehandler.h"
 #include "controllers/legacycontrollersettings.h"
 #include "controllers/legacycontrollersettingslayout.h"
+#include "controllers/mappingfunctions.h"
 #include "controllers/midi/midicontroller.h"
 #include "controllers/scripting/legacy/controllerscriptenginelegacy.h"
 #include "moc_qmlpreferencesproxy.cpp"
@@ -397,6 +398,10 @@ void QmlControllerDeviceProxy::setMapping(QmlControllerMappingProxy* pMapping) {
 QString QmlControllerDeviceProxy::activeMappingName() const {
     std::shared_ptr<LegacyControllerMapping> pMapping = m_pInternal->getMapping();
     return pMapping ? pMapping->name() : QString();
+}
+QStringList QmlControllerDeviceProxy::missingFunctions() const {
+    std::shared_ptr<LegacyControllerMapping> pMapping = m_pInternal->getMapping();
+    return pMapping ? missingMappingFunctions(*pMapping) : QStringList();
 }
 QString QmlControllerDeviceProxy::vendor() const {
     auto vendorId = m_pInternal->getVendorId();

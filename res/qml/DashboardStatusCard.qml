@@ -93,5 +93,23 @@ Rectangle {
                 text: "• " + modelData.name + "  " + (modelData.activeMappingName ? "(" + modelData.activeMappingName + ")" : qsTr("(no mapping)"))
             }
         }
+        // What cannot be done from the controller
+        Repeater {
+            model: card.knownDevices.concat(card.unknownDevices)
+
+            delegate: Text {
+                required property var modelData
+
+                Layout.fillWidth: true
+                color: Theme.midGray
+                font.pixelSize: 13
+                text: modelData.activeMappingName ? controllerFunctions.notice(modelData) : ""
+                visible: text !== ""
+                wrapMode: Text.WordWrap
+            }
+        }
+    }
+    ControllerFunctions {
+        id: controllerFunctions
     }
 }
